@@ -1,0 +1,5 @@
+bin/
+build/*/
+src/test-wren/
+src/wren/
+src/include/wren.h
