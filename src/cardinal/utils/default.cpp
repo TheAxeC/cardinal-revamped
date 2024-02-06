@@ -14,7 +14,7 @@
 // may return a non-NULL pointer which must not be dereferenced but nevertheless
 // should be freed. To prevent that, we avoid calling realloc() with a zero
 // size.
-void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
+inline void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
     if (newSize == 0) {
         free(ptr);
         return NULL;
@@ -22,11 +22,11 @@ void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
     return realloc(ptr, newSize);
 }
 
-void defaultWriter(const char* str) {
+inline void defaultWriter(const char* str) {
     printf("%s", str);
 }
 
-void defaultErrorFn(LangResult type, const char* module, int line, const char* message) {
+inline void defaultErrorFn(LangResult type, const char* module, int line, const char* message) {
     switch (type) {
         case LangResult::COMPILE_ERROR:
             fprintf(stderr, "[%s line %d] %s\n", module, line, message);
@@ -50,12 +50,12 @@ void defaultErrorFn(LangResult type, const char* module, int line, const char* m
  **********************************************************
  */
 
-struct Slice {
+struct CardinalSlice {
     const char* start;
     const char* end;
 };
 
-struct Path {
+struct CardinalPath {
     // Dynamically allocated array of characters.
     char* chars;
     // The number of characters currently in use in [chars], not including the
@@ -70,7 +70,7 @@ struct Path {
     static const int MAX_COMPONENTS = 2048;
 };
 
-void DefaultModuleLoader::ensureCapacity(Path* path, int capacity) {
+void DefaultModuleLoader::ensureCapacity(CardinalPath* path, int capacity) {
     // Capacity always needs to be one greater than the actual length to have
     // room for the null byte, which is stored in the buffer, but not counted in
     // the length. A zero-character path still needs a one-character array to
@@ -84,7 +84,7 @@ void DefaultModuleLoader::ensureCapacity(Path* path, int capacity) {
     path->capacity = newCapacity;
 }
 
-void DefaultModuleLoader::appendSlice(Path* path, Slice slice) {
+void DefaultModuleLoader::appendSlice(CardinalPath* path, CardinalSlice slice) {
     size_t length = slice.end - slice.start;
     DefaultModuleLoader::ensureCapacity(path, path->length + length);
     memcpy(path->chars + path->length, slice.start, length);
@@ -92,14 +92,14 @@ void DefaultModuleLoader::appendSlice(Path* path, Slice slice) {
     path->chars[path->length] = '\0';
 }
 
-void DefaultModuleLoader::pathAppendString(Path* path, const char* string) {
-    Slice slice;
+void DefaultModuleLoader::pathAppendString(CardinalPath* path, const char* string) {
+    CardinalSlice slice;
     slice.start = string;
     slice.end = string + strlen(string);
     DefaultModuleLoader::appendSlice(path, slice);
 }
 
-inline static bool isSeparator(char c) {
+inline static bool isCardinalSeparator(char c) {
     // Slash is a separator on POSIX and Windows.
     if (c == '/') return true;
 // Backslash is only a separator on Windows.
@@ -109,7 +109,7 @@ inline static bool isSeparator(char c) {
     return false;
 }
 #ifdef _WIN32
-inline static bool isDriveLetter(char c) {
+inline static bool isCardinalDriveLetter(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
 #endif
@@ -118,11 +118,11 @@ inline static bool isDriveLetter(char c) {
 // Returns 1 the leading "/". On Windows, also handles drive letters ("C:" or
 // "C:\").
 // If the path is not absolute, returns 0.
-inline static size_t absolutePrefixLength(const char* path) {
+inline static size_t absoluteCardinalPrefixLength(const char* path) {
 #ifdef _WIN32
     // Drive letter.
-    if (isDriveLetter(path[0]) && path[1] == ':') {
-        if (isSeparator(path[2])) {
+    if (isCardinalDriveLetter(path[0]) && path[1] == ':') {
+        if (isCardinalSeparator(path[2])) {
             // Fully absolute path.
             return 3;
         } else {
@@ -133,24 +133,24 @@ inline static size_t absolutePrefixLength(const char* path) {
     }
 #endif
     // POSIX-style absolute path or absolute path in the current drive on Windows.
-    if (isSeparator(path[0])) return 1;
+    if (isCardinalSeparator(path[0])) return 1;
     // Not absolute.
     return 0;
 }
 
-PathType DefaultModuleLoader::pathType(const char* path) {
-    if (absolutePrefixLength(path) > 0) return PATH_TYPE_ABSOLUTE;
+CardinalPathType DefaultModuleLoader::pathType(const char* path) {
+    if (absoluteCardinalPrefixLength(path) > 0) return CardinalPathType::PATH_TYPE_ABSOLUTE;
     // See if it must be relative.
-    if ((path[0] == '.' && isSeparator(path[1])) ||
-        (path[0] == '.' && path[1] == '.' && isSeparator(path[2]))) {
-        return PATH_TYPE_RELATIVE;
+    if ((path[0] == '.' && isCardinalSeparator(path[1])) ||
+        (path[0] == '.' && path[1] == '.' && isCardinalSeparator(path[2]))) {
+        return CardinalPathType::PATH_TYPE_RELATIVE;
     }
     // Otherwise, we don't know.
-    return PATH_TYPE_SIMPLE;
+    return CardinalPathType::PATH_TYPE_SIMPLE;
 }
 
-Path* DefaultModuleLoader::pathNew(const char* string) {
-    Path* path = (Path*)malloc(sizeof(Path));
+CardinalPath* DefaultModuleLoader::pathNew(const char* string) {
+    CardinalPath* path = (CardinalPath*)malloc(sizeof(CardinalPath));
     path->chars = (char*)malloc(1);
     path->chars[0] = '\0';
     path->length = 0;
@@ -159,15 +159,15 @@ Path* DefaultModuleLoader::pathNew(const char* string) {
     return path;
 }
 
-void DefaultModuleLoader::pathFree(Path* path) {
+void DefaultModuleLoader::pathFree(CardinalPath* path) {
     if (path->chars) free(path->chars);
     free(path);
 }
 
-void DefaultModuleLoader::pathDirName(Path* path) {
+void DefaultModuleLoader::pathDirName(CardinalPath* path) {
     // Find the last path separator.
     for (size_t i = path->length - 1; i < path->length; i--) {
-        if (isSeparator(path->chars[i])) {
+        if (isCardinalSeparator(path->chars[i])) {
             path->length = i;
             path->chars[i] = '\0';
             return;
@@ -178,11 +178,11 @@ void DefaultModuleLoader::pathDirName(Path* path) {
     path->chars[0] = '\0';
 }
 
-void DefaultModuleLoader::pathRemoveExtension(Path* path) {
+void DefaultModuleLoader::pathRemoveExtension(CardinalPath* path) {
     for (size_t i = path->length - 1; i < path->length; i--) {
         // If we hit a path separator before finding the extension, then the last
         // component doesn't have one.
-        if (isSeparator(path->chars[i])) return;
+        if (isCardinalSeparator(path->chars[i])) return;
         if (path->chars[i] == '.') {
             path->length = i;
             path->chars[path->length] = '\0';
@@ -190,29 +190,29 @@ void DefaultModuleLoader::pathRemoveExtension(Path* path) {
     }
 }
 
-void DefaultModuleLoader::pathAppendChar(Path* path, char c) {
+void DefaultModuleLoader::pathAppendChar(CardinalPath* path, char c) {
     DefaultModuleLoader::ensureCapacity(path, path->length + 1);
     path->chars[path->length++] = c;
     path->chars[path->length] = '\0';
 }
 
-void DefaultModuleLoader::pathJoin(Path* path, const char* string) {
-    if (path->length > 0 && !isSeparator(path->chars[path->length - 1])) {
+void DefaultModuleLoader::pathJoin(CardinalPath* path, const char* string) {
+    if (path->length > 0 && !isCardinalSeparator(path->chars[path->length - 1])) {
         DefaultModuleLoader::pathAppendChar(path, '/');
     }
     DefaultModuleLoader::pathAppendString(path, string);
 }
 
-void DefaultModuleLoader::pathNormalize(Path* path) {
+void DefaultModuleLoader::pathNormalize(CardinalPath* path) {
     // Split the path into components.
-    Slice components[Path::MAX_COMPONENTS];
+    CardinalSlice components[CardinalPath::MAX_COMPONENTS];
     int numComponents = 0;
     char* start = path->chars;
     char* end = path->chars;
     // Split into parts and handle "." and "..".
     int leadingDoubles = 0;
     for (;;) {
-        if (*end == '\0' || isSeparator(*end)) {
+        if (*end == '\0' || isCardinalSeparator(*end)) {
             // Add the current component.
             if (start != end) {
                 size_t length = end - start;
@@ -228,9 +228,9 @@ void DefaultModuleLoader::pathNormalize(Path* path) {
                         leadingDoubles++;
                     }
                 } else {
-                    if (numComponents >= Path::MAX_COMPONENTS) {
+                    if (numComponents >= CardinalPath::MAX_COMPONENTS) {
                         fprintf(stderr, "Path cannot have more than %d path components.\n",
-                                Path::MAX_COMPONENTS);
+                                CardinalPath::MAX_COMPONENTS);
                         exit(1);
                     }
                     components[numComponents].start = start;
@@ -239,7 +239,7 @@ void DefaultModuleLoader::pathNormalize(Path* path) {
                 }
             }
             // Skip over separators.
-            while (*end != '\0' && isSeparator(*end)) end++;
+            while (*end != '\0' && isCardinalSeparator(*end)) end++;
             start = end;
             if (*end == '\0') break;
         }
@@ -249,11 +249,11 @@ void DefaultModuleLoader::pathNormalize(Path* path) {
     // because that changes the semantics of how that path is handled when used
     // as an import string.
     bool needsSeparator = false;
-    Path* result = DefaultModuleLoader::pathNew("");
-    size_t prefixLength = absolutePrefixLength(path->chars);
+    CardinalPath* result = DefaultModuleLoader::pathNew("");
+    size_t prefixLength = absoluteCardinalPrefixLength(path->chars);
     if (prefixLength > 0) {
         // It's an absolute path, so preserve the absolute prefix.
-        Slice slice;
+        CardinalSlice slice;
         slice.start = path->chars;
         slice.end = path->chars + prefixLength;
         DefaultModuleLoader::appendSlice(result, slice);
@@ -264,7 +264,7 @@ void DefaultModuleLoader::pathNormalize(Path* path) {
             DefaultModuleLoader::pathAppendString(result, "..");
             needsSeparator = true;
         }
-    } else if (path->chars[0] == '.' && isSeparator(path->chars[1])) {
+    } else if (path->chars[0] == '.' && isCardinalSeparator(path->chars[1])) {
         // Preserve a leading "./", since we use that to distinguish relative from
         // logical imports.
         DefaultModuleLoader::pathAppendChar(result, '.');
@@ -284,7 +284,7 @@ void DefaultModuleLoader::pathNormalize(Path* path) {
     free(result);
 }
 
-char* DefaultModuleLoader::pathToString(Path* path) {
+char* DefaultModuleLoader::pathToString(CardinalPath* path) {
     char* string = (char*)malloc(path->length + 1);
     memcpy(string, path->chars, path->length);
     string[path->length] = '\0';
@@ -316,9 +316,9 @@ char* DefaultModuleLoader::readFile(const char* path) {
 
 const char* DefaultModuleLoader::resolveModule(const char* importer, const char* name) {
     // Logical import strings are used as-is and need no resolution.
-    if (DefaultModuleLoader::pathType(name) == PATH_TYPE_SIMPLE) return name;
+    if (DefaultModuleLoader::pathType(name) == CardinalPathType::PATH_TYPE_SIMPLE) return name;
     // Get the directory containing the importing module.
-    Path* path = DefaultModuleLoader::pathNew(importer);
+    CardinalPath* path = DefaultModuleLoader::pathNew(importer);
     DefaultModuleLoader::pathDirName(path);
     // Add the relative import path.
     DefaultModuleLoader::pathJoin(path, name);
@@ -329,7 +329,7 @@ const char* DefaultModuleLoader::resolveModule(const char* importer, const char*
 }
 
 void DefaultModuleLoader::loadModule(const char* module) {
-    Path* filePath = DefaultModuleLoader::pathNew(module);
+    CardinalPath* filePath = DefaultModuleLoader::pathNew(module);
     // Add a file extension.
     DefaultModuleLoader::pathAppendString(filePath, FILE_EXTENSION);
     this->source = DefaultModuleLoader::readFile(filePath->chars);

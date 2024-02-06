@@ -4,7 +4,7 @@
 
 // Returns the number of bytes for the arguments to the instruction 
 // at [ip] in [fn]'s bytecode.
-int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
+extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
 
 /************************************************************************
  * EXPRESSIONS
@@ -57,9 +57,9 @@ struct GrammarRule {
         prefix(prefix), infix(infix), method(sign), precedence(prec), name(name) {}
 
     void init(Compiler* comp);
-};
 
-extern GrammarRule rules[];
+    static GrammarRule rules[];
+};
 
 /************************************************************************
  * STATEMENTS & DEFINITIONS

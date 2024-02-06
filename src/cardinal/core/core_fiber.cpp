@@ -153,6 +153,6 @@ primitiveFuncList fiberMetaFuncs = {
     sizeof(fiberMetaMethods) / sizeof(fiberMetaMethods[0]),
     fiberMetaMethods};
 
-void initialize_core_fiber(CoreInterface* core) {
+inline void initialize_core_fiber(CoreInterface* core) {
     core->vm->fiberClass = core->setupBaseClass("Fiber", fiberFuncs, fiberMetaFuncs, core->empty);
 }

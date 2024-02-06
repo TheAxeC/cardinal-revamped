@@ -15,7 +15,7 @@
     #include "utils/debug.h"
 #endif
 
-void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize) {
+inline void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize) {
     return vm->reallocate(memory, oldSize, newSize);
 }
 

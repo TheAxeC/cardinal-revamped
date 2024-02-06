@@ -55,6 +55,6 @@ primitiveFuncList fnFuncFuncs = {
     sizeof(fnFuncMethods) / sizeof(fnFuncMethods[0]),
     fnFuncMethods};
 
-void initialize_core_fn(CoreInterface* core) {
+inline void initialize_core_fn(CoreInterface* core) {
     core->vm->fnClass = core->setupBaseClass("Fn", fnFuncs, fnMetaFuncs, fnFuncFuncs);
 }

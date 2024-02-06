@@ -94,7 +94,7 @@ primitiveFuncList mapMetaFuncs = {
     sizeof(mapMetaMethods) / sizeof(mapMetaMethods[0]),
     mapMetaMethods};
 
-void initialize_core_map(CoreInterface* core) {
+inline void initialize_core_map(CoreInterface* core) {
     core->vm->mapClass = core->setupBaseClass("Map", mapFuncs, mapMetaFuncs, core->empty);
 }
 

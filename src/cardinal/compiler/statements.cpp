@@ -11,7 +11,7 @@ static const int byteCount[] = {
 
 // Returns the number of bytes for the arguments to the instruction 
 // at [ip] in [fn]'s bytecode.
-int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
+inline int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
     int byteCnt = byteCount[bytecode.data[ip]];
     if (byteCnt < 0) {
         int constant = (bytecode.data[ip + 1] << 8) | bytecode.data[ip + 2];
@@ -27,7 +27,7 @@ int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constant
  ************************************************************************
 */
 
-void infix_operator(GrammarRule* rule, bool canAssign) {
+inline void infix_operator(GrammarRule* rule, bool canAssign) {
     // An infix operator cannot end an expression.
     rule->parser->ignoreNewlines();
     // Compile the right-hand side.
@@ -37,7 +37,7 @@ void infix_operator(GrammarRule* rule, bool canAssign) {
     signature.call(CODE_CALL_0);
 }
 
-void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
+inline void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
     // An infix operator cannot end an expression.
     rule->parser->ignoreNewlines();
     // Compile the right-hand side.
@@ -46,7 +46,7 @@ void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
     rule->comp->emit.callMethod(0, rule->name, 1);
 }
 
-void signature_mixed(GrammarRule* rule, Signature* sign) {
+inline void signature_mixed(GrammarRule* rule, Signature* sign) {
     sign->type = SIG_GETTER;
     // If there is a parameter, it's an infix operator, otherwise it's unary.
     if (rule->parser->match(TOKEN_LEFT_PAREN)) {
@@ -59,7 +59,7 @@ void signature_mixed(GrammarRule* rule, Signature* sign) {
     }
 }
 
-void signature_infix(GrammarRule* rule, Signature* sign) {
+inline void signature_infix(GrammarRule* rule, Signature* sign) {
     // Add the RHS parameter.
     sign->type = SIG_METHOD;
     sign->arity = 1;
@@ -69,25 +69,25 @@ void signature_infix(GrammarRule* rule, Signature* sign) {
     rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
 }
 
-void signature_unary(GrammarRule* rule, Signature* sign) {
+inline void signature_unary(GrammarRule* rule, Signature* sign) {
     // Do nothing. The name is already complete.
     sign->type = SIG_GETTER;
 }
 
-void prefix_constant(GrammarRule* rule, bool canAssign, Code code) {
+inline void prefix_constant(GrammarRule* rule, bool canAssign, Code code) {
     Token* prev = rule->parser->previous;
     if (prev->type == TOKEN_NUMBER || prev->type == TOKEN_STRING) rule->comp->emit.emitConstant(prev->value);
     else rule->comp->emit.emitOp(code);
 }
 
-void infix_logical(GrammarRule* rule, bool canAssign, Code code) {
+inline void infix_logical(GrammarRule* rule, bool canAssign, Code code) {
     rule->parser->ignoreNewlines();
     int jump = rule->comp->emit.emitJump(code);
     rule->comp->parsePrecedence(rule->precedence);
     rule->comp->emit.patchJump(jump);
 }
 
-void infix_conditional(GrammarRule* rule, bool canAssign) {
+inline void infix_conditional(GrammarRule* rule, bool canAssign) {
     // Ignore newline after '?'.
     rule->parser->ignoreNewlines();
     // Jump to the else branch if the condition is false.
@@ -105,19 +105,19 @@ void infix_conditional(GrammarRule* rule, bool canAssign) {
     rule->comp->emit.patchJump(elseJump);
 }
 
-void infix_call(GrammarRule* rule, bool canAssign) {
+inline void infix_call(GrammarRule* rule, bool canAssign) {
     rule->parser->ignoreNewlines();
     rule->parser->consume(TOKEN_NAME, "Expect method name after '.'.");
     Signature::namedCall(rule->comp, canAssign, CODE_CALL_0);
 }
 
 // A parenthesized expression.
-void prefix_grouping(GrammarRule* rule, bool canAssign) {
+inline void prefix_grouping(GrammarRule* rule, bool canAssign) {
     rule->comp->expression();
     rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
 }
 
-void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
+inline void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
     // Instantiate a new list.
     rule->comp->loadCoreVariable(isList ? "List" : "Map");
     rule->comp->emit.callMethod(0, "new()", 5);
@@ -148,7 +148,7 @@ void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
 }
 
 // Subscript or "array indexing" operator like `foo[bar]`.
-void infix_listmap(GrammarRule* rule, bool canAssign) {
+inline void infix_listmap(GrammarRule* rule, bool canAssign) {
     Signature signature = { "", 0, SIG_SUBSCRIPT, 0, rule->comp };
     // Parse the argument list.
     signature.finishArgOrParamList(true);
@@ -163,7 +163,7 @@ void infix_listmap(GrammarRule* rule, bool canAssign) {
     signature.call(CODE_CALL_0);
 }
 
-void signature_listmap(GrammarRule* rule, Signature* sign) {
+inline void signature_listmap(GrammarRule* rule, Signature* sign) {
     sign->type = SIG_SUBSCRIPT;
     // The signature currently has "[" as its name since that was the token that
     // matched it. Clear that out.
@@ -174,7 +174,7 @@ void signature_listmap(GrammarRule* rule, Signature* sign) {
     sign->maybeSetter();
 }
 
-void signature_constructor(GrammarRule* rule, Signature* sign) {
+inline void signature_constructor(GrammarRule* rule, Signature* sign) {
     rule->parser->consume(TOKEN_NAME, "Expect constructor name after 'construct'.");
     // Capture the name.
     *sign = Signature(rule->comp, SIG_INITIALIZER);
@@ -187,7 +187,7 @@ void signature_constructor(GrammarRule* rule, Signature* sign) {
     }
 }
 
-void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSuper) {
+inline void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSuper) {
     Compiler* enclosingClassComp = rule->comp->getEnclosingClassCompiler();
     if (enclosingClassComp == nullptr) rule->parser->parseError(isSuper ? "Cannot use 'super' outside of a method." :  "Cannot use 'this' outside of a method.");
     rule->comp->loadThis();
@@ -204,7 +204,7 @@ void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSuper) {
     }
 }
 
-void prefix_field(GrammarRule* rule, bool canAssign) {
+inline void prefix_field(GrammarRule* rule, bool canAssign) {
     // Initialize it with a fake value so we can keep parsing and minimize the
     // number of cascaded errors.
     int field = ObjClass::MAX_FIELDS;
@@ -239,7 +239,7 @@ void prefix_field(GrammarRule* rule, bool canAssign) {
     rule->parser->allowLineBeforeDot();
 }
 
-void prefix_staticfield(GrammarRule* rule, bool canAssign) {
+inline void prefix_staticfield(GrammarRule* rule, bool canAssign) {
     Compiler* classCompiler = rule->comp->getEnclosingClassCompiler();
     if (classCompiler == nullptr) {
         rule->parser->parseError("Cannot use a static field outside of a class definition.");
@@ -263,7 +263,7 @@ void prefix_staticfield(GrammarRule* rule, bool canAssign) {
 }
 
 // Compiles a variable name or method call with an implicit receiver.
-void prefix_name(GrammarRule* rule, bool canAssign) {
+inline void prefix_name(GrammarRule* rule, bool canAssign) {
     // Look for the name in the scope chain up to the nearest enclosing method.
     Token token = *rule->parser->previous;
     Variable variable(rule->comp, token.start, token.length);
@@ -292,7 +292,7 @@ void prefix_name(GrammarRule* rule, bool canAssign) {
 }
 
 // Compiles a method signature for a named method or setter.
-void signature_name(GrammarRule* rule, Signature* signature) {
+inline void signature_name(GrammarRule* rule, Signature* signature) {
     signature->type = SIG_GETTER;
     // If it's a setter, it can't also have a parameter list.
     if (signature->maybeSetter()) return;
@@ -360,23 +360,16 @@ static GrammarRule makeOperator(const char* name) {
     return GrammarRule(prefix_unaryOp, infix_operator, signature_mixed, PREC_TERM, name);
 }
 
-GrammarFn list = [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, true); };
-GrammarFn map = [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, false); };
-GrammarFn or_ = [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, CODE_OR); };
-GrammarFn and_ = [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, CODE_AND); };
-GrammarFn super_ = [](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, true); };
-GrammarFn this_ = [](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, false); };
-GrammarFn boolean_true_ = [](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_TRUE); };
-GrammarFn boolean_false_ = [](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_FALSE); };
-GrammarFn null_ = [](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_NULL); };
-GrammarFn literal_ = [](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_CONSTANT); };
-
-GrammarRule rules[] = {
+GrammarRule GrammarRule::rules[] = {
         /* TOKEN_LEFT_PAREN    */ makePrefix(prefix_grouping),
         /* TOKEN_RIGHT_PAREN   */ GrammarRule(),
-        /* TOKEN_LEFT_BRACKET  */ GrammarRule(list, infix_listmap, signature_listmap, PREC_CALL, nullptr),
+        /* TOKEN_LEFT_BRACKET  */ GrammarRule(
+            [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, true); }, 
+                infix_listmap, signature_listmap, PREC_CALL, nullptr),
         /* TOKEN_RIGHT_BRACKET */ GrammarRule(),
-        /* TOKEN_LEFT_BRACE    */ makePrefix(map),
+        /* TOKEN_LEFT_BRACE    */ makePrefix(
+            [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, false); }
+        ),
         /* TOKEN_RIGHT_BRACE   */ GrammarRule(),
         /* TOKEN_COLON         */ GrammarRule(),
         /* TOKEN_DOT           */ makeInfix(PREC_CALL, infix_call),
@@ -392,10 +385,10 @@ GrammarRule rules[] = {
         /* TOKEN_LTLT          */ makeInfixOperator(PREC_BITWISE_SHIFT, "<<"),
         /* TOKEN_GTGT          */ makeInfixOperator(PREC_BITWISE_SHIFT, ">>"),
         /* TOKEN_PIPE          */ makeInfixOperator(PREC_BITWISE_OR, "|"),
-        /* TOKEN_PIPEPIPE      */ makeInfix(PREC_LOGICAL_OR, or_),
+        /* TOKEN_PIPEPIPE      */ makeInfix(PREC_LOGICAL_OR, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, CODE_OR); }),
         /* TOKEN_CARET         */ makeInfixOperator(PREC_BITWISE_XOR, "^"),
         /* TOKEN_AMP           */ makeInfixOperator(PREC_BITWISE_AND, "&"),
-        /* TOKEN_AMPAMP        */ makeInfix(PREC_LOGICAL_AND, and_),
+        /* TOKEN_AMPAMP        */ makeInfix(PREC_LOGICAL_AND, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, CODE_AND); }),
         /* TOKEN_BANG          */ makePrefixOperator("!"),
         /* TOKEN_TILDE         */ makePrefixOperator("~"),
         /* TOKEN_QUESTION      */ makeInfix(PREC_ASSIGNMENT, infix_conditional),
@@ -411,7 +404,7 @@ GrammarRule rules[] = {
         /* TOKEN_CLASS         */ GrammarRule(),
         /* TOKEN_CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, PREC_NONE, nullptr),
         /* TOKEN_ELSE          */ GrammarRule(),
-        /* TOKEN_FALSE         */ makePrefix(boolean_false_),
+        /* TOKEN_FALSE         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_FALSE); }),
         /* TOKEN_FOR           */ GrammarRule(),
         /* TOKEN_FOREIGN       */ GrammarRule(),
         /* TOKEN_IF            */ GrammarRule(),
@@ -419,19 +412,19 @@ GrammarRule rules[] = {
         /* TOKEN_AS            */ GrammarRule(),
         /* TOKEN_IN            */ GrammarRule(),
         /* TOKEN_IS            */ makeInfixOperator(PREC_IS, "is"),
-        /* TOKEN_NULL          */ makePrefix(null_),
+        /* TOKEN_NULL          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_NULL); }),
         /* TOKEN_RETURN        */ GrammarRule(),
         /* TOKEN_STATIC        */ GrammarRule(),
-        /* TOKEN_SUPER         */ makePrefix(super_),
-        /* TOKEN_THIS          */ makePrefix(this_),
-        /* TOKEN_TRUE          */ makePrefix(boolean_true_),
+        /* TOKEN_SUPER         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, true); }),
+        /* TOKEN_THIS          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, false); }),
+        /* TOKEN_TRUE          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_TRUE); }),
         /* TOKEN_VAR           */ GrammarRule(),
         /* TOKEN_WHILE         */ GrammarRule(),
         /* TOKEN_FIELD         */ makePrefix(prefix_field),
         /* TOKEN_STATIC_FIELD  */ makePrefix(prefix_staticfield),
         /* TOKEN_NAME          */ GrammarRule(prefix_name, nullptr, signature_name, PREC_NONE, nullptr),
-        /* TOKEN_NUMBER        */ makePrefix(literal_),
-        /* TOKEN_STRING        */ makePrefix(literal_),
+        /* TOKEN_NUMBER        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_CONSTANT); }),
+        /* TOKEN_STRING        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_CONSTANT); }),
         /* TOKEN_INTERPOLATION */ makePrefix(stringInterpolation),
         /* TOKEN_LINE          */ GrammarRule(),
         /* TOKEN_ERROR         */ GrammarRule(),

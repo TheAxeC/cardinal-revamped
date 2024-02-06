@@ -1,9 +1,5 @@
 #pragma once
 
-// TODO: 
-// Implement core into C [???]
-// CardinalInterpreter::createForeign
-
 #ifndef CARDINAL_API
     #if defined(_MSC_VER) && defined(CARDINAL_API_DLLEXPORT)
         #define CARDINAL_API __declspec(dllexport)
@@ -193,7 +189,7 @@ struct CardinalValue {
     // It is an error to call this if the slot does not contain a boolean value.
     bool getBool();
     // Reads a byte array.
-    // The memory for the returned string is owned by Wren. You can inspect it
+    // The memory for the returned string is owned by Cardinal. You can inspect it
     // while in your foreign method, but cannot keep a pointer to it after the
     // function returns, since the garbage collector may reclaim it.
     // Returns a pointer to the first byte of the array and fill [length] with the
@@ -270,7 +266,7 @@ struct CardinalMethodHandler {
     // Creates a new instance of the foreign class stored in [classSlot] with [size]
     // bytes of raw storage and places the resulting object in [slot].
     // This does not invoke the foreign class's constructor on the new instance. If
-    // you need that to happen, call the constructor from Wren, which will then
+    // you need that to happen, call the constructor from Cardinal, which will then
     // call the allocator foreign method. In there, call this to create the object
     // and then the constructor will be invoked when the allocator returns.
     // Returns a pointer to the foreign object's data.

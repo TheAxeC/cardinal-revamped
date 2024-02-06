@@ -132,6 +132,6 @@ primitiveFuncList listMetaFuncs = {
     sizeof(listMetaMethods) / sizeof(listMetaMethods[0]),
     listMetaMethods};
 
-void initialize_core_list(CoreInterface* core) {
+inline void initialize_core_list(CoreInterface* core) {
     core->vm->listClass =  core->setupBaseClass("List", listFuncs, listMetaFuncs, core->empty);
 }

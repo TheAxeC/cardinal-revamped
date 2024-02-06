@@ -26,14 +26,14 @@ public:
     primitiveFuncList empty = {0, nullptr};
 };
 
-void initialize_core_bool(CoreInterface* core);
-void initialize_core_fiber(CoreInterface* core);
-void initialize_core_fn(CoreInterface* core);
-void initialize_core_null(CoreInterface* core);
-void initialize_core_num(CoreInterface* core);
-void initialize_core_string(CoreInterface* core);
-void initialize_core_list(CoreInterface* core);
-void initialize_core_map(CoreInterface* core);
-void initialize_core_range(CoreInterface* core);
-void initialize_core_system(CoreInterface* core);
-void initialize_core_meta(CoreInterface* core);
+extern void initialize_core_bool(CoreInterface* core);
+extern void initialize_core_fiber(CoreInterface* core);
+extern void initialize_core_fn(CoreInterface* core);
+extern void initialize_core_null(CoreInterface* core);
+extern void initialize_core_num(CoreInterface* core);
+extern void initialize_core_string(CoreInterface* core);
+extern void initialize_core_list(CoreInterface* core);
+extern void initialize_core_map(CoreInterface* core);
+extern void initialize_core_range(CoreInterface* core);
+extern void initialize_core_system(CoreInterface* core);
+extern void initialize_core_meta(CoreInterface* core);

@@ -273,4 +273,4 @@ public:
     bool status = true;
 };
 
-void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize);
+extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize);

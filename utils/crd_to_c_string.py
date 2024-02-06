@@ -34,7 +34,7 @@ def main():
   parser = argparse.ArgumentParser(
       description="Convert a Cardinal library to a C string literal.")
   parser.add_argument("output", help="The output file to write")
-  parser.add_argument("input", help="The source .wren file")
+  parser.add_argument("input", help="The source .crd file")
 
   args = parser.parse_args()
 

@@ -232,8 +232,6 @@ typedef union {
 
 class ValueUtils {
    public:
-    static int double_nan;
-
     static inline double doubleFromBits(u64 bits) {
         DoubleBits data;
         data.bits64 = bits;

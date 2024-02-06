@@ -7,8 +7,6 @@
 #include "value.h"
 #include "vm/vm.h"
 
-int ValueUtils::double_nan = ValueUtils::doubleFromBits((u64)0x7FF8000000000000);  // Max bits: 0x7FFFFFFFFFFFFFFF
-
 /**********************************************************
  * VALUE
  **********************************************************

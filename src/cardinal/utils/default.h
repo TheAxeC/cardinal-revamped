@@ -7,22 +7,22 @@
  **********************************************************
  */
 
-void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
+extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
 
-void defaultWriter(const char* str);
+extern void defaultWriter(const char* str);
 
-void defaultErrorFn(LangResult type, const char* module, int line, const char* message);
+extern void defaultErrorFn(LangResult type, const char* module, int line, const char* message);
 
 /**********************************************************
  * MODULELOADER
  **********************************************************
  */
 
-struct Path;
-struct Slice;
+struct CardinalPath;
+struct CardinalSlice;
 
 // Categorizes what form a path is.
-enum PathType {
+enum class CardinalPathType {
     // An absolute path, starting with "/" on POSIX systems, a drive letter on
     // Windows, etc.
     PATH_TYPE_ABSOLUTE,
@@ -85,16 +85,16 @@ public:
     void onComplete(const char* name);
 private:
     static char* readFile(const char* path);
-    static char* pathToString(Path* path);
-    static void pathNormalize(Path* path);
-    static void pathJoin(Path* path, const char* string);
-    static void pathAppendChar(Path* path, char c);
-    static void pathRemoveExtension(Path* path);
-    static void pathDirName(Path* path);
-    static void pathFree(Path* path);
-    static Path* pathNew(const char* string);
-    static PathType pathType(const char* path);
-    static void pathAppendString(Path* path, const char* string);
-    static void appendSlice(Path* path, Slice slice);
-    static void ensureCapacity(Path* path, int capacity);
+    static char* pathToString(CardinalPath* path);
+    static void pathNormalize(CardinalPath* path);
+    static void pathJoin(CardinalPath* path, const char* string);
+    static void pathAppendChar(CardinalPath* path, char c);
+    static void pathRemoveExtension(CardinalPath* path);
+    static void pathDirName(CardinalPath* path);
+    static void pathFree(CardinalPath* path);
+    static CardinalPath* pathNew(const char* string);
+    static CardinalPathType pathType(const char* path);
+    static void pathAppendString(CardinalPath* path, const char* string);
+    static void appendSlice(CardinalPath* path, CardinalSlice slice);
+    static void ensureCapacity(CardinalPath* path, int capacity);
 };

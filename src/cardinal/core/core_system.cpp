@@ -21,7 +21,7 @@ primitiveFuncList systemMetaFuncs = {
     sizeof(systemMeta) / sizeof(systemMeta[0]),
     systemMeta};
 
-void initialize_core_system(CoreInterface* core) {
+inline void initialize_core_system(CoreInterface* core) {
     core->setupBaseClass("System", core->empty, systemMetaFuncs, core->empty);
 }
 
@@ -61,6 +61,6 @@ primitiveFuncList metaMetaFuncs = {
     sizeof(metamMeta) / sizeof(metamMeta[0]),
     metamMeta};
 
-void initialize_core_meta(CoreInterface* core) {
+inline void initialize_core_meta(CoreInterface* core) {
     core->setupBaseClass("Meta", core->empty, metaMetaFuncs, core->empty);
 }

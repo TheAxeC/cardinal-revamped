@@ -62,6 +62,6 @@ primitiveFuncList rangeFuncs = {
     sizeof(rangeMethods) / sizeof(rangeMethods[0]),
     rangeMethods};
 
-void initialize_core_range(CoreInterface* core) {
+inline void initialize_core_range(CoreInterface* core) {
     core->vm->rangeClass = core->setupBaseClass("Range", rangeFuncs, core->empty, core->empty);
 }

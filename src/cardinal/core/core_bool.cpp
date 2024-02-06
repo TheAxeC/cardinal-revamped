@@ -19,6 +19,6 @@ primitiveFuncList boolMethodList = {
     boolMethods};
 
 
-void initialize_core_bool(CoreInterface* core) {
+inline void initialize_core_bool(CoreInterface* core) {
     core->vm->boolClass = core->setupBaseClass("Bool", boolMethodList, core->empty, core->empty);
 }

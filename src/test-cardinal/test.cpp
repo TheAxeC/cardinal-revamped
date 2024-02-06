@@ -143,13 +143,13 @@ char* readFile(const char* path) {
     char* buffer = (char*)malloc(fileSize + 1);
     if (buffer == NULL) {
         fprintf(stderr, "Could not read file \"%s\".\n", path);
-        exit(WREN_EX_IOERR);
+        exit(CRD_EX_IOERR);
     }
     // Read the entire file.
     size_t bytesRead = fread(buffer, 1, fileSize, file);
     if (bytesRead < fileSize) {
         fprintf(stderr, "Could not read file \"%s\".\n", path);
-        exit(WREN_EX_IOERR);
+        exit(CRD_EX_IOERR);
     }
     // Terminate the string.
     buffer[bytesRead] = '\0';
@@ -161,7 +161,7 @@ LangResult runFile(CardinalVM* vm, const char* path) {
     char* source = readFile(path);
     if (source == NULL) {
         fprintf(stderr, "Could not find file \"%s\".\n", path);
-        exit(WREN_EX_NOINPUT);
+        exit(CRD_EX_NOINPUT);
     }
     // If it looks like a relative path, make it explicitly relative so that we
     // can distinguish it from logical paths.
@@ -182,7 +182,7 @@ LangResult runFile(CardinalVM* vm, const char* path) {
 int handle_args(int argc, const char* argv[]) {
     if (argc < 2) {
         printf("This is a Cardinal test runner.\nUsage: cardinal_test [file]\n");
-        return WREN_EX_USAGE;
+        return CRD_EX_USAGE;
     }
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
         printf("cardinal_test is running on Cardinal version %d\n", CardinalVM::getVersion());

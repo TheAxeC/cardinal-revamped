@@ -25,7 +25,7 @@ primitiveMap numMetaMethods[] = {
         return NUM_VAL(number);
     }},
     {"infinity", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(INFINITY); }},
-    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(ValueUtils::double_nan); }},
+    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(ValueUtils::doubleFromBits((u64)0x7FF8000000000000)); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
     {"pi", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(3.14159265358979323846264338327950288); }},
     {"tau", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(6.28318530717958647692528676655900577); }},
     {"largest", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(DBL_MAX); }},
@@ -189,6 +189,6 @@ primitiveFuncList numMetaFuncs = {
     sizeof(numMetaMethods) / sizeof(numMetaMethods[0]),
     numMetaMethods};
 
-void initialize_core_num(CoreInterface* core) {
+inline void initialize_core_num(CoreInterface* core) {
     core->vm->numClass = core->setupBaseClass("Num", numFuncs, numMetaFuncs, core->empty);
 }

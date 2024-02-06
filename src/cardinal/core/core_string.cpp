@@ -154,6 +154,6 @@ primitiveFuncList stringFuncs = {
     sizeof(stringMethods) / sizeof(stringMethods[0]),
     stringMethods};
 
-void initialize_core_string(CoreInterface* core) {
+inline void initialize_core_string(CoreInterface* core) {
     core->vm->stringClass = core->setupBaseClass("String", stringFuncs, stringMetaFuncs, core->empty);
 }

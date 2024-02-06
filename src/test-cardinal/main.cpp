@@ -57,7 +57,7 @@ int main(int argc, const char* argv[]) {
     vm.getForeignInterface().foreignMethod(nullptr, "Benchmark", true, "arguments(_,_,_,_)", method);
 
     LangResult result = runFile(&vm, testName);
-    if (result == LangResult::COMPILE_ERROR) return WREN_EX_DATAERR;
-    if (result == LangResult::RUNTIME_ERROR) return WREN_EX_SOFTWARE;
+    if (result == LangResult::COMPILE_ERROR) return CRD_EX_DATAERR;
+    if (result == LangResult::RUNTIME_ERROR) return CRD_EX_SOFTWARE;
     return exitCode;
 }

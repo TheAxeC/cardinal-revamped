@@ -3,7 +3,8 @@ CC = clang
 CFLAGS  = -g -Wvarargs -Wall -std=c99 -O2 
 # Basic flags for CPP
 CCPLUS = clang++
-CPPFLAGS  = -g -Wvarargs -Wall -std=c++11 -Ofast -Wno-format-security -Wno-deprecated-declarations
+CPPFLAGS  = -g -Wvarargs -Wall -std=c++17 -Ofast -Wno-format-security -Wno-deprecated-declarations
+## C++17 only needed for amalgamation 
 
 # Basic include directories
 INCLUDES = -I../src/include 

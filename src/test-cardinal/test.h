@@ -1,27 +1,25 @@
 #pragma once
-#ifndef WREN_TEST_H
-#define WREN_TEST_H
 
 #include <stdio.h>
 #include <string.h>
-#include "cardinal.h"
+#include "cardinal.hpp"
 
-// Exit codes used by the wren binaries, following the BSD standard
+// Exit codes used by the Cardinal binaries, following the BSD standard
 //
 // The interpreter was used with an incorrect number of arguments
-#define WREN_EX_USAGE 64
+#define CRD_EX_USAGE 64
 
 // Compilation error
-#define WREN_EX_DATAERR 65
+#define CRD_EX_DATAERR 65
 
 // Runtime error
-#define WREN_EX_SOFTWARE 70
+#define CRD_EX_SOFTWARE 70
 
 // Cannot open input file
-#define WREN_EX_NOINPUT 66
+#define CRD_EX_NOINPUT 66
 
 // I/O Error
-#define WREN_EX_IOERR 74
+#define CRD_EX_IOERR 74
 
 // The maximum number of components in a path. We can't normalize a path that
 // contains more than this number of parts. The number here assumes a max path
@@ -75,5 +73,3 @@ char* readFile(const char* path);
 //main helpers
 LangResult runFile(CardinalVM* vm, const char* path);
 int handle_args(int argc, const char* argv[]);
-
-#endif //WREN_TEST_H

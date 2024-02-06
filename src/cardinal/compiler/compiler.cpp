@@ -228,7 +228,7 @@ void Compiler::parsePrecedence(Precedence precedence) {
 }
 
 GrammarRule* Compiler::getRule(TokenType type) {
-    return &rules[type];
+    return &GrammarRule::rules[type];
 }
 
 bool Compiler::finishBlock() {

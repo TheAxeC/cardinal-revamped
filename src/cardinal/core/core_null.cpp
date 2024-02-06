@@ -14,6 +14,6 @@ primitiveFuncList nullFuncs = {
     sizeof(nullMethods) / sizeof(nullMethods[0]),
     nullMethods};
 
-void initialize_core_null(CoreInterface* core) {
+inline void initialize_core_null(CoreInterface* core) {
     core->vm->nullClass = core->setupBaseClass("Null", nullFuncs, core->empty, core->empty);
 }
