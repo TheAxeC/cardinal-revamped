@@ -37,5 +37,10 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
  *  **Cardinal is a scripting language.** Cardinal is intended for embedding in
     applications. It has no dependencies, a small standard library,
-    and an easy-to-use C API. It compiles cleanly as C99, C++98
-    or anything later.
+    and an easy-to-use C++ API. It compiles cleanly as C++11.
+
+* **Cardinal offers a header-only API.** A single header-only file of the entire 
+    language is available to use instead of using a library. This will increase 
+    compile times. Additionally, there is a performance (about 15% slower) 
+    decrease in the Foreign Method calling (calling C++ code from Cardinal). 
+    Requires C++17 due to usage of inline variables.
