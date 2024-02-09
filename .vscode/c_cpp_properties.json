@@ -3,7 +3,8 @@
         {
             "name": "Linux",
             "includePath": [
-                "${workspaceFolder}/src/cardinal/**"
+                "${workspaceFolder}/src/cardinal/**",
+                "${workspaceFolder}/src/include/**"
             ],
             "defines": [
                 "_DEBUG",
