@@ -5,7 +5,7 @@ import os
 import re
 import sys
 
-from os.path import dirname, realpath
+from os.path import dirname, realpath, basename
 
 MAIN_DIR = dirname(dirname(dirname(realpath(__file__))))
 
@@ -18,7 +18,9 @@ EXPECT_PATTERN = re.compile(r'// expect')
 C_FORMAT_LINE = "{0:<15}  {1:>7}  {2:>7}  {3:>7}  {4:>7}  {5:>7}  {6:>7}  {7:>7}"
 CUSTOM_FORMAT_LINE = "{0:<15}  {1:>7}  {2:>7}  {3:>7}  {4:>7}  {5:>7}  {6:>7}"
 
-def c_metrics(label, directories):
+TODO_RECURSIVE_DICT = False
+
+def c_metrics(label, directories, todos = {}):
   """Reports the metrics of one or more directories of C code."""
   num_files = 0
   num_semicolons = 0
@@ -35,11 +37,25 @@ def c_metrics(label, directories):
       num_files += 1
       with open(source_path, "r", encoding="utf-8") as input:
         comment = False
+        line_num = 0
         for line in input:
+          line_num = line_num + 1
           num_semicolons += line.count(';')
           match = TODO_PATTERN.match(line)
           if match:
             num_todos += 1
+            todo_tmp = todos
+            filename = source_path.replace(directory + "/", "")
+            if TODO_RECURSIVE_DICT:
+              for p in os.path.split(os.path.dirname(source_path.replace(directory + "/", ""))):
+                if not p: continue
+                if p not in todo_tmp:
+                  todo_tmp[p] = {}
+                todo_tmp = todo_tmp[p]
+              filename = basename(source_path)
+            if filename not in todos:
+              todo_tmp[filename] = []
+            todo_tmp[filename].append((line_num, line.replace("// TODO:", "").strip()))
             continue
           match = DOC_PATTERN.match(line)
           if match:
@@ -104,20 +120,23 @@ def custom_metrics(label, directories):
       label, num_files, num_todos, num_code, num_expects, num_empty,
       num_todos + num_code + num_expects + num_empty))
   
-def iterateDirs(directory, indent):
+def iterateDirs(directory, indent, todos = {}):
   for dir in os.listdir(directory):
     if os.path.isdir(os.path.join(directory, dir)):
-      c_metrics(indent + dir, [os.path.join(directory, dir)])
-      iterateDirs(os.path.join(directory, dir), indent + "  ")
+      todos[dir] = {}
+      c_metrics(indent + dir, [os.path.join(directory, dir)], todos[dir])
+      iterateDirs(os.path.join(directory, dir), indent + "  ", todos[dir])
 
 def printMetrics():
   print("------------------------------------------------------------------------------")
   print(C_FORMAT_LINE.format("", "files", "';'", "todos", "code", "comment", "empty", "total"))
   print("------------------------------------------------------------------------------")
   dirs = os.listdir(os.path.join(MAIN_DIR, "src"))
+  todos = {}
   for dir in dirs:
     src_dir = os.path.join(MAIN_DIR, "src", dir)
-    c_metrics(dir, [src_dir])
+    todos[dir] = {}
+    c_metrics(dir, [src_dir], todos[dir])
     iterateDirs(src_dir, "  ")
     print("------------------------------------------------------------------------------")
   print()
@@ -126,6 +145,27 @@ def printMetrics():
   custom_metrics("crd_core", [os.path.join(MAIN_DIR, "src", "cardinal")])
   custom_metrics("test",      [os.path.join(MAIN_DIR, "utils", "test")])
   custom_metrics("benchmark",      [os.path.join(MAIN_DIR, "utils", "benchmark")])
+  print("------------------------------------------------------------------------------")
+  print()
+  print()
+  max_len_file = 4
+  max_len_proj = 7
+  max_len_line = 4
+  for (dir, dir_todo) in todos.items():
+    if len(dir_todo) == 0: continue
+    if len(dir) > max_len_proj: max_len_proj = len(dir)
+    for (file, file_todo) in dir_todo.items():
+      if len(file) > max_len_file: max_len_file = len(file)
+      for (line, todo) in file_todo:
+        if len(str(line)) > max_len_line: max_len_line = len(str(line))
+  TODO_FORMAT = "{0:<" + str(max_len_proj+1) + "}| {2:<" + str(max_len_line+1) + "}| {1:<" + str(max_len_file+1) + "}| {3}"
+  print(TODO_FORMAT.replace("|", " ").format("project", "file", "line", "todo"))
+  for (dir, dir_todo) in todos.items():
+    if len(dir_todo) == 0: continue
+    print("------------------------------------------------------------------------------")
+    for (file, file_todo) in dir_todo.items():
+      for (line, todo) in file_todo:
+        print(TODO_FORMAT.format(dir, file, line, todo))
   print("------------------------------------------------------------------------------")
 
 if __name__ == '__main__':
