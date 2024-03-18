@@ -20,7 +20,7 @@ CUSTOM_FORMAT_LINE = "{0:<15}  {1:>7}  {2:>7}  {3:>7}  {4:>7}  {5:>7}  {6:>7}"
 
 TODO_RECURSIVE_DICT = False
 
-def c_metrics(label, directories, todos = {}):
+def c_metrics(label, directories, todos = None):
   """Reports the metrics of one or more directories of C code."""
   num_files = 0
   num_semicolons = 0
@@ -44,6 +44,7 @@ def c_metrics(label, directories, todos = {}):
           match = TODO_PATTERN.match(line)
           if match:
             num_todos += 1
+            if todos is None: continue
             todo_tmp = todos
             filename = source_path.replace(directory + "/", "")
             if TODO_RECURSIVE_DICT:
@@ -80,6 +81,7 @@ def c_metrics(label, directories, todos = {}):
             num_docs += 1
             continue
           num_code += 1
+  if todos is not None: return
   print(C_FORMAT_LINE.format(
       label, num_files, num_semicolons, num_todos, num_code, num_docs,
       num_empty, num_todos + num_docs + num_empty + num_code))
@@ -120,23 +122,20 @@ def custom_metrics(label, directories):
       label, num_files, num_todos, num_code, num_expects, num_empty,
       num_todos + num_code + num_expects + num_empty))
   
-def iterateDirs(directory, indent, todos = {}):
+def iterateDirs(directory, indent):
   for dir in os.listdir(directory):
     if os.path.isdir(os.path.join(directory, dir)):
-      todos[dir] = {}
-      c_metrics(indent + dir, [os.path.join(directory, dir)], todos[dir])
-      iterateDirs(os.path.join(directory, dir), indent + "  ", todos[dir])
+      c_metrics(indent + dir, [os.path.join(directory, dir)])
+      iterateDirs(os.path.join(directory, dir), indent + "  ")
 
 def printMetrics():
   print("------------------------------------------------------------------------------")
   print(C_FORMAT_LINE.format("", "files", "';'", "todos", "code", "comment", "empty", "total"))
   print("------------------------------------------------------------------------------")
   dirs = os.listdir(os.path.join(MAIN_DIR, "src"))
-  todos = {}
   for dir in dirs:
     src_dir = os.path.join(MAIN_DIR, "src", dir)
-    todos[dir] = {}
-    c_metrics(dir, [src_dir], todos[dir])
+    c_metrics(dir, [src_dir])
     iterateDirs(src_dir, "  ")
     print("------------------------------------------------------------------------------")
   print()
@@ -146,8 +145,14 @@ def printMetrics():
   custom_metrics("test",      [os.path.join(MAIN_DIR, "utils", "test")])
   custom_metrics("benchmark",      [os.path.join(MAIN_DIR, "utils", "benchmark")])
   print("------------------------------------------------------------------------------")
-  print()
-  print()
+
+def printTodos():
+  dirs = os.listdir(os.path.join(MAIN_DIR, "src"))
+  todos = {}
+  for dir in dirs:
+    src_dir = os.path.join(MAIN_DIR, "src", dir)
+    todos[dir] = {}
+    c_metrics(dir, [src_dir], todos[dir])
   max_len_file = 4
   max_len_proj = 7
   max_len_line = 4
@@ -170,3 +175,6 @@ def printMetrics():
 
 if __name__ == '__main__':
   printMetrics()
+  print()
+  print()
+  printTodos()

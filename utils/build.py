@@ -88,6 +88,7 @@ def main(config):
         runMake(config.config, config.make)
     if config.clean: cleanMake()
     if config.cloc: metrics.printMetrics()
+    if config.todo: metrics.printTodos()
     if config.run: runProject(config.run[0][0], config.run_config, config.run[0][1])
     if config.convert: crd_to_c_string.convert(config.convert[1], config.convert[0])
     if config.amalgamation: generate_amalgamation.generate(config.amalgamation)
@@ -111,6 +112,7 @@ def interface():
         epilog='Used for development of the Pope Engine.')
     
     parser.add_argument('--cloc', action='store_true', help='Count lines of code in the various projects.')
+    parser.add_argument('--todo', action='store_true', help='Check the todos in the various projects.')
     parser.add_argument('--clean', action='store_true', help='Clean the project.')
     parser.add_argument('-b', '--build', action='store_true', help='Run the full build system: premake, running make (if generated using premake).')
     parser.add_argument('--run', nargs='+', metavar=('project', 'args'), action=LimitedAppend, help='Specify which project to run. Default is \'none\'. Possible values are: ' + str(tools_projects) + '.')
