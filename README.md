@@ -1,6 +1,8 @@
 ## Cardinal is a small, fast, class-based concurrent scripting language
 
+<p align="center">
 <img src="logo.png" alt="Cardinal Logo" width="500"/>
+</p>
 
 Think Smalltalk in a Lua-sized package with a dash of Erlang and wrapped up in
 a familiar, modern syntax.
