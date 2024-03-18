@@ -6,36 +6,21 @@ from argparse import ArgumentParser
 from collections import defaultdict
 from os import listdir
 from os.path import abspath, basename, dirname, isdir, isfile, join, realpath, relpath, splitext
+import os
 import re
 from subprocess import Popen, PIPE
 import sys
 from threading import Timer
 import platform
-# Runs the tests.
 
-parser = ArgumentParser()
-parser.add_argument('--suffix', default='')
-parser.add_argument('suite', nargs='?')
-
-args = parser.parse_args(sys.argv[1:])
-
-config = args.suffix.lstrip('_d')
-is_debug = args.suffix.startswith('_d')
-
-CRD_DIR = dirname(dirname(realpath(__file__)))
-CRD_APP = join(CRD_DIR, 'bin', 'cardinal_test' + args.suffix)
+CRD_DIR = dirname(dirname(dirname(realpath(__file__))))
+# CRD_APP = join(CRD_DIR, 'bin', 'cardinal_test' + args.suffix)
+CRD_BIN = join(CRD_DIR, 'bin')
+CRD_APP = join(CRD_DIR, 'bin', 'cardinal_test')
 
 CRD_APP_WITH_EXT = CRD_APP
 if platform.system() == "Windows":
   CRD_APP_WITH_EXT += ".exe"
-
-if not isfile(CRD_APP_WITH_EXT):
-  print("The binary file 'cardinal_test' was not found, expected it to be at " + CRD_APP)
-  print("In order to run the tests, you need to build Cardinal first!")
-  sys.exit(1)
-
-# print("cardinal Test Directory - " + CRD_DIR)
-# print("cardinal Test App - " + CRD_APP)
 
 EXPECT_PATTERN = re.compile(r'// expect: ?(.*)')
 EXPECT_ERROR_PATTERN = re.compile(r'// expect error(?! line)')
@@ -46,12 +31,6 @@ STACK_TRACE_PATTERN = re.compile(r'(?:\[\./)?test/.* line (\d+)\] in')
 STDIN_PATTERN = re.compile(r'// stdin: (.*)')
 SKIP_PATTERN = re.compile(r'// skip: (.*)')
 NONTEST_PATTERN = re.compile(r'// nontest')
-
-passed = 0
-failed = 0
-num_skipped = 0
-skipped = defaultdict(int)
-expectations = 0
 
 class Test:
   def __init__(self, path):
@@ -349,10 +328,10 @@ def run_script(app, path, type):
     return
 
   # Check if we are just running a subset of the tests.
-  if args.suite:
-    this_test = relpath(path, join(CRD_DIR, 'test'))
-    if not this_test.startswith(args.suite):
-      return
+  # if args.suite:
+  #   this_test = relpath(path, join(CRD_DIR, 'test'))
+  #   if not this_test.startswith(args.suite):
+  #     return
 
   # Update the status line.
   print_line('({}) Passed: {} Failed: {} Skipped: {} '.format(
@@ -403,18 +382,43 @@ def run_example(path):
 
   run_script(CRD_APP, path, "example")
 
-walk(join(CRD_DIR, join('utils', 'test')), run_test, ignored=['random', 'api'])
-# walk(join(CRD_DIR, 'utils', 'test', 'api'), run_api_test)
+def main():
+  """
+  TODO: 
+    fix globals
+    change argparse suite
+    change argparse suffix
+  """
+  if not isfile(CRD_APP_WITH_EXT):
+    print("The binary file 'cardinal_test' was not found, expected it to be at " + CRD_APP)
+    print("In order to run the tests, you need to build Cardinal first!")
+    return
+  wd = os.getcwd()
+  os.chdir(CRD_BIN)
+  walk(join(CRD_DIR, join('utils', 'test')), run_test, ignored=['random', 'api'])
+  # walk(join(CRD_DIR, 'utils', 'test', 'api'), run_api_test)
+  print_line()
+  if failed == 0:
+    print('All ' + green(passed) + ' tests passed (' + str(expectations) + ' expectations).')
+  else:
+    print(green(passed) + ' tests passed. ' + red(failed) + ' tests failed.')
+  for key in sorted(skipped.keys()):
+    print('Skipped ' + yellow(skipped[key]) + ' tests: ' + key)
+  os.chdir(wd)
+  # if failed != 0:
+  #   sys.exit(1)
 
-print_line()
-if failed == 0:
-  print('All ' + green(passed) + ' tests passed (' + str(expectations) +
-        ' expectations).')
-else:
-  print(green(passed) + ' tests passed. ' + red(failed) + ' tests failed.')
+passed = 0
+failed = 0
+num_skipped = 0
+skipped = defaultdict(int)
+expectations = 0
 
-for key in sorted(skipped.keys()):
-  print('Skipped ' + yellow(skipped[key]) + ' tests: ' + key)
-
-if failed != 0:
-  sys.exit(1)
+if __name__ == '__main__':
+  parser = ArgumentParser()
+  parser.add_argument('--suffix', default='')
+  parser.add_argument('suite', nargs='?')
+  args = parser.parse_args(sys.argv[1:])
+  config = args.suffix.lstrip('_d')
+  is_debug = args.suffix.startswith('_d')
+  main()

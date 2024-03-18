@@ -29,25 +29,21 @@ def crd_to_c_string(input_path, source_lines, module):
 
   return PREAMBLE.format(input_path, module, source)
 
-
-def main():
-  parser = argparse.ArgumentParser(
-      description="Convert a Cardinal library to a C string literal.")
-  parser.add_argument("output", help="The output file to write")
-  parser.add_argument("input", help="The source .crd file")
-
-  args = parser.parse_args()
-
-  with open(args.input, "r") as f:
+def convert(output, input):
+  with open(input, "r") as f:
     source_lines = f.readlines()
-
-  module = os.path.splitext(os.path.basename(args.input))[0]
+  module = os.path.splitext(os.path.basename(input))[0]
   module = module.replace("_source", "")
-
-  c_source = crd_to_c_string(args.input, source_lines, module)
-
-  with open(args.output, "w") as f:
+  c_source = crd_to_c_string(input, source_lines, module)
+  with open(output, "w") as f:
     f.write(c_source)
 
+def main():
+  parser = argparse.ArgumentParser(description="Convert a Cardinal library to a C string literal.")
+  parser.add_argument("output", help="The output file to write")
+  parser.add_argument("input", help="The source .crd file")
+  args = parser.parse_args()
+  convert(args.output, args.input)
 
-main()
+if __name__ == '__main__':
+  main()

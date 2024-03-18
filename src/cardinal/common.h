@@ -118,7 +118,7 @@ const int u8_max = (0xff);
 // assertion fails, there is a bug.
 //
 // Assertions add significant overhead, so are only enabled in debug builds.
-#ifdef DEBUG
+#ifdef CRD_DEBUG_BUILD
     #include <cstdio>
     #define ASSERT(condition, message)                                 \
         do {                                                           \

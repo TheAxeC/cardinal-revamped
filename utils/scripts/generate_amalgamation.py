@@ -21,20 +21,16 @@ RETURN_MATCH = re.compile(r'^\s*return')
 PRIM_FUNC_MATCH = re.compile(r'^primitiveFuncList')
 PRIM_MAP_MATCH = re.compile(r'^primitiveMap')
 
-seen_files = set()
-classes = set()
-out = open(join(CRD_DIR, 'src', 'include', 'cardinal.hpp'), "w")
-
 # Find a file in the different folders of the src dir.
 def find_file(filename):
   names = [
-    join(CRD_DIR, 'src', 'include', filename),
-    join(CRD_DIR, 'src', 'cardinal', filename),
-    join(CRD_DIR, 'src', 'cardinal', 'vm', filename),
-    join(CRD_DIR, 'src', 'cardinal', 'utils', filename),
-    join(CRD_DIR, 'src', 'cardinal', 'objects', filename),
-    join(CRD_DIR, 'src', 'cardinal', 'core', filename),
-    join(CRD_DIR, 'src', 'cardinal', 'compiler', filename)
+    join(CRD_DIR, '..', 'src', 'include', filename),
+    join(CRD_DIR, '..', 'src', 'cardinal', filename),
+    join(CRD_DIR, '..', 'src', 'cardinal', 'vm', filename),
+    join(CRD_DIR, '..', 'src', 'cardinal', 'utils', filename),
+    join(CRD_DIR, '..', 'src', 'cardinal', 'objects', filename),
+    join(CRD_DIR, '..', 'src', 'cardinal', 'core', filename),
+    join(CRD_DIR, '..', 'src', 'cardinal', 'compiler', filename)
   ]
   for f in names:
     if isfile(f):
@@ -42,14 +38,14 @@ def find_file(filename):
   raise Exception('File "{0}" not found!'.format(filename))
 
 # Prints a plain text file, adding comment markers.
-def add_comment_file(filename):
+def add_comment_file(out, filename):
   with open(filename, 'r') as f:
     for line in f:
       out.write('// ')
       out.write(line)
 
 # Prints the given C source file, recursively resolving local #includes.
-def add_file(filename):
+def add_file(seen_files, classes, out, filename):
   bname = basename(filename)
   # Only include each file at most once.
   if bname in seen_files:
@@ -66,7 +62,7 @@ def add_file(filename):
       cls_use = CLASS_USAGE_PATTERN.match(line)
       cls_use2 = CLASS_USAGE_PATTERN2.match(line)
       if m:
-        add_file(find_file(m.group(1)))
+        add_file(seen_files, classes, out, find_file(m.group(1)))
       elif g:
         once = True
       elif cls_use and not RETURN_MATCH.match(line) and cls_use.group(1) in classes:
@@ -92,19 +88,24 @@ def add_file(filename):
 ####################
 # WRITING THE FILE #
 ####################
-# Print license on top.
-add_comment_file(join(CRD_DIR, 'LICENSE'))
-out.write('\n\n')
-    
-out.write('// requires C++17 due to inlining variables\n')
-out.write('// This is necessary in order to avoid multiple definitions errors\n')
-out.write('#pragma once\n')
+def generate(output=None):
+  seen_files = set()
+  classes = set()
+  if output is None or output is True: output = join(CRD_DIR, '..', 'src', 'cardinal.hpp')
+  out = open(output, "w")
+  # Print license on top.
+  add_comment_file(out, join(CRD_DIR, '../LICENSE'))
+  out.write('\n\n')
+  out.write('// requires C++17 due to inlining variables\n')
+  out.write('// This is necessary in order to avoid multiple definitions errors\n')
+  out.write('#pragma once\n')
+  # Source files.
+  add_file(seen_files, classes, out, join(CRD_DIR, '..', 'src', 'include', 'cardinal.h'))
+  # Must be included here because of conditional compilation.
+  add_file(seen_files, classes, out, join(CRD_DIR, '..', 'src', 'cardinal', 'utils', 'debug.h'))
+  for f in iglob(join(CRD_DIR, '..', 'src', 'cardinal', '**', '*.cpp')):
+    add_file(seen_files, classes, out, f)
+  out.close()
 
-# Source files.
-add_file(join(CRD_DIR, 'src', 'include', 'cardinal.h'))
-
-# Must be included here because of conditional compilation.
-add_file(join(CRD_DIR, 'src', 'cardinal', 'utils', 'debug.h'))
-
-for f in iglob(join(CRD_DIR, 'src', 'cardinal', '**', '*.cpp')):
-  add_file(f)
+if __name__ == '__main__':
+  generate()

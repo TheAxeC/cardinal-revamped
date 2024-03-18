@@ -39,15 +39,12 @@ from os.path import relpath
 #
 # To generate a baseline file, run this script with "--generate-baseline".
 
-CRD_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CRD_DIR = os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__))))
 CRD_BIN = os.path.join(CRD_DIR, 'bin')
 CRD_EXT = ''
 if os.name == 'nt': CRD_EXT = '.exe'
-if os.name == 'nt':
-  BENCHMARK_DIR = os.path.join('utils', 'benchmark')
-else:
-  BENCHMARK_DIR = os.path.join('', 'benchmark')
-BENCHMARK_DIR = relpath(BENCHMARK_DIR).replace("\\", "/")
+BENCHMARK_DIR = os.path.join(CRD_DIR, 'utils', 'benchmark')
+# BENCHMARK_DIR = relpath(BENCHMARK_DIR).replace("\\", "/")
 
 # How many times to run a given benchmark.
 NUM_TRIALS = 10
@@ -108,8 +105,6 @@ LANGUAGES = [
   ("python",         ["python3"],                       ".py"),
   ("ruby",           ["ruby"],                         ".rb")
 ]
-
-results = {}
 
 if sys.platform == 'win32':
   GREEN = NORMAL = RED = YELLOW = ''
@@ -207,7 +202,7 @@ def run_benchmark_language(benchmark, language, benchmark_result):
 
   comparison = ""
   if language[0] == "cardinal":
-    if benchmark[2] != None:
+    if benchmark[2] != None and benchmark[2] != 0.0:
       ratio = 100 * score / benchmark[2]
       comparison =  "{:6.2f}% relative to baseline".format(ratio)
       if ratio > 105:
@@ -240,7 +235,7 @@ def run_benchmark_language(benchmark, language, benchmark_result):
   return score
 
 
-def run_benchmark(benchmark, languages, graph):
+def run_benchmark(results, benchmark, languages, graph):
   """Runs one benchmark for the given languages (or all of them)."""
 
   benchmark_result = {}
@@ -251,7 +246,6 @@ def run_benchmark(benchmark, languages, graph):
     if not languages or language[0] in languages:
       num_languages += 1
       run_benchmark_language(benchmark, language, benchmark_result)
-
   if num_languages > 1 and graph:
     graph_results(benchmark_result)
   print("")
@@ -310,7 +304,7 @@ def generate_baseline():
     out.write(baseline_text)
 
 
-def print_html():
+def print_html(results):
   '''Print the results as an HTML chart.'''
 
   def print_benchmark(benchmark, name):
@@ -344,6 +338,18 @@ def print_html():
   print_benchmark("binary_trees", "Binary Trees")
   print_benchmark("fib", "Recursive Fibonacci")
 
+def main_benchmark(baseline = False, benchmarks = "all", languages = None, graph = False, output_html = False):
+  results = {}
+  if baseline:
+    generate_baseline()
+    return
+  read_baseline()
+  # Run the benchmarks.
+  for benchmark in BENCHMARKS:
+    if benchmark[0] == benchmarks or benchmarks == "all":
+      run_benchmark(results, benchmark, languages, graph)
+  if output_html:
+    print_html(results)
 
 def main():
   parser = argparse.ArgumentParser(description="Run the benchmarks")
@@ -362,22 +368,8 @@ def main():
   parser.add_argument("--output-html",
       action="store_true",
       help="Output the results chart as HTML")
-
   args = parser.parse_args()
+  main_benchmark(args.generate_baseline, args.benchmark, args.language, args.graph, args.output_html)
 
-  if args.generate_baseline:
-    generate_baseline()
-    return
-
-  read_baseline()
-
-  # Run the benchmarks.
-  for benchmark in BENCHMARKS:
-    if benchmark[0] == args.benchmark or args.benchmark == "all":
-      run_benchmark(benchmark, args.language, args.graph)
-
-  if args.output_html:
-    print_html()
-
-
-main()
+if __name__ == '__main__':
+  main()

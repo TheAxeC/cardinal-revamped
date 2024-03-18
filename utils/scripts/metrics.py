@@ -8,6 +8,10 @@ import itertools
 import os
 import re
 
+from os.path import dirname, realpath
+
+MAIN_DIR = dirname(dirname(realpath(__file__)))
+
 TODO_PATTERN = re.compile(r'\s*// TODO:')
 DOC_PATTERN = re.compile(r'\s*//')
 EXPECT_PATTERN = re.compile(r'// expect')
@@ -120,15 +124,16 @@ def custom_metrics(label, directories):
       label, num_files, num_todos, num_code, num_expects, num_empty,
       num_todos + num_code + num_expects + num_empty))
 
+def printMetrics():
+  print(C_FORMAT_LINE.format("", "files", "';'", "todos", "code", "comment", "empty", "total"))
+  c_metrics("cardinal", [os.path.join(MAIN_DIR, "..", "src", "cardinal")])
+  c_metrics("wren",     [os.path.join(MAIN_DIR, "..", "src", "wren")])
 
-print(C_FORMAT_LINE.format(
-    "", "files", "';'", "todos", "code", "comment", "empty", "total"))
-c_metrics("cardinal", ["src/cardinal"])
-c_metrics("wren",     ["src/wren"])
+  print()
+  print(CUSTOM_FORMAT_LINE.format("", "files", "todos", "code", "expects", "empty", "total"))
+  custom_metrics("crd_core", [os.path.join(MAIN_DIR, "..", "src", "cardinal")])
+  custom_metrics("test",      [os.path.join(MAIN_DIR, "..", "utils", "test")])
+  custom_metrics("benchmark",      [os.path.join(MAIN_DIR, "..", "utils", "benchmark")])
 
-print()
-print(CUSTOM_FORMAT_LINE.format(
-    "", "files", "todos", "code", "expects", "empty", "total"))
-custom_metrics("crd_core", ["src/cardinal"])
-custom_metrics("test",      ["utils/test"])
-custom_metrics("benchmark",      ["utils/benchmark"])
+if __name__ == '__main__':
+  printMetrics()
