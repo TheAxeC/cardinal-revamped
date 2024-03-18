@@ -7,6 +7,7 @@
 // This header is *not* intended to be included by code outside of this project
 // itself.
 
+// Allow for custom types to be defined
 #ifndef CRD_CUSTOM_TYPES
     // Pointer
     typedef unsigned long long uptr;
@@ -39,6 +40,9 @@ const int u8_max = (0xff);
  **********************************************************
  */
 
+// This flag control the behavior of the language and VM. 
+// They are intended to be set by the build system, not by hand.
+// This define is used for the single header library.
 #ifndef CRD_CODE
     #define CRD_CODE
 #endif
