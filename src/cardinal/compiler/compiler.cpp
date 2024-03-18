@@ -4,7 +4,8 @@
     #include "utils/debug.h"
 #endif
 
-Compiler::Compiler(CardinalInterpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser), parent(parent)  {
+namespace Cardinal {
+CRD_CODE Compiler::Compiler(CardinalInterpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser), parent(parent)  {
     if (isMethod) this->locals[0] = Local{"this", 4, -1, false};
     else this->locals[0] = Local{nullptr, 0, -1, false};
     if (parent == nullptr) this->scopeDepth = -1;
@@ -12,14 +13,14 @@ Compiler::Compiler(CardinalInterpreter* obj, bool isMethod, Compiler* parent, Pa
     this->obj = obj;
 }
 
-void Compiler::init() {
+CRD_CODE void Compiler::init() {
     this->module = this->parent->module;
     this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
     this->emit.init(this->parser, this->obj);
     this->attributes = ObjMap::create(this->obj);
 }
 
-ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
+CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
     // Skip the UTF-8 BOM if there is one.
     if (strncmp(source, "\xEF\xBB\xBF", 3) == 0) source += 3;
     Parser p(this->obj, module, source, printErrors);
@@ -67,7 +68,7 @@ ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpressio
     return finalizeCompilation("(script)", 8);
 }
 
-ObjFn* Compiler::finalizeCompilation(const char* debugName, int length) {
+CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length) {
   // If we hit an error, don't finish the function since it's borked anyway.
     if (this->parser->hasError()) {
         this->obj->compiler = this->parent;
@@ -100,11 +101,11 @@ ObjFn* Compiler::finalizeCompilation(const char* debugName, int length) {
     return this->emit.fn;
 }
 
-void Compiler::expression() {
+CRD_CODE void Compiler::expression() {
     this->parsePrecedence(PREC_LOWEST);
 }
 
-void Compiler::definition() {
+CRD_CODE void Compiler::definition() {
     if(this->parser->matchAttribute(this)) {
         this->definition();
         return;
@@ -129,7 +130,7 @@ void Compiler::definition() {
     } else this->statement();
 }
 
-void Compiler::statement() {
+CRD_CODE void Compiler::statement() {
     if (this->parser->match(TOKEN_BREAK)) {
         if (this->loop == nullptr) {
             this->parser->parseError("Cannot use 'break' outside of a loop.");
@@ -202,7 +203,7 @@ void Compiler::statement() {
     }
 }
 
-void Compiler::parsePrecedence(Precedence precedence) {
+CRD_CODE void Compiler::parsePrecedence(Precedence precedence) {
     this->parser->nextToken();
     GrammarRule* rule = this->getRule(this->parser->previous->type);
     if (rule->prefix == nullptr) {
@@ -227,11 +228,11 @@ void Compiler::parsePrecedence(Precedence precedence) {
     }
 }
 
-GrammarRule* Compiler::getRule(TokenType type) {
+CRD_CODE GrammarRule* Compiler::getRule(TokenType type) {
     return &GrammarRule::rules[type];
 }
 
-bool Compiler::finishBlock() {
+CRD_CODE bool Compiler::finishBlock() {
     // Empty blocks do nothing.
     if (this->parser->match(TOKEN_RIGHT_BRACE)) return false;
     // If there's no line after the "{", it's a single-expression body.
@@ -252,7 +253,7 @@ bool Compiler::finishBlock() {
     return false;
 }
 
-void Compiler::finishBody() {
+CRD_CODE void Compiler::finishBody() {
     bool isExpressionBody = this->finishBlock();
     if (this->isInitializer) {
         // If the initializer body evaluates to a value, discard it.
@@ -266,7 +267,7 @@ void Compiler::finishBody() {
     this->emit.emitOp(CODE_RETURN);
 }
 
-int Compiler::addLocal(const char* name, int length) {
+CRD_CODE int Compiler::addLocal(const char* name, int length) {
     Local* local = &this->locals[this->numLocals];
     local->name = name;
     local->length = length;
@@ -275,7 +276,7 @@ int Compiler::addLocal(const char* name, int length) {
     return this->numLocals++;
 }
 
-int Compiler::declareVariable(Token* token) {
+CRD_CODE int Compiler::declareVariable(Token* token) {
     if (token == nullptr) token = this->parser->previous;
     if (token->length > Compiler::MAX_VARIABLE_NAME) this->parser->parseError("Variable name cannot be longer than %d characters.",
               Compiler::MAX_VARIABLE_NAME);
@@ -309,12 +310,12 @@ int Compiler::declareVariable(Token* token) {
     return this->addLocal(token->start, token->length);
 }
 
-int Compiler::declareNamedVariable() {
+CRD_CODE int Compiler::declareNamedVariable() {
     this->parser->consume(TOKEN_NAME, "Expect variable name.");
     return declareVariable(nullptr);
 }
 
-void Compiler::defineVariable(int symbol) {
+CRD_CODE void Compiler::defineVariable(int symbol) {
     // Store the variable. If it's a local, the result of the initializer is
     // in the correct slot on the stack already so we're done.
     if (this->scopeDepth >= 0) return;
@@ -324,17 +325,17 @@ void Compiler::defineVariable(int symbol) {
     this->emit.emitOp(CODE_POP);
 }
 
-void Compiler::pushScope() {
+CRD_CODE void Compiler::pushScope() {
     this->scopeDepth++;
 }
 
-void Compiler::loadCoreVariable(const char* name) {
+CRD_CODE void Compiler::loadCoreVariable(const char* name) {
     int symbol = this->module->variableNames.find(name, strlen(name));
     ASSERT(symbol != -1, "Should have already defined core name.");
     this->emit.emitShortArg(CODE_LOAD_MODULE_VAR, symbol);
 }
 
-Compiler* Compiler::getEnclosingClassCompiler() {
+CRD_CODE Compiler* Compiler::getEnclosingClassCompiler() {
     Compiler* comp = this;
     while (comp != nullptr) {
         if (comp->enclosingClass != nullptr) return comp;
@@ -343,12 +344,12 @@ Compiler* Compiler::getEnclosingClassCompiler() {
     return nullptr;
 }
 
-void Compiler::loadThis() {
+CRD_CODE void Compiler::loadThis() {
     Variable var(this, "this", 4);
     var.loadVariable();
 }
 
-int Compiler::resolveLocal(const char* name, int length) {
+CRD_CODE int Compiler::resolveLocal(const char* name, int length) {
     // Look it up in the local scopes. Look in reverse order so that the most
     // nested variable is found first and shadows outer ones.
     for (int i = this->numLocals - 1; i >= 0; i--) {
@@ -360,7 +361,7 @@ int Compiler::resolveLocal(const char* name, int length) {
     return -1;
 }
 
-int Compiler::findUpvalue(const char* name, int length) {
+CRD_CODE int Compiler::findUpvalue(const char* name, int length) {
     // If we are at the top level, we didn't find it.
     if (this->parent == nullptr) return -1;
     // If we hit the method boundary (and the name isn't a static field), then
@@ -387,14 +388,14 @@ int Compiler::findUpvalue(const char* name, int length) {
     return -1;
 }
 
-void Compiler::popScope() {
+CRD_CODE void Compiler::popScope() {
     int popped = this->discardLocals(this->scopeDepth);
     this->numLocals -= popped;
     this->emit.popSlots(popped);
     this->scopeDepth--;
 }
 
-int Compiler::addUpvalue(bool isLocal, int index) {
+CRD_CODE int Compiler::addUpvalue(bool isLocal, int index) {
     // Look for an existing one.
     for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
         CompilerUpvalue* upvalue = &this->upvalues[i];
@@ -406,7 +407,7 @@ int Compiler::addUpvalue(bool isLocal, int index) {
     return this->emit.fn->numUpvalues++;
 }
 
-int Compiler::discardLocals(int depth) {
+CRD_CODE int Compiler::discardLocals(int depth) {
     ASSERT(this->scopeDepth > -1, "Cannot exit top-level scope.");
     int local = this->numLocals - 1;
     while (local >= 0 && this->locals[local].depth >= depth) {
@@ -421,7 +422,7 @@ int Compiler::discardLocals(int depth) {
     return this->numLocals - local - 1;
 }
 
-void Compiler::disallowAttributes() {
+CRD_CODE void Compiler::disallowAttributes() {
     if (this->numAttributes > 0) {
         this->parser->parseError("Attributes can only specified before a class or a method");
         this->attributes->clear(this->obj);
@@ -429,7 +430,7 @@ void Compiler::disallowAttributes() {
     }
 }
 
-void Compiler::addToAttributeGroup(Value group, Value key, Value value) {
+CRD_CODE void Compiler::addToAttributeGroup(Value group, Value key, Value value) {
     CardinalInterpreter* vm = this->obj;
     if (IS_OBJ(group)) vm->pushRoot(AS_OBJ(group));
     if (IS_OBJ(key)) vm->pushRoot(AS_OBJ(key));
@@ -457,7 +458,7 @@ void Compiler::addToAttributeGroup(Value group, Value key, Value value) {
     if (IS_OBJ(value)) vm->popRoot();
 }
 
-void Compiler::copyMethodAttributes(bool isForeign, bool isStatic, const char* fullSignature, i32 length, ClassInfo* encl) {
+CRD_CODE void Compiler::copyMethodAttributes(bool isForeign, bool isStatic, const char* fullSignature, i32 length, ClassInfo* encl) {
     this->numAttributes = 0;
     if(this->attributes->count == 0) return;
     ObjMap* methodAttr = ObjMap::create(this->obj);
@@ -482,7 +483,7 @@ void Compiler::copyMethodAttributes(bool isForeign, bool isStatic, const char* f
     this->obj->popRoot();
 }
 
-void Compiler::copyAttributes(ObjMap* into) {
+CRD_CODE void Compiler::copyAttributes(ObjMap* into) {
     this->numAttributes = 0;
     if(this->attributes->count == 0) return;
     if (into == nullptr) return;
@@ -496,7 +497,7 @@ void Compiler::copyAttributes(ObjMap* into) {
     this->attributes->clear(this->obj);
 }
 
-void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
+CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
     int ip = 0;
     int constant = 0;
     for (;;) {
@@ -546,3 +547,4 @@ void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
         ip += 1 + getByteCountForArguments(fn->code, fn->constants, ip);
     }
 }
+} // namespace Cardinal

@@ -1,5 +1,6 @@
 #pragma once
 
+namespace Cardinal {
 enum TokenType {
     TOKEN_LEFT_PAREN,
     TOKEN_RIGHT_PAREN,
@@ -79,3 +80,4 @@ enum TokenType {
     TOKEN_ERROR,
     TOKEN_EOF
 };
+} // namespace Cardinal

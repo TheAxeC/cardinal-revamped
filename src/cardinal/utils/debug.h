@@ -2,6 +2,7 @@
 
 #include "vm/vm.h"
 
+namespace Cardinal {
 // The "dump" functions are used for debugging. Normal code paths
 // will not call them unless one of the various DEBUG_ flags is enabled.
 class Debug {
@@ -20,3 +21,4 @@ public:
     // Prints the contents of the current stack for [fiber] to stdout.
     static void dumpStack(ObjFiber* fiber);
 };
+} // namespace Cardinal

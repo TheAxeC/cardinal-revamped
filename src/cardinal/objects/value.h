@@ -5,6 +5,8 @@
 #include "common.h"
 #include "utils/utils.h"
 
+namespace Cardinal {
+
 // This defines the built-in types and their core representations in memory.
 // Since the language is dynamically typed, any variable can hold a value of any type,
 // and the type can change at runtime. Implementing this efficiently is
@@ -190,7 +192,7 @@ struct Value {
 /**********************************************************
  * OBJ
  **********************************************************
- */
+*/
 
 // Identifies which specific type a heap-allocated object is.
 enum class ObjType {
@@ -231,7 +233,7 @@ typedef union {
 } DoubleBits;
 
 class ValueUtils {
-   public:
+public:
     static inline double doubleFromBits(u64 bits) {
         DoubleBits data;
         data.bits64 = bits;
@@ -366,7 +368,7 @@ class ValueUtils {
 /**********************************************************
  * OBJSTRING
  **********************************************************
- */
+*/
 
 // A heap-allocated string object.
 struct ObjString {
@@ -437,7 +439,7 @@ struct ObjString {
 /**********************************************************
  * OBJUPVALUE
  **********************************************************
- */
+*/
 
 // The dynamically allocated data structure for a variable that has been used
 // by a closure. Whenever a function accesses a variable declared in an
@@ -472,7 +474,7 @@ struct ObjUpvalue {
 /**********************************************************
  * OBJFOREIGNCLASS
  **********************************************************
- */
+*/
 
 struct ObjMap;
 
@@ -491,7 +493,7 @@ struct ObjForeignClass {
 /**********************************************************
  * OBJMODULE
  **********************************************************
- */
+*/
 
 // A loaded module and the top-level variables it defines.
 //
@@ -552,7 +554,7 @@ struct ObjModule {
 /**********************************************************
  * OBJFN
  **********************************************************
- */
+*/
 
 // Stores debugging information for a function used for things like stack
 // traces.
@@ -599,7 +601,7 @@ struct ObjFn {
 /**********************************************************
  * OBJCLOSURE
  **********************************************************
- */
+*/
 
 // An instance of a first-class function and the environment it has closed over.
 // Unlike [ObjFn], this has captured the upvalues that the function accesses.
@@ -618,7 +620,7 @@ struct ObjClosure {
 /**********************************************************
  * OBJFIBER
  **********************************************************
- */
+*/
 
 struct CallFrame {
     // Pointer to the current (really next-to-be-executed) instruction in the
@@ -722,7 +724,7 @@ struct ObjFiber {
 /**********************************************************
  * METHOD
  **********************************************************
- */
+*/
 
 class PrimitiveInterface;
 
@@ -762,7 +764,7 @@ struct Method {
 /**********************************************************
  * OBJCLASS
  **********************************************************
- */
+*/
 
 struct ObjClass {
     Obj obj;
@@ -782,22 +784,17 @@ struct ObjClass {
     ObjString* name;
     // The ClassAttribute for the class, if any
     Value attributes;
-
     // Creates a new "raw" class. It has no metaclass or superclass whatsoever.
     // This is only used for bootstrapping the initial Object and Class classes,
     // which are a little special.
     static ObjClass* createSingleClass(CardinalInterpreter* vm, int numFields, ObjString* name);
-
     // Creates a new class object as well as its associated metaclass.
     static ObjClass* create(CardinalInterpreter* vm, ObjClass* superclass, int numFields, ObjString* name);
-
     // Makes [superclass] the superclass of [this], and causes subclass to
     // inherit its methods. This should be called before any methods are defined
     // on subclass.
     void bindSuperclass(CardinalInterpreter* vm, ObjClass* superclass);
-
     void bindMethod(CardinalInterpreter* vm, int symbol, Method method);
-
     // The maximum number of fields a class can have, including inherited fields.
     // This is explicit in the bytecode since `CODE_CLASS` and `CODE_SUBCLASS` take
     // a single byte for the number of fields. Note that it's 255 and not 256
@@ -809,28 +806,25 @@ struct ObjClass {
 /**********************************************************
  * OBJFOREIGN
  **********************************************************
- */
+*/
 
 struct ObjForeign {
     Obj obj;
     u32 size;
     u8 data[FLEXIBLE_ARRAY];
-
     // Creates a new instance of the given [classObj].
     static ObjForeign* create(CardinalInterpreter* vm, ObjClass* classObj, size_t size);
-
     void freeForeign(CardinalInterpreter* vm);
 };
 
 /**********************************************************
  * OBJINSTANCE
  **********************************************************
- */
+*/
 
 struct ObjInstance {
     Obj obj;
     Value fields[FLEXIBLE_ARRAY];
-
     // Creates a new instance of the given [classObj].
     static ObjInstance* create(CardinalInterpreter* vm, ObjClass* classObj);
 };
@@ -838,26 +832,21 @@ struct ObjInstance {
 /**********************************************************
  * OBJLIST
  **********************************************************
- */
+*/
 
 struct ObjList {
     Obj obj;
     // The elements in the list.
     Buffer<Value> elements;
-
     // Creates a new list with [numElements] elements (which are left
     // uninitialized.)
     static ObjList* create(CardinalInterpreter* vm, u32 numElements);
-
     // Inserts [value] in [list] at [index], shifting down the other elements.
     void insert(CardinalInterpreter* vm, Value value, u32 index);
-
     // Removes and returns the item at [index] from [list].
     Value removeAt(CardinalInterpreter* vm, u32 index);
-
     // Searches for [value] in [list], returns the index or -1 if not found.
     int indexOf(CardinalInterpreter* vm, Value value);
-
     // The rate at which a collection's capacity grows when the size exceeds the
     // current capacity. The new capacity will be determined by *multiplying* the
     // old capacity by this. Growing geometrically is necessary to ensure that
@@ -868,7 +857,7 @@ struct ObjList {
 /**********************************************************
  * OBJMAP
  **********************************************************
- */
+*/
 
 struct MapEntry {
     // The entry's key, or UNDEFINED_VAL if the entry is not in use.
@@ -904,55 +893,43 @@ struct ObjMap {
     u32 count;
     // Pointer to a contiguous array of [capacity] entries.
     MapEntry* entries;
-
     // Creates a new empty map.
     static ObjMap* create(CardinalInterpreter* vm);
-
     // Validates that [arg] is a valid object for use as a map key. Returns true if
     // it is and returns false otherwise. Use validateKey usually, for a runtime error.
     // This separation exists to aid the API in surfacing errors to the developer as well.
     static inline bool isValidKey(Value arg) {
         return IS_BOOL(arg) || IS_CLASS(arg) || IS_NULL(arg) || IS_NUM(arg) || IS_RANGE(arg) || IS_STRING(arg);
     }
-
     // Looks up [key] in [map]. If found, returns the value. Otherwise, returns
     // `UNDEFINED_VAL`.
     Value get(Value key);
-
     // Associates [key] with [value] in [map].
     void set(CardinalInterpreter* vm, Value key, Value value);
 
     void clear(CardinalInterpreter* vm);
-
     // Removes [key] from [map], if present. Returns the value for the key if found
     // or `NULL_VAL` otherwise.
     Value removeKey(CardinalInterpreter* vm, Value key);
-
     // The rate at which a collection's capacity grows when the size exceeds the
     // current capacity. The new capacity will be determined by *multiplying* the
     // old capacity by this. Growing geometrically is necessary to ensure that
     // adding to a collection has O(1) amortized complexity.
     static const int GROW_FACTOR = 2;
-
     // The initial (and minimum) capacity of a non-empty list or map object.
     static const int MIN_CAPACITY = 16;
-
     // The maximum percentage of map entries that can be filled before the map is
     // grown. A lower load takes more memory but reduces collisions which makes
     // lookup faster.
     static const int MAP_LOAD_PERCENT = 75;
-
-   private:
+private:
     // Updates [map]'s entry array to [capacity].
     void resizeMap(CardinalInterpreter* vm, u32 capacity);
-
     // Inserts [key] and [value] in the array of [entries] with the given
     // [capacity].
     // Returns `true` if this is the first time [key] was added to the map.
     bool insertEntry(Value key, Value value);
-
     // Looks for an entry with [key] in an array of [capacity] [entries].
-    //
     // If found, sets [result] to point to it and returns `true`. Otherwise,
     // returns `false` and points [result] to the entry where the key/value pair
     // should be inserted.
@@ -962,7 +939,7 @@ struct ObjMap {
 /**********************************************************
  * OBJRANGE
  **********************************************************
- */
+*/
 
 struct ObjRange {
     Obj obj;
@@ -972,7 +949,8 @@ struct ObjRange {
     double to;
     // True if [to] is included in the range.
     bool isInclusive;
-
     // Creates a new range from [from] to [to].
     static ObjRange* create(CardinalInterpreter* vm, double from, double to, bool isInclusive);
 };
+
+};  // namespace cardinal

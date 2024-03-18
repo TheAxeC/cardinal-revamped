@@ -46,6 +46,7 @@
 // requires C++17 due to inlining variables
 // This is necessary in order to avoid multiple definitions errors
 #pragma once
+#define CRD_CODE inline 
 // BEGIN FILE "cardinal.h"
 
 #ifndef CARDINAL_API
@@ -56,352 +57,355 @@
     #endif
 #endif  // CARDINAL_API
 
-// A single virtual machine for executing Cardinal code.
-// Cardinal has no global state, so all state stored by a running interpreter lives
-// here.
-struct CardinalInterpreter;
+namespace Cardinal {
 
-/**********************************************************
- * BINDINGS
- **********************************************************
- */
+    // A single virtual machine for executing Cardinal code.
+    // Cardinal has no global state, so all state stored by a running interpreter lives
+    // here.
+    struct CardinalInterpreter;
 
-enum class LangResult {
-    ERROR_STACK_TRACE,
-    COMPILE_ERROR,
-    RUNTIME_ERROR,
-    SUCCESS
-};
+    /**********************************************************
+     * BINDINGS
+     **********************************************************
+    */
 
-// Reports an error to the user.
-// An error detected during compile time is reported by calling this once with
-// [type] `ERROR_COMPILE`, the resolved name of the [module] and [line]
-// where the error occurs, and the compiler's error [message].
-// A runtime error is reported by calling this once with [type]
-// `ERROR_RUNTIME`, no [module] or [line], and the runtime error's
-// [message]. After that, a series of [type] `ERROR_STACK_TRACE` calls are
-// made for each line in the stack trace. Each of those has the resolved
-// [module] and [line] where the method or function is defined and [message] is
-// the name of the method or function.
-typedef void (*CardinalErrorFn)(LangResult type, const char* module, int line, const char* message);
+    enum class LangResult {
+        ERROR_STACK_TRACE,
+        COMPILE_ERROR,
+        RUNTIME_ERROR,
+        SUCCESS
+    };
 
-// A generic allocation function that handles all explicit memory management
-// used by Cardinal. It's used like so:
-//
-// - To allocate new memory, [memory] is NULL and [newSize] is the desired
-//   size. It should return the allocated memory or NULL on failure.
-//
-// - To attempt to grow an existing allocation, [memory] is the memory, and
-//   [newSize] is the desired size. It should return [memory] if it was able to
-//   grow it in place, or a new pointer if it had to move it.
-//
-// - To shrink memory, [memory] and [newSize] are the same as above but it will
-//   always return [memory].
-//
-// - To free memory, [memory] will be the memory to free and [newSize] will be
-//   zero. It should return NULL.
-typedef void* (*CardinalReallocateFn)(void* memory, unsigned int newSize, void* userData);
+    // Reports an error to the user.
+    // An error detected during compile time is reported by calling this once with
+    // [type] `ERROR_COMPILE`, the resolved name of the [module] and [line]
+    // where the error occurs, and the compiler's error [message].
+    // A runtime error is reported by calling this once with [type]
+    // `ERROR_RUNTIME`, no [module] or [line], and the runtime error's
+    // [message]. After that, a series of [type] `ERROR_STACK_TRACE` calls are
+    // made for each line in the stack trace. Each of those has the resolved
+    // [module] and [line] where the method or function is defined and [message] is
+    // the name of the method or function.
+    typedef void (*CardinalErrorFn)(LangResult type, const char* module, int line, const char* message);
 
-// Displays a string of text to the user.
-typedef void (*CardinalWriteFn)(const char* text);
+    // A generic allocation function that handles all explicit memory management
+    // used by Cardinal. It's used like so:
+    //
+    // - To allocate new memory, [memory] is NULL and [newSize] is the desired
+    //   size. It should return the allocated memory or NULL on failure.
+    //
+    // - To attempt to grow an existing allocation, [memory] is the memory, and
+    //   [newSize] is the desired size. It should return [memory] if it was able to
+    //   grow it in place, or a new pointer if it had to move it.
+    //
+    // - To shrink memory, [memory] and [newSize] are the same as above but it will
+    //   always return [memory].
+    //
+    // - To free memory, [memory] will be the memory to free and [newSize] will be
+    //   zero. It should return NULL.
+    typedef void* (*CardinalReallocateFn)(void* memory, unsigned int newSize, void* userData);
 
-class CardinalModuleLoader {
-public:
-    virtual ~CardinalModuleLoader() {};
-    // Gives the host a chance to canonicalize the imported module name,
-    // potentially taking into account the (previously resolved) name of the module
-    // that contains the import. Typically, this is used to implement relative
-    // imports.
-    // The callback Cardinal uses to resolve a module name.
-    // Some host applications may wish to support "relative" imports, where the
-    // meaning of an import string depends on the module that contains it. To
-    // support that without baking any policy into Cardinal itself, the VM gives the
-    // host a chance to resolve an import string.
-    // Before an import is loaded, it calls this, passing in the name of the
-    // module that contains the import and the import string. The host app can
-    // look at both of those and produce a new "canonical" string that uniquely
-    // identifies the module. This string is then used as the name of the module
-    // going forward. It is what is passed to [loadModuleFn], how duplicate
-    // imports of the same module are detected, and how the module is reported in
-    // stack traces.
-    // If you leave this function NULL, then the original import string is
-    // treated as the resolved string.
-    // If an import cannot be resolved by the embedder, it should return NULL and
-    // Cardinal will report that as a runtime error.
-    // Cardinal will take ownership of the string you return and free it for you, so
-    // it should be allocated using the same allocation function you provide
-    // above.
-    virtual const char* resolveModule(const char* importer, const char* name) { return name; }
-    
-    // The callback Cardinal uses to load a module.
-    // Since Cardinal does not talk directly to the file system, it relies on the
-    // embedder to physically locate and read the source code for a module. The
-    // first time an import appears, Cardinal will call this and pass in the name of
-    // the module being imported. The method will return a result, which contains
-    // the source code for that module. Memory for the source is owned by the 
-    // host application, and can be freed using the onComplete callback.
-    // This will only be called once for any given module name. Cardinal caches the
-    // result internally so subsequent imports of the same module will use the
-    // previous source and not call this.
-    // If a module with the given name could not be found by the embedder, it
-    // should return NULL and Cardinal will report that as a runtime error.
-    virtual void loadModule(const char* name) {}
+    // Displays a string of text to the user.
+    typedef void (*CardinalWriteFn)(const char* text);
 
-    // Called after loadModuleFn is called for module [name]. The original returned result
-    // is handed back to you in this callback, so that you can free memory if appropriate.
-    virtual void onComplete(const char* name) {}
+    class CardinalModuleLoader {
+    public:
+        virtual ~CardinalModuleLoader() {};
+        // Gives the host a chance to canonicalize the imported module name,
+        // potentially taking into account the (previously resolved) name of the module
+        // that contains the import. Typically, this is used to implement relative
+        // imports.
+        // The callback Cardinal uses to resolve a module name.
+        // Some host applications may wish to support "relative" imports, where the
+        // meaning of an import string depends on the module that contains it. To
+        // support that without baking any policy into Cardinal itself, the VM gives the
+        // host a chance to resolve an import string.
+        // Before an import is loaded, it calls this, passing in the name of the
+        // module that contains the import and the import string. The host app can
+        // look at both of those and produce a new "canonical" string that uniquely
+        // identifies the module. This string is then used as the name of the module
+        // going forward. It is what is passed to [loadModuleFn], how duplicate
+        // imports of the same module are detected, and how the module is reported in
+        // stack traces.
+        // If you leave this function NULL, then the original import string is
+        // treated as the resolved string.
+        // If an import cannot be resolved by the embedder, it should return NULL and
+        // Cardinal will report that as a runtime error.
+        // Cardinal will take ownership of the string you return and free it for you, so
+        // it should be allocated using the same allocation function you provide
+        // above.
+        virtual const char* resolveModule(const char* importer, const char* name) { return name; }
+        
+        // The callback Cardinal uses to load a module.
+        // Since Cardinal does not talk directly to the file system, it relies on the
+        // embedder to physically locate and read the source code for a module. The
+        // first time an import appears, Cardinal will call this and pass in the name of
+        // the module being imported. The method will return a result, which contains
+        // the source code for that module. Memory for the source is owned by the 
+        // host application, and can be freed using the onComplete callback.
+        // This will only be called once for any given module name. Cardinal caches the
+        // result internally so subsequent imports of the same module will use the
+        // previous source and not call this.
+        // If a module with the given name could not be found by the embedder, it
+        // should return NULL and Cardinal will report that as a runtime error.
+        virtual void loadModule(const char* name) {}
 
-    char* source = nullptr;
-};
+        // Called after loadModuleFn is called for module [name]. The original returned result
+        // is handed back to you in this callback, so that you can free memory if appropriate.
+        virtual void onComplete(const char* name) {}
 
-/**********************************************************
- * CONFIGURATION
- **********************************************************
- */
+        char* source = nullptr;
+    };
 
-struct CardinalConfiguration {
-    // The callback Cardinal will use to allocate, reallocate, and deallocate memory.
-    // If `NULL`, defaults to a built-in function that uses `realloc` and `free`.
-    CardinalReallocateFn reallocateFn = nullptr;
+    /**********************************************************
+     * CONFIGURATION
+     **********************************************************
+    */
 
-    // The callback used to load a module.
-    CardinalModuleLoader* moduleLoader = nullptr;
+    struct CardinalConfiguration {
+        // The callback Cardinal will use to allocate, reallocate, and deallocate memory.
+        // If `NULL`, defaults to a built-in function that uses `realloc` and `free`.
+        CardinalReallocateFn reallocateFn = nullptr;
 
-    // The callback Cardinal uses to display text when `System.print()` or the other
-    // related functions are called.
-    // If this is `NULL`, Cardinal discards any printed text.
-    CardinalWriteFn writeFn = nullptr;
+        // The callback used to load a module.
+        CardinalModuleLoader* moduleLoader = nullptr;
 
-    // The callback Cardinal uses to report errors.
-    // When an error occurs, this will be called with the module name, line
-    // number, and an error message. If this is `NULL`, Cardinal doesn't report any
-    // errors.
-    CardinalErrorFn errorFn = nullptr;
+        // The callback Cardinal uses to display text when `System.print()` or the other
+        // related functions are called.
+        // If this is `NULL`, Cardinal discards any printed text.
+        CardinalWriteFn writeFn = nullptr;
 
-    // The number of bytes Cardinal will allocate before triggering the first garbage
+        // The callback Cardinal uses to report errors.
+        // When an error occurs, this will be called with the module name, line
+        // number, and an error message. If this is `NULL`, Cardinal doesn't report any
+        // errors.
+        CardinalErrorFn errorFn = nullptr;
+
+        // The number of bytes Cardinal will allocate before triggering the first garbage
+        // collection.
+        // If zero, defaults to 10MB.
+        unsigned int initialHeapSize = 1024 * 1024 * 10;
+
+        // After a collection occurs, the threshold for the next collection is
+        // determined based on the number of bytes remaining in use. This allows Cardinal
+        // to shrink its memory usage automatically after reclaiming a large amount
+        // of memory.
+        // This can be used to ensure that the heap does not get too small, which can
+        // in turn lead to a large number of collections afterwards as the heap grows
+        // back to a usable size.
+        // If zero, defaults to 1MB.
+        unsigned int minHeapSize = 1024 * 1024;
+
+        // Cardinal will resize the heap automatically as the number of bytes
+        // remaining in use after a collection changes. This number determines the
+        // amount of additional memory Cardinal will use after a collection, as a
+        // percentage of the current heap size.
+        // For example, say that this is 50. After a garbage collection, when there
+        // are 400 bytes of memory still in use, the next collection will be triggered
+        // after a total of 600 bytes are allocated (including the 400 already in
+        // use.)
+        // Setting this to a smaller number wastes less memory, but triggers more
+        // frequent garbage collections.
+        // If zero, defaults to 50.
+        int heapGrowthPercent = 50;
+
+        // User-defined data associated with the VM.
+        void* userData = nullptr;
+    };
+
+    /**********************************************************
+     * FOREIGN INTERFACE 
+     *      [SLOTS AND HANDLES]
+     *      [CARDINAL VALUES]
+     **********************************************************
+    */
+
+    // A handle to a Cardinal object.
+    // This lets code outside of the VM hold a persistent reference to an object.
+    // After a handle is acquired, and until it is released, this ensures the
+    // garbage collector will not reclaim the object it references.
+    struct CardinalHandle;
+
+    // A Cardinal Value
+    // This represents a basic value
+    struct CardinalValue {
+        CardinalHandle* obj;
+        CardinalInterpreter* vm;
+
+        // Releases the reference stored in [obj]. After calling this, [obj] can
+        // no longer be used.
+        void release();
+
+        // Reads a boolean value.
+        // It is an error to call this if the slot does not contain a boolean value.
+        bool getBool();
+        // Reads a byte array.
+        // The memory for the returned string is owned by Cardinal. You can inspect it
+        // while in your foreign method, but cannot keep a pointer to it after the
+        // function returns, since the garbage collector may reclaim it.
+        // Returns a pointer to the first byte of the array and fill [length] with the
+        // number of bytes in the array.
+        // It is an error to call this if the slot does not contain a string.
+        const char* getBytes(int* length);
+        // Reads a number from [slot].
+        // It is an error to call this if the slot does not contain a number.
+        double getNum();
+        // Reads a foreign object from [slot] and returns a pointer to the foreign data
+        // stored with it.
+        // It is an error to call this if the slot does not contain an instance of a
+        // foreign class.
+        void* getForeign();
+
+        // Stores a new empty list
+        void makeList(int size);
+        // Stores a new empty map
+        void makeMap();
+    };
+
+    struct CardinalFunction : public CardinalValue {
+        CardinalFunction(CardinalInterpreter* vm, CardinalHandle* val);
+
+        // Calls [method], using the receiver and arguments previously set up on the
+        // stack.
+        // [method] must have been created by a call to [makeCallHandle]. The
+        // arguments to the method must be already on the stack. The receiver should be
+        // in slot 0 with the remaining arguments following it, in order. It is an
+        // error if the number of arguments provided does not match the method's
+        // signature.
+        // After this returns, you can access the return value from slot 0 on the stack.
+        LangResult call();
+
+        // Push a value onto the stack
+        void pushSlot(double param);
+        void pushSlot(bool param);
+        void pushSlot();
+        void pushSlot(const char* param, int length=-1);
+        void pushSlot(CardinalValue* param);
+
+        // Get the result from a function call
+        CardinalValue getResult();
+        double getResultNum();
+        bool getResultBool();
+    };
+
+    /**********************************************************
+     * FOREIGN INTERFACE 
+     *      [CALLING CARDINAL FROM C]
+     **********************************************************
+    */
+
+    struct CardinalArguments;
+
+    struct CardinalMethodHandler {
+        CardinalInterpreter* vm;
+        CardinalArguments* args;
+
+        double getSlotNum(int slot);
+        bool getSlotBool(int slot);
+        CardinalValue getSlotValue(int slot);
+        // TODO: add type function
+
+        void setReturn(double val);
+        void setReturn(bool val);
+        void setReturn();
+        void setReturn(const char* param, int length=-1);
+        void setReturn(CardinalValue* param);
+
+        void interpret(const char* sourcePath, const char* source);
+        // TODO: add compile function
+
+        // Creates a new instance of the foreign class stored in [classSlot] with [size]
+        // bytes of raw storage and places the resulting object in [slot].
+        // This does not invoke the foreign class's constructor on the new instance. If
+        // you need that to happen, call the constructor from Cardinal, which will then
+        // call the allocator foreign method. In there, call this to create the object
+        // and then the constructor will be invoked when the allocator returns.
+        // Returns a pointer to the foreign object's data.
+        CardinalValue initForeign(int size);
+
+        // Creates a handle that can be used to invoke a method with [signature] on
+        // using a receiver and arguments that are set up on the stack.
+        // This handle can be used repeatedly to directly invoke that method from C
+        // code using [call].
+        // When you are done with this handle, it must be released using
+        // [releaseHandle].
+        CardinalFunction createCallHandle(const char* signature);
+
+        // Returns true if [module] has been imported/resolved before, false if not.
+        bool hasModule(const char* module);
+
+        // Looks up the top level variable with [name] in resolved [module],
+        // returns false if not found. The module must be imported at the time,
+        // use hasModule to ensure that before calling.
+        bool hasVariable(const char* module, const char* name);
+
+        // Looks up the top level variable with [name] in resolved [module]
+        CardinalValue getVariable(const char* module, const char* name);
+    };
+
+    /**********************************************************
+     * FOREIGN INTERFACE 
+     *      [CALLING C FROM CARDINAL]
+     *      [STORING C DATA]
+     **********************************************************
+    */
+
+    // A function callable from Cardinal code, but implemented in C.
+    typedef void (*CardinalForeignMethodFn)(CardinalMethodHandler* handle);
+
+    // A finalizer function for freeing resources owned by an instance of a foreign
+    // class. Unlike most foreign methods, finalizers do not have access to the VM
+    // and should not interact with it since it's in the middle of a garbage
     // collection.
-    // If zero, defaults to 10MB.
-    unsigned int initialHeapSize = 1024 * 1024 * 10;
+    typedef void (*CardinalFinalizerFn)(void* data);
 
-    // After a collection occurs, the threshold for the next collection is
-    // determined based on the number of bytes remaining in use. This allows Cardinal
-    // to shrink its memory usage automatically after reclaiming a large amount
-    // of memory.
-    // This can be used to ensure that the heap does not get too small, which can
-    // in turn lead to a large number of collections afterwards as the heap grows
-    // back to a usable size.
-    // If zero, defaults to 1MB.
-    unsigned int minHeapSize = 1024 * 1024;
+    struct CardinalForeignClassMethods {
+        // The callback invoked when the foreign object is created.
+        // This must be provided.
+        CardinalForeignMethodFn allocate;
 
-    // Cardinal will resize the heap automatically as the number of bytes
-    // remaining in use after a collection changes. This number determines the
-    // amount of additional memory Cardinal will use after a collection, as a
-    // percentage of the current heap size.
-    // For example, say that this is 50. After a garbage collection, when there
-    // are 400 bytes of memory still in use, the next collection will be triggered
-    // after a total of 600 bytes are allocated (including the 400 already in
-    // use.)
-    // Setting this to a smaller number wastes less memory, but triggers more
-    // frequent garbage collections.
-    // If zero, defaults to 50.
-    int heapGrowthPercent = 50;
+        // The callback invoked when the garbage collector is about to collect a
+        // foreign object's memory.
+        // This may be `NULL` if the foreign class does not need to finalize.
+        CardinalFinalizerFn finalize;
+    };
 
-    // User-defined data associated with the VM.
-    void* userData = nullptr;
-};
+    struct CardinalForeignInterface {
+        CardinalInterpreter* vm;
 
-/**********************************************************
- * FOREIGN INTERFACE 
- *      [SLOTS AND HANDLES]
- *      [CARDINAL VALUES]
- **********************************************************
- */
+        // Returns a pointer to a foreign method on [className] in [module] with
+        // [signature].
+        // Foreign Methods can be used to call C methods in Cardinal
+        void foreignMethod(const char* module, const char* className, bool isStatic, 
+                const char* signature, CardinalForeignMethodFn method);
+        // Returns a pair of pointers to the foreign methods used to allocate and
+        // finalize the data for instances of [className] in resolved [module].
+        // Foreign Classes can be used to store C data in Cardinal
+        void foreignClass(const char* module, const char* className, 
+                CardinalForeignClassMethods methods);
+    };
 
-// A handle to a Cardinal object.
-// This lets code outside of the VM hold a persistent reference to an object.
-// After a handle is acquired, and until it is released, this ensures the
-// garbage collector will not reclaim the object it references.
-struct CardinalHandle;
+    /**********************************************************
+     * VIRTUALMACHINE
+     **********************************************************
+    */
 
-// A Cardinal Value
-// This represents a basic value
-struct CardinalValue {
-    CardinalHandle* obj;
-    CardinalInterpreter* vm;
+    class CardinalVM {
+    public:
+        CardinalVM();
+        CardinalVM(CardinalConfiguration config);
+        ~CardinalVM();
 
-    // Releases the reference stored in [obj]. After calling this, [obj] can
-    // no longer be used.
-    void release();
+        static int getVersion();
+        LangResult interpret(const char* sourcePath, const char* source);
+        void collectGarbage();
 
-    // Reads a boolean value.
-    // It is an error to call this if the slot does not contain a boolean value.
-    bool getBool();
-    // Reads a byte array.
-    // The memory for the returned string is owned by Cardinal. You can inspect it
-    // while in your foreign method, but cannot keep a pointer to it after the
-    // function returns, since the garbage collector may reclaim it.
-    // Returns a pointer to the first byte of the array and fill [length] with the
-    // number of bytes in the array.
-    // It is an error to call this if the slot does not contain a string.
-    const char* getBytes(int* length);
-    // Reads a number from [slot].
-    // It is an error to call this if the slot does not contain a number.
-    double getNum();
-    // Reads a foreign object from [slot] and returns a pointer to the foreign data
-    // stored with it.
-    // It is an error to call this if the slot does not contain an instance of a
-    // foreign class.
-    void* getForeign();
+        CardinalForeignInterface getForeignInterface();
+    private: 
+        CardinalInterpreter* vm;
+    };
 
-    // Stores a new empty list
-    void makeList(int size);
-    // Stores a new empty map
-    void makeMap();
-};
-
-struct CardinalFunction : public CardinalValue {
-    CardinalFunction(CardinalInterpreter* vm, CardinalHandle* val);
-
-    // Calls [method], using the receiver and arguments previously set up on the
-    // stack.
-    // [method] must have been created by a call to [makeCallHandle]. The
-    // arguments to the method must be already on the stack. The receiver should be
-    // in slot 0 with the remaining arguments following it, in order. It is an
-    // error if the number of arguments provided does not match the method's
-    // signature.
-    // After this returns, you can access the return value from slot 0 on the stack.
-    LangResult call();
-
-    // Push a value onto the stack
-    void pushSlot(double param);
-    void pushSlot(bool param);
-    void pushSlot();
-    void pushSlot(const char* param, int length=-1);
-    void pushSlot(CardinalValue* param);
-
-    // Get the result from a function call
-    CardinalValue getResult();
-    double getResultNum();
-    bool getResultBool();
-};
-
-/**********************************************************
- * FOREIGN INTERFACE 
- *      [CALLING CARDINAL FROM C]
- **********************************************************
- */
-
-struct CardinalArguments;
-
-struct CardinalMethodHandler {
-    CardinalInterpreter* vm;
-    CardinalArguments* args;
-
-    double getSlotNum(int slot);
-    bool getSlotBool(int slot);
-    CardinalValue getSlotValue(int slot);
-    // TODO: add type function
-
-    void setReturn(double val);
-    void setReturn(bool val);
-    void setReturn();
-    void setReturn(const char* param, int length=-1);
-    void setReturn(CardinalValue* param);
-
-    void interpret(const char* sourcePath, const char* source);
-    // TODO: add compile function
-
-    // Creates a new instance of the foreign class stored in [classSlot] with [size]
-    // bytes of raw storage and places the resulting object in [slot].
-    // This does not invoke the foreign class's constructor on the new instance. If
-    // you need that to happen, call the constructor from Cardinal, which will then
-    // call the allocator foreign method. In there, call this to create the object
-    // and then the constructor will be invoked when the allocator returns.
-    // Returns a pointer to the foreign object's data.
-    CardinalValue initForeign(int size);
-
-    // Creates a handle that can be used to invoke a method with [signature] on
-    // using a receiver and arguments that are set up on the stack.
-    // This handle can be used repeatedly to directly invoke that method from C
-    // code using [call].
-    // When you are done with this handle, it must be released using
-    // [releaseHandle].
-    CardinalFunction createCallHandle(const char* signature);
-
-    // Returns true if [module] has been imported/resolved before, false if not.
-    bool hasModule(const char* module);
-
-    // Looks up the top level variable with [name] in resolved [module],
-    // returns false if not found. The module must be imported at the time,
-    // use hasModule to ensure that before calling.
-    bool hasVariable(const char* module, const char* name);
-
-    // Looks up the top level variable with [name] in resolved [module]
-    CardinalValue getVariable(const char* module, const char* name);
-};
-
-/**********************************************************
- * FOREIGN INTERFACE 
- *      [CALLING C FROM CARDINAL]
- *      [STORING C DATA]
- **********************************************************
- */
-
-// A function callable from Cardinal code, but implemented in C.
-typedef void (*CardinalForeignMethodFn)(CardinalMethodHandler* handle);
-
-// A finalizer function for freeing resources owned by an instance of a foreign
-// class. Unlike most foreign methods, finalizers do not have access to the VM
-// and should not interact with it since it's in the middle of a garbage
-// collection.
-typedef void (*CardinalFinalizerFn)(void* data);
-
-struct CardinalForeignClassMethods {
-    // The callback invoked when the foreign object is created.
-    // This must be provided.
-    CardinalForeignMethodFn allocate;
-
-    // The callback invoked when the garbage collector is about to collect a
-    // foreign object's memory.
-    // This may be `NULL` if the foreign class does not need to finalize.
-    CardinalFinalizerFn finalize;
-};
-
-struct CardinalForeignInterface {
-    CardinalInterpreter* vm;
-
-    // Returns a pointer to a foreign method on [className] in [module] with
-    // [signature].
-    // Foreign Methods can be used to call C methods in Cardinal
-    void foreignMethod(const char* module, const char* className, bool isStatic, 
-            const char* signature, CardinalForeignMethodFn method);
-    // Returns a pair of pointers to the foreign methods used to allocate and
-    // finalize the data for instances of [className] in resolved [module].
-    // Foreign Classes can be used to store C data in Cardinal
-    void foreignClass(const char* module, const char* className, 
-            CardinalForeignClassMethods methods);
-};
-
-/**********************************************************
- * VIRTUALMACHINE
- **********************************************************
- */
-
-class CardinalVM {
-public:
-    CardinalVM();
-    CardinalVM(CardinalConfiguration config);
-    ~CardinalVM();
-
-    static int getVersion();
-    LangResult interpret(const char* sourcePath, const char* source);
-    void collectGarbage();
-
-    CardinalForeignInterface getForeignInterface();
-private: 
-    CardinalInterpreter* vm;
-};
-// END FILE "cardinal.h"
+} // namespace Cardinal// END FILE "cardinal.h"
 // BEGIN FILE "debug.h"
 
 // BEGIN FILE "vm.h"
@@ -421,27 +425,29 @@ private:
 // This header is *not* intended to be included by code outside of this project
 // itself.
 
-// Pointer
-typedef unsigned long long uptr;
-// Unsigned int types.
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef unsigned long long u64;
+#ifndef CRD_CUSTOM_TYPES
+    // Pointer
+    typedef unsigned long long uptr;
+    // Unsigned int types.
+    typedef unsigned char u8;
+    typedef unsigned short u16;
+    typedef unsigned int u32;
+    typedef unsigned long long u64;
 
-// Signed int types.
-typedef signed char i8;
-typedef signed short i16;
-typedef signed int i32;
-typedef signed long long i64;
+    // Signed int types.
+    typedef signed char i8;
+    typedef signed short i16;
+    typedef signed int i32;
+    typedef signed long long i64;
 
-// Floating point types
-typedef float f32;
-typedef double f64;
+    // Floating point types
+    typedef float f32;
+    typedef double f64;
 
-// Boolean types
-typedef int b32;
-typedef char b8;
+    // Boolean types
+    typedef int b32;
+    typedef char b8;
+#endif
 
 const int u32_max = (0xffffffff);
 const int u8_max = (0xff);
@@ -450,6 +456,10 @@ const int u8_max = (0xff);
  * CONFIGURATION
  **********************************************************
  */
+
+#ifndef CRD_CODE
+    #define CRD_CODE
+#endif
 
 // These flags let you control some details of the interpreter's implementation.
 // Usually they trade-off a bit of portability for speed. They default to the
@@ -532,7 +542,7 @@ const int u8_max = (0xff);
 // assertion fails, there is a bug.
 //
 // Assertions add significant overhead, so are only enabled in debug builds.
-#ifdef DEBUG
+#ifdef CRD_DEBUG_BUILD
     #include <cstdio>
     #define ASSERT(condition, message)                                 \
         do {                                                           \
@@ -572,11 +582,13 @@ const int u8_max = (0xff);
 // BEGIN FILE "utils.h"
 
 
+namespace Cardinal {
+
 // Reusable data structures and other utility functions.
 struct ObjString;
 
 class Utils {
-   public:
+public:
     // Returns the smallest power of two that is equal to or greater than [n].
     // From: http://graphics.stanford.edu/~seander/bithacks.html#RoundUpPowerOf2Float
     static int powerOf2Ceil(int n);
@@ -596,7 +608,7 @@ class Utils {
 // it generate a few type-specific ones.
 template <class T>
 class Buffer {
-   public:
+public:
     T* data;
     int capacity;
     int count;
@@ -629,7 +641,7 @@ class Buffer {
 };
 
 class SymbolTable : public Buffer<ObjString*> {
-   public:
+public:
     // Adds name to the symbol table. Returns the index of it in the table.
     int add(CardinalInterpreter* vm, const char* name, u32 length);
     // Adds name to the symbol table. Returns the index of it in the table. Will
@@ -642,7 +654,7 @@ class SymbolTable : public Buffer<ObjString*> {
 };
 
 class UTF8Coder {
-   public:
+public:
     // Returns the number of bytes needed to encode [value] in UTF-8.
     // Returns 0 if [value] is too large to encode.
     static int encodeNumBytes(int value);
@@ -658,7 +670,11 @@ class UTF8Coder {
     // If the character at that index is not the beginning of a UTF-8 sequence,
     // returns 0.
     static int decodeNumBytes(u8 byte);
-};// END FILE "utils.h"
+};
+
+}  // namespace Cardinal// END FILE "utils.h"
+
+namespace Cardinal {
 
 // This defines the built-in types and their core representations in memory.
 // Since the language is dynamically typed, any variable can hold a value of any type,
@@ -845,7 +861,7 @@ struct Value {
 /**********************************************************
  * OBJ
  **********************************************************
- */
+*/
 
 // Identifies which specific type a heap-allocated object is.
 enum class ObjType {
@@ -886,7 +902,7 @@ typedef union {
 } DoubleBits;
 
 class ValueUtils {
-   public:
+public:
     static inline double doubleFromBits(u64 bits) {
         DoubleBits data;
         data.bits64 = bits;
@@ -1021,7 +1037,7 @@ class ValueUtils {
 /**********************************************************
  * OBJSTRING
  **********************************************************
- */
+*/
 
 // A heap-allocated string object.
 struct ObjString {
@@ -1092,7 +1108,7 @@ struct ObjString {
 /**********************************************************
  * OBJUPVALUE
  **********************************************************
- */
+*/
 
 // The dynamically allocated data structure for a variable that has been used
 // by a closure. Whenever a function accesses a variable declared in an
@@ -1127,7 +1143,7 @@ struct ObjUpvalue {
 /**********************************************************
  * OBJFOREIGNCLASS
  **********************************************************
- */
+*/
 
 struct ObjMap;
 
@@ -1146,7 +1162,7 @@ struct ObjForeignClass {
 /**********************************************************
  * OBJMODULE
  **********************************************************
- */
+*/
 
 // A loaded module and the top-level variables it defines.
 //
@@ -1207,7 +1223,7 @@ struct ObjModule {
 /**********************************************************
  * OBJFN
  **********************************************************
- */
+*/
 
 // Stores debugging information for a function used for things like stack
 // traces.
@@ -1254,7 +1270,7 @@ struct ObjFn {
 /**********************************************************
  * OBJCLOSURE
  **********************************************************
- */
+*/
 
 // An instance of a first-class function and the environment it has closed over.
 // Unlike [ObjFn], this has captured the upvalues that the function accesses.
@@ -1273,7 +1289,7 @@ struct ObjClosure {
 /**********************************************************
  * OBJFIBER
  **********************************************************
- */
+*/
 
 struct CallFrame {
     // Pointer to the current (really next-to-be-executed) instruction in the
@@ -1377,7 +1393,7 @@ struct ObjFiber {
 /**********************************************************
  * METHOD
  **********************************************************
- */
+*/
 
 class PrimitiveInterface;
 
@@ -1417,7 +1433,7 @@ struct Method {
 /**********************************************************
  * OBJCLASS
  **********************************************************
- */
+*/
 
 struct ObjClass {
     Obj obj;
@@ -1464,7 +1480,7 @@ struct ObjClass {
 /**********************************************************
  * OBJFOREIGN
  **********************************************************
- */
+*/
 
 struct ObjForeign {
     Obj obj;
@@ -1480,7 +1496,7 @@ struct ObjForeign {
 /**********************************************************
  * OBJINSTANCE
  **********************************************************
- */
+*/
 
 struct ObjInstance {
     Obj obj;
@@ -1493,7 +1509,7 @@ struct ObjInstance {
 /**********************************************************
  * OBJLIST
  **********************************************************
- */
+*/
 
 struct ObjList {
     Obj obj;
@@ -1523,7 +1539,7 @@ struct ObjList {
 /**********************************************************
  * OBJMAP
  **********************************************************
- */
+*/
 
 struct MapEntry {
     // The entry's key, or UNDEFINED_VAL if the entry is not in use.
@@ -1597,7 +1613,7 @@ struct ObjMap {
     // lookup faster.
     static const int MAP_LOAD_PERCENT = 75;
 
-   private:
+private:
     // Updates [map]'s entry array to [capacity].
     void resizeMap(CardinalInterpreter* vm, u32 capacity);
 
@@ -1617,7 +1633,7 @@ struct ObjMap {
 /**********************************************************
  * OBJRANGE
  **********************************************************
- */
+*/
 
 struct ObjRange {
     Obj obj;
@@ -1631,7 +1647,10 @@ struct ObjRange {
     // Creates a new range from [from] to [to].
     static ObjRange* create(CardinalInterpreter* vm, double from, double to, bool isInclusive);
 };
-// END FILE "value.h"
+
+};  // namespace cardinal// END FILE "value.h"
+
+namespace Cardinal {
 
 struct CardinalInterpreter;
 
@@ -1716,7 +1735,11 @@ private:
     void blackenClosure(CardinalInterpreter* vm, ObjClosure* closure);
     void blackenClass(CardinalInterpreter* vm, ObjClass* classObj);
     void blackenForeignClass(CardinalInterpreter* vm, ObjForeignClass* classObj);
-};// END FILE "garbage.h"
+};
+
+} // namespace Cardinal// END FILE "garbage.h"
+
+namespace Cardinal {
 
 typedef enum {
     #define OPCODE(name, _, __) CODE_##name,
@@ -2202,7 +2225,11 @@ public:
     bool status = true;
 };
 
-extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize);// END FILE "vm.h"
+extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize);
+
+} // namespace Cardinal// END FILE "vm.h"
+
+namespace Cardinal {
 
 // The "dump" functions are used for debugging. Normal code paths
 // will not call them unless one of the various DEBUG_ flags is enabled.
@@ -2222,3741 +2249,13 @@ public:
     // Prints the contents of the current stack for [fiber] to stdout.
     static void dumpStack(ObjFiber* fiber);
 };
-// END FILE "debug.h"
-// BEGIN FILE "codegen.cpp"
-// BEGIN FILE "codegen.h"
 
-
-class Parser;
-
-class CodeGenerator {
-public:
-    CodeGenerator();
-    void init(Parser* parser, CardinalInterpreter* obj);
-
-    void setFunction(ObjFn* fn);
-
-    int emitByte(int byte);
-    // Emits one bytecode instruction.
-    void emitOp(Code instruction);
-    // Emits one 16-bit argument, which will be written big endian.
-    void emitShort(int arg);
-    // Emits one bytecode instruction followed by a 8-bit argument. Returns the
-    // index of the argument in the bytecode.
-    int emitByteArg(Code instruction, int arg);
-    // Emits one bytecode instruction followed by a 16-bit argument, which will be
-    // written big endian.
-    void emitShortArg(Code instruction, int arg);
-    // Emits [instruction] followed by a placeholder for a jump offset. The
-    // placeholder can be patched by calling [jumpPatch]. Returns the index of the
-    // placeholder.
-    int emitJump(Code instruction);
-    // Replaces the placeholder argument for a previous CODE_JUMP or CODE_JUMP_IF
-    // instruction with an offset that jumps to the current end of bytecode.
-    void patchJump(int offset);
-    // Compiles a method call with [numArgs] for a method with [name] with [length].
-    void callMethod(int numArgs, const char* name, int length);
-    // Creates a new constant for the current value and emits the bytecode to load
-    // it from the constant table.
-    void emitConstant(Value value);
-    // Load a local variable from slot [slot]
-    void loadLocal(int slot);
-    // Adds [constant] to the constant pool and returns its index.
-    int addConstant(Value constant);
-
-    void popSlots(int popped);
-
-    // The function being compiled.
-    ObjFn* fn = nullptr;
-    // The constants for the function being compiled.
-    ObjMap* constants = nullptr;
-private:
-    CardinalInterpreter* obj;
-    Parser* parser;
-
-    // The current number of slots (locals and temporaries) in use.
-    //
-    // We use this and maxSlots to track the maximum number of additional slots
-    // a function may need while executing. When the function is called, the
-    // fiber will check to ensure its stack has enough room to cover that worst
-    // case and grow the stack if needed.
-    //
-    // This value here doesn't include parameters to the function. Since those
-    // are already pushed onto the stack by the caller and tracked there, we
-    // don't need to double count them here.
-    int numSlots = 1;
-
-    // The maximum number of distinct constants that a function can contain. This
-    // value is explicit in the bytecode since `CODE_CONSTANT` only takes a single
-    // two-byte argument.
-    static const int MAX_CONSTANTS = (1 << 16);
-
-    // The maximum distance a CODE_JUMP or CODE_JUMP_IF instruction can move the
-    // instruction pointer.
-    static const int MAX_JUMP = (1 << 16);
-};// END FILE "codegen.h"
-
-// BEGIN FILE "parser.h"
-
-#include <cstdio>
-
-// BEGIN FILE "token.h"
-
-enum TokenType {
-    TOKEN_LEFT_PAREN,
-    TOKEN_RIGHT_PAREN,
-    TOKEN_LEFT_BRACKET,
-    TOKEN_RIGHT_BRACKET,
-    TOKEN_LEFT_BRACE,
-    TOKEN_RIGHT_BRACE,
-    TOKEN_COLON,
-    TOKEN_DOT,
-    TOKEN_DOTDOT,
-    TOKEN_DOTDOTDOT,
-    TOKEN_COMMA,
-    TOKEN_STAR,
-    TOKEN_SLASH,
-    TOKEN_PERCENT,
-    TOKEN_HASH,
-    TOKEN_PLUS,
-    TOKEN_MINUS,
-    TOKEN_LTLT,
-    TOKEN_GTGT,
-    TOKEN_PIPE,
-    TOKEN_PIPEPIPE,
-    TOKEN_CARET,
-    TOKEN_AMP,
-    TOKEN_AMPAMP,
-    TOKEN_BANG,
-    TOKEN_TILDE,
-    TOKEN_QUESTION,
-    TOKEN_EQ,
-    TOKEN_LT,
-    TOKEN_GT,
-    TOKEN_LTEQ,
-    TOKEN_GTEQ,
-    TOKEN_EQEQ,
-    TOKEN_BANGEQ,
-
-    TOKEN_BREAK,
-    TOKEN_CONTINUE,
-    TOKEN_CLASS,
-    TOKEN_CONSTRUCT,
-    TOKEN_ELSE,
-    TOKEN_FALSE,
-    TOKEN_FOR,
-    TOKEN_FOREIGN,
-    TOKEN_IF,
-    TOKEN_IMPORT,
-    TOKEN_AS,
-    TOKEN_IN,
-    TOKEN_IS,
-    TOKEN_NULL,
-    TOKEN_RETURN,
-    TOKEN_STATIC,
-    TOKEN_SUPER,
-    TOKEN_THIS,
-    TOKEN_TRUE,
-    TOKEN_VAR,
-    TOKEN_WHILE,
-
-    TOKEN_FIELD,
-    TOKEN_STATIC_FIELD,
-    TOKEN_NAME,
-    TOKEN_NUMBER,
-    // A string literal without any interpolation, or the last section of a
-    // string following the last interpolated expression.
-    TOKEN_STRING,
-    // A portion of a string literal preceding an interpolated expression. This
-    // string:
-    //     "a %(b) c %(d) e"
-    // is tokenized to:
-    //     TOKEN_INTERPOLATION "a "
-    //     TOKEN_NAME          b
-    //     TOKEN_INTERPOLATION " c "
-    //     TOKEN_NAME          d
-    //     TOKEN_STRING        " e"
-    TOKEN_INTERPOLATION,
-    TOKEN_LINE,
-    TOKEN_ERROR,
-    TOKEN_EOF
-};// END FILE "token.h"
-
-/************************************************************************
- * LEXING
- ************************************************************************
-*/
-
-struct Token {
-    Token() = default;
-    TokenType type = TOKEN_ERROR;
-    // The beginning of the token, pointing directly into the source.
-    const char* start = nullptr;
-    // The length of the token in characters.
-    int length = 0;
-    // The 1-based line where the token appears.
-    int line = 1;
-    // The parsed value if the token is a literal.
-    Value value = NULL_VAL;
-};
-
-struct Keyword {
-    const char* identifier;
-    size_t length;
-    TokenType tokenType;
-};
-
-class Lexer {
-public:
-    // The table of reserved words and their associated token types.
-    static const Keyword keywords[];
-
-    Lexer(CardinalInterpreter* manager, ObjModule* module, const char* source, bool printErrors);
-
-    template<typename... Args>
-    void printError(int line, const char* label,
-                           const char* format, Args... args) {
-        this->hasError = true;
-        if (!this->printErrors) return;
-        // Only report errors if there is a ErrorFn to handle them.
-        if (this->vm->config.errorFn == NULL) return;
-        // Format the label and message.
-        char message[Lexer::ERROR_MESSAGE_SIZE];
-        int length = sprintf(message, "%s: ", label);
-        length += sprintf(message + length, format, args...);
-        ASSERT(length < ERROR_MESSAGE_SIZE, "Error should not exceed buffer.");
-        ObjString* module = this->module->name;
-        const char* module_name = module ? module->value : "<unknown>";
-        this->vm->config.errorFn(LangResult::COMPILE_ERROR,
-                                   module_name, line, message);
-    }
-
-    // Outputs a lexical error.
-    template<typename... Args>
-    void lexError(const char* mes, Args... args) {
-        printError(this->currentLine, "Error", mes, args...);
-    }
-
-    // Returns the current character the parser is sitting on.
-    char nextChar(bool peek=false, int next=0);
-    bool matchChar(char c);
-    // Sets the parser's current token to the given [type] and current character
-    // range.
-    void makeToken(TokenType type);
-    void twoCharToken(char c, TokenType two, TokenType one);
-    // Skips the rest of a block comment.
-    void skipBlockComment();
-    // Reads the next character, which should be a hex digit (0-9, a-f, or A-F) and
-    // returns its numeric value. If the character isn't a hex digit, returns -1.
-    int readHexDigit();
-    // Parses the numeric value of the current token.
-    void makeNumber(bool isHex);
-    // Finishes lexing a hexadecimal number literal.
-    void readHexNumber();
-    // Finishes lexing a number literal.
-    void readNumber();
-    // Finishes lexing an identifier. Handles reserved words.
-    void readName(TokenType type, char firstChar);
-    // Reads [digits] hex digits in a string literal and returns their number value.
-    int readHexEscape(int digits, const char* description);
-    // Reads a hex digit Unicode escape sequence in a string literal.
-    void readUnicodeEscape(Buffer<u8>* string, int length);
-    // Finishes lexing a raw """ """ string literal.
-    void readRawString();
-    // Finishes lexing a string literal.
-    void readString();
-    // Lex the next token and store it in [parser.next].
-    void nextToken();
-
-public:
-    ObjModule* module;
-    const char* source;
-    // The beginning of the currently-being-lexed token in [source].
-    const char* tokenStart;
-    // The current character being lexed in [source].
-    const char* currentChar;
-    // The 1-based line number of [currentChar].
-    int currentLine = 1;
-    // The upcoming token.
-    Token next;
-    // The most recently lexed token.
-    Token current;
-    // The most recently consumed/advanced token.
-    Token previous;
-    // Needed to create String values
-    CardinalInterpreter* vm;
-    // The maximum depth that interpolation can nest. For example, this string has
-    // three levels:
-    //      "outside %(one + "%(two + "%(three)")")"
-    static const int MAX_INTERPOLATION_NESTING = 8;
-    // Tracks the lexing state when tokenizing interpolated strings.
-    // Interpolated strings make the lexer not strictly regular: we don't know
-    // whether a ")" should be treated as a RIGHT_PAREN token or as ending an
-    // interpolated expression unless we know whether we are inside a string
-    // interpolation and how many unmatched "(" there are. This is particularly
-    // complex because interpolation can nest:
-    //     " %( " %( inner ) " ) "
-    // This tracks that state. The parser maintains a stack of ints, one for each
-    // level of current interpolation nesting. Each value is the number of
-    // unmatched "(" that are waiting to be closed.
-    int parens[Lexer::MAX_INTERPOLATION_NESTING];
-    int numParens = 0;
-    // Whether compile errors should be printed to stderr or discarded.
-    bool printErrors;
-    // If a syntax or compile error has occurred.
-    bool hasError = false;
-
-    // The maximum length of an identifier. The only real reason for this limitation
-    // is so that error messages mentioning variables can be stack allocated.
-    static const int MAX_VARIABLE_NAME = 64;
-    // The buffer size used to format a compile error message, excluding the header
-    // with the module name and error location. Using a hardcoded buffer for this
-    // is kind of hairy, but fortunately we can control what the longest possible
-    // message is and handle that. Ideally, we'd use `snprintf()`, but that's not
-    // available in standard C++98.
-    static const int ERROR_MESSAGE_SIZE = (80 + Lexer::MAX_VARIABLE_NAME + 15);
-};
-
-/************************************************************************
- * PARSING
- ************************************************************************
-*/
-
-class Compiler;
-
-class Parser {
-public:
-    Parser(CardinalInterpreter* vm, ObjModule* module, const char* source, bool printErrors);
-
-    void nextToken();
-    TokenType peek();
-    TokenType peekNext();
-
-    bool match(TokenType expected);
-    void consume(TokenType expected, const char* errorMessage);
-    bool matchLine();
-    // Discards any newlines starting at the current token.
-    void ignoreNewlines();
-    // Consumes the current token. Emits an error if it is not a newline. Then discards any duplicate newlines following it.
-    void consumeLine(const char* errorMessage);
-    void allowLineBeforeDot();
-    Value consumeLiteral(const char* message);
-    bool matchAttribute(Compiler* comp);
-    int getLine();
-
-    // Outputs a compile or syntax error. This also marks the compilation as having
-    // an error, which ensures that the resulting code will be discarded and never
-    // run. This means that after calling error(), it's fine to generate whatever
-    // invalid bytecode you want since it won't be used.
-    // You'll note that most places that call error() continue to parse and compile
-    // after that. That's so that we can try to find as many compilation errors in
-    // one pass as possible instead of just bailing at the first one.
-    template<typename... Args>
-    void parseError(const char* format, Args... args) {
-        Token* token = &this->lexer.previous;
-        // If the parse error was caused by an error token, the lexer has already
-        // reported it.
-        if (token->type == TOKEN_ERROR) return;
-        if (token->type == TOKEN_LINE) 
-            this->lexer.printError(token->line, "Error at newline", format, args...);
-        else if (token->type == TOKEN_EOF) 
-            this->lexer.printError(token->line, "Error at end of file", format, args...);
-        else {
-            // Make sure we don't exceed the buffer with a very long token.
-            char label[10 + Lexer::MAX_VARIABLE_NAME + 4 + 1];
-            if (token->length <= Lexer::MAX_VARIABLE_NAME) {
-                sprintf(label, "Error at '%.*s'", token->length, token->start);
-            } else {
-                sprintf(label, "Error at '%.*s...'", Lexer::MAX_VARIABLE_NAME, token->start);
-            }
-            this->lexer.printError(token->line, label, format, args...);
-        }
-    }
-    bool hasError();
-    // The most recently lexed token.
-    Token* current;
-    // The most recently consumed/advanced token.
-    Token* previous;
-    // The upcoming token.
-    Token* next;
-private:
-    Lexer lexer;
-};// END FILE "parser.h"
-
-// The stack effect of each opcode. The index in the array is the opcode, and
-// the value is the stack effect of that instruction.
-static const int stackEffects[] = {
-    #define OPCODE(_, effect, __) effect,
-// BEGIN FILE "opcodes.h"
-// This defines the bytecode instructions used by the VM. It does so by invoking
-// an OPCODE() macro which is expected to be defined at the point that this is
-// included. (See: http://en.wikipedia.org/wiki/X_Macro for more.)
-//
-// The first argument is the name of the opcode. The second is its "stack
-// effect" -- the amount that the op code changes the size of the stack. A
-// stack effect of 1 means it pushes a value and the stack grows one larger.
-// -2 means it pops two values, etc.
-//
-// Note that the order of instructions here affects the order of the dispatch
-// table in the VM's interpreter loop. That in turn affects caching which
-// affects overall performance. Take care to run benchmarks if you change the
-// order here.
-
-// Load the constant at index [arg].
-OPCODE(CONSTANT, 1, 2)
-
-// Push null onto the stack.
-OPCODE(NULL, 1, 0)
-
-// Push false onto the stack.
-OPCODE(FALSE, 1, 0)
-
-// Push true onto the stack.
-OPCODE(TRUE, 1, 0)
-
-// Pushes the value in the given local slot.
-OPCODE(LOAD_LOCAL_0, 1, 0)
-OPCODE(LOAD_LOCAL_1, 1, 0)
-OPCODE(LOAD_LOCAL_2, 1, 0)
-OPCODE(LOAD_LOCAL_3, 1, 0)
-OPCODE(LOAD_LOCAL_4, 1, 0)
-OPCODE(LOAD_LOCAL_5, 1, 0)
-OPCODE(LOAD_LOCAL_6, 1, 0)
-OPCODE(LOAD_LOCAL_7, 1, 0)
-OPCODE(LOAD_LOCAL_8, 1, 0)
-
-// Note: The compiler assumes the following _STORE instructions always
-// immediately follow their corresponding _LOAD ones.
-
-// Pushes the value in local slot [arg].
-OPCODE(LOAD_LOCAL, 1, 1)
-
-// Stores the top of stack in local slot [arg]. Does not pop it.
-OPCODE(STORE_LOCAL, 0, 1)
-
-// Pushes the value in upvalue [arg].
-OPCODE(LOAD_UPVALUE, 1, 1)
-
-// Stores the top of stack in upvalue [arg]. Does not pop it.
-OPCODE(STORE_UPVALUE, 0, 1)
-
-// Pushes the value of the top-level variable in slot [arg].
-OPCODE(LOAD_MODULE_VAR, 1, 2)
-
-// Stores the top of stack in top-level variable slot [arg]. Does not pop it.
-OPCODE(STORE_MODULE_VAR, 0, 2)
-
-// Pushes the value of the field in slot [arg] of the receiver of the current
-// function. This is used for regular field accesses on "this" directly in
-// methods. This instruction is faster than the more general CODE_LOAD_FIELD
-// instruction.
-OPCODE(LOAD_FIELD_THIS, 1, 1)
-
-// Stores the top of the stack in field slot [arg] in the receiver of the
-// current value. Does not pop the value. This instruction is faster than the
-// more general CODE_LOAD_FIELD instruction.
-OPCODE(STORE_FIELD_THIS, 0, 1)
-
-// Pops an instance and pushes the value of the field in slot [arg] of it.
-OPCODE(LOAD_FIELD, 0, 1)
-
-// Pops an instance and stores the subsequent top of stack in field slot
-// [arg] in it. Does not pop the value.
-OPCODE(STORE_FIELD, -1, 1)
-
-// Pop and discard the top of stack.
-OPCODE(POP, -1, 0)
-
-// Invoke the method with symbol [arg]. The number indicates the number of
-// arguments (not including the receiver).
-OPCODE(CALL_0, 0, 2)
-OPCODE(CALL_1, -1, 2)
-OPCODE(CALL_2, -2, 2)
-OPCODE(CALL_3, -3, 2)
-OPCODE(CALL_4, -4, 2)
-OPCODE(CALL_5, -5, 2)
-OPCODE(CALL_6, -6, 2)
-OPCODE(CALL_7, -7, 2)
-OPCODE(CALL_8, -8, 2)
-OPCODE(CALL_9, -9, 2)
-OPCODE(CALL_10, -10, 2)
-OPCODE(CALL_11, -11, 2)
-OPCODE(CALL_12, -12, 2)
-OPCODE(CALL_13, -13, 2)
-OPCODE(CALL_14, -14, 2)
-OPCODE(CALL_15, -15, 2)
-OPCODE(CALL_16, -16, 2)
-
-// Invoke a superclass method with symbol [arg]. The number indicates the
-// number of arguments (not including the receiver).
-OPCODE(SUPER_0, 0, 4)
-OPCODE(SUPER_1, -1, 4)
-OPCODE(SUPER_2, -2, 4)
-OPCODE(SUPER_3, -3, 4)
-OPCODE(SUPER_4, -4, 4)
-OPCODE(SUPER_5, -5, 4)
-OPCODE(SUPER_6, -6, 4)
-OPCODE(SUPER_7, -7, 4)
-OPCODE(SUPER_8, -8, 4)
-OPCODE(SUPER_9, -9, 4)
-OPCODE(SUPER_10, -10, 4)
-OPCODE(SUPER_11, -11, 4)
-OPCODE(SUPER_12, -12, 4)
-OPCODE(SUPER_13, -13, 4)
-OPCODE(SUPER_14, -14, 4)
-OPCODE(SUPER_15, -15, 4)
-OPCODE(SUPER_16, -16, 4)
-
-// Jump the instruction pointer [arg] forward.
-OPCODE(JUMP, 0, 2)
-
-// Jump the instruction pointer [arg] backward.
-OPCODE(LOOP, 0, 2)
-
-// Pop and if not truthy then jump the instruction pointer [arg] forward.
-OPCODE(JUMP_IF, -1, 2)
-
-// If the top of the stack is false, jump [arg] forward. Otherwise, pop and
-// continue.
-OPCODE(AND, -1, 2)
-
-// If the top of the stack is non-false, jump [arg] forward. Otherwise, pop
-// and continue.
-OPCODE(OR, -1, 2)
-
-// Close the upvalue for the local on the top of the stack, then pop it.
-OPCODE(CLOSE_UPVALUE, -1, 0)
-
-// Exit from the current function and return the value on the top of the
-// stack.
-OPCODE(RETURN, 0, 0)
-
-// Creates a closure for the function stored at [arg] in the constant table.
-// Following the function argument is a number of arguments, two for each
-// upvalue. The first is true if the variable being captured is a local (as
-// opposed to an upvalue), and the second is the index of the local or
-// upvalue being captured.
-//
-// Pushes the created closure.
-OPCODE(CLOSURE, 1, -1)
-
-// Creates a new instance of a class.
-// Assumes the class object is in slot zero, and replaces it with the new
-// uninitialized instance of that class. This opcode is only emitted by the
-// compiler-generated constructor metaclass methods.
-OPCODE(CONSTRUCT, 0, 0)
-
-// Creates a new instance of a foreign class.
-// Assumes the class object is in slot zero, and replaces it with the new
-// uninitialized instance of that class. This opcode is only emitted by the
-// compiler-generated constructor metaclass methods.
-OPCODE(FOREIGN_CONSTRUCT, 0, 0)
-
-// Creates a class. Top of stack is the superclass. Below that is a string for
-// the name of the class. Byte [arg] is the number of fields in the class.
-OPCODE(CLASS, -1, 1)
-
-// Ends a class. 
-// Atm the stack contains the class and the ClassAttributes (or null).
-OPCODE(END_CLASS, -2, 0)
-
-// Creates a foreign class. Top of stack is the superclass. Below that is a
-// string for the name of the class.
-OPCODE(FOREIGN_CLASS, -1, 0)
-
-// Define a method for symbol [arg]. The class receiving the method is popped
-// off the stack, then the function defining the body is popped.
-//
-// If a foreign method is being defined, the "function" will be a string
-// identifying the foreign method. Otherwise, it will be a function or
-// closure.
-OPCODE(METHOD_INSTANCE, -2, 2)
-
-// Define a method for symbol [arg]. The class whose metaclass will receive
-// the method is popped off the stack, then the function defining the body is
-// popped.
-// If a foreign method is being defined, the "function" will be a string
-// identifying the foreign method. Otherwise, it will be a function or
-// closure.
-OPCODE(METHOD_STATIC, -2, 2)
-
-// This is executed at the end of the module's body. Pushes NULL onto the stack
-// as the "return value" of the import statement and stores the module as the
-// most recently imported one.
-OPCODE(END_MODULE, 1, 0)
-
-// Import a module whose name is the string stored at [arg] in the constant
-// table.
-// Pushes null onto the stack so that the fiber for the imported module can
-// replace that with a dummy value when it returns. (Fibers always return a
-// value when resuming a caller.)
-OPCODE(IMPORT_MODULE, 1, 2)
-
-// Import a variable from the most recently imported module. The name of the
-// variable to import is at [arg] in the constant table. Pushes the loaded
-// variable's value.
-OPCODE(IMPORT_VARIABLE, 1, 2)
-
-// This pseudo-instruction indicates the end of the bytecode. It should
-// always be preceded by a `CODE_RETURN`, so is never actually executed.
-OPCODE(END, 0, 0)
-// END FILE "opcodes.h"
-    #undef OPCODE
-};
-
-inline CodeGenerator::CodeGenerator() {}
-
-inline void CodeGenerator::init(Parser* parser, CardinalInterpreter* obj) {
-    this->parser = parser;
-    this->obj = obj;
-}
-
-inline void CodeGenerator::setFunction(ObjFn* fn) {
-    this->fn = fn;
-}
-
-// Emits one single-byte argument. Returns its index.
-inline int CodeGenerator::emitByte(int byte) {
-    this->fn->code.write(this->obj, (u8)byte);
-    this->fn->debug->sourceLines.write(this->obj, this->parser->getLine());
-    return this->fn->code.count - 1;
-}
-
-// Emits one bytecode instruction.
-inline void CodeGenerator::emitOp(Code instruction) {
-    this->emitByte(instruction);
-    // Keep track of the stack's high water mark.
-    this->numSlots += stackEffects[instruction];
-    if (this->numSlots > this->fn->maxSlots) this->fn->maxSlots = this->numSlots;
-}
-
-// Emits one 16-bit argument, which will be written big endian.
-inline void CodeGenerator::emitShort(int arg) {
-    this->emitByte((arg >> 8) & 0xff);
-    this->emitByte(arg & 0xff);
-}
-
-// Emits one bytecode instruction followed by a 8-bit argument. Returns the
-// index of the argument in the bytecode.
-inline int CodeGenerator::emitByteArg(Code instruction, int arg) {
-    this->emitOp(instruction);
-    return this->emitByte(arg);
-}
-
-// Emits one bytecode instruction followed by a 16-bit argument, which will be
-// written big endian.
-inline void CodeGenerator::emitShortArg(Code instruction, int arg) {
-    this->emitOp(instruction);
-    this->emitShort(arg);
-}
-
-// Emits [instruction] followed by a placeholder for a jump offset. The
-// placeholder can be patched by calling [jumpPatch]. Returns the index of the
-// placeholder.
-inline int CodeGenerator::emitJump(Code instruction) {
-    this->emitOp(instruction);
-    this->emitByte(0xff);
-    return this->emitByte(0xff) - 1;
-}
-
-inline void CodeGenerator::patchJump(int offset) {
-    // -2 to adjust for the bytecode for the jump offset itself.
-    int jump = this->fn->code.count - offset - 2;
-    if (jump > CodeGenerator::MAX_JUMP) this->parser->parseError("Too much code to jump over.");
-
-    this->fn->code.data[offset] = (jump >> 8) & 0xff;
-    this->fn->code.data[offset + 1] = jump & 0xff;
-}
-
-inline void CodeGenerator::callMethod(int numArgs, const char* name, int length) {
-    int symbol = this->obj->methodNames.ensure(this->obj, name, length);
-    this->emitShortArg((Code)(CODE_CALL_0 + numArgs), symbol);
-}
-
-// Creates a new constant for the current value and emits the bytecode to load
-// it from the constant table.
-inline void CodeGenerator::emitConstant(Value value) {
-    int constant = this->addConstant(value);
-    // Compile the code to load the constant.
-    this->emitShortArg(CODE_CONSTANT, constant);
-}
-
-// Adds [constant] to the constant pool and returns its index.
-inline int CodeGenerator::addConstant(Value constant) {
-    if (this->parser->hasError()) return -1;
-    // See if we already have a constant for the value. If so, reuse it.
-    if (this->constants != nullptr) {
-        Value existing = this->constants->get(constant);
-        if (IS_NUM(existing)) return (int)AS_NUM(existing);
-    }
-    // It's a new constant.
-    if (this->fn->constants.count < CodeGenerator::MAX_CONSTANTS) {
-        if (IS_OBJ(constant)) this->obj->pushRoot(AS_OBJ(constant));
-        this->fn->constants.write(this->obj, constant);
-        if (IS_OBJ(constant)) this->obj->popRoot();
-
-        if (this->constants == NULL) {
-            this->constants = ObjMap::create(this->obj);
-        }
-        this->constants->set(this->obj, constant, NUM_VAL(this->fn->constants.count - 1));
-    }
-    else this->parser->parseError("A function may only contain %d unique constants.",
-              CodeGenerator::MAX_CONSTANTS);
-
-    return this->fn->constants.count - 1;
-}
-
-inline void CodeGenerator::loadLocal(int slot) {
-    if (slot <= 8) this->emitOp((Code)(CODE_LOAD_LOCAL_0 + slot));
-    else this->emitByteArg(CODE_LOAD_LOCAL, slot);
-}
-
-inline void  CodeGenerator::popSlots(int popped) {
-    this->numSlots -= popped;
-}
-// END FILE "codegen.cpp"
-// BEGIN FILE "compiler.cpp"
-// BEGIN FILE "compiler.h"
-
-// BEGIN FILE "statements.h"
-
-// BEGIN FILE "variables.h"
-
-
-class Compiler;
-
-// The different signature syntaxes for different kinds of methods.
-enum SignatureType {
-    // A name followed by a (possibly empty) parenthesized parameter list. Also
-    // used for binary operators.
-    SIG_METHOD,
-    // Just a name. Also used for unary operators.
-    SIG_GETTER,
-    // A name followed by "=".
-    SIG_SETTER,
-    // A square bracketed parameter list.
-    SIG_SUBSCRIPT,
-    // A square bracketed parameter list followed by "=".
-    SIG_SUBSCRIPT_SETTER,
-    // A constructor initializer function. This has a distinct signature to
-    // prevent it from being invoked directly outside of the constructor on the
-    // metaclass.
-    SIG_INITIALIZER
-};
-
-struct Signature {
-    const char* name;
-    int length;
-    SignatureType type;
-    int arity;
-    Compiler* comp;
-
-    // The maximum number of arguments that can be passed to a method. Note that
-    // this limitation is hardcoded in other places in the VM, in particular, the
-    // `CODE_CALL_XX` instructions assume a certain maximum number.
-    static const int MAX_PARAMETERS = 16;
-    // The maximum name of a method, not including the signature. This is an
-    // arbitrary but enforced maximum just so we know how long the method name
-    // strings need to be in the parser.
-    static const int MAX_METHOD_NAME = 64;
-
-    // The maximum length of a method signature. Signatures look like:
-    //         foo          // Getter.
-    //         foo()        // No-argument method.
-    //         foo(_)       // One-argument method.
-    //         foo(_,_)     // Two-argument method.
-    //         init foo()   // Constructor initializer.
-    // The maximum signature length takes into account the longest method name, the
-    // maximum number of parameters with separators between them, "init ", and "()".
-    static const int MAX_METHOD_SIGNATURE = (MAX_METHOD_NAME + (MAX_PARAMETERS * 2) + 6);
-
-    Signature(const char* name, int length, SignatureType type, int arity, Compiler* p): name(name), length(length), type(type), arity(arity), comp(p) {};
-    Signature(Compiler* p): comp(p) {}
-    Signature(Compiler*p, SignatureType type);
-
-    void call(Code instruction);
-    // Compiles an (optional) argument list for a method call with [methodSignature]
-    // and then calls it.
-    void methodCall(Code instruction);
-    // Parses a comma-separated list of arguments. Modifies [signature] to include
-    // the arity of the argument list.
-    // Parses the rest of a comma-separated parameter list after the opening
-    // delimeter. Updates `arity` in [signature] with the number of parameters
-    void finishArgOrParamList(bool isArgList = true);
-    // The VM can only handle a certain number of parameters, so check that we
-    // haven't exceeded that and give a usable error. 
-    void validateNumParameters(int numArgs);
-    // Compiles an optional setter parameter in a method [signature].
-    // Returns `true` if it was a setter.
-    bool maybeSetter();
-    // Compiles a call whose name is the previously consumed token. This includes
-    // getters, method calls with arguments, and setter calls.
-    static void namedCall(Compiler* comp, bool canAssign, Code instruction);
-
-    int signatureSymbol();
-    void signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length);
-    void signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length, int numParams, char leftBracket, char rightBracket);
-};
-
-struct Local {
-    // The name of the local variable. This points directly into the original
-    // source code string.
-    const char* name;
-    // The length of the local variable's name.
-    int length;
-    // The depth in the scope chain that this variable was declared at. Zero is
-    // the outermost scope--parameters for a method, or the first local block in
-    // top level code. One is the scope within that, etc.
-    int depth;
-    // If this local variable is being used as an upvalue.
-    bool isUpvalue;
-};
-
-struct CompilerUpvalue {
-    // True if this upvalue is capturing a local variable from the enclosing
-    // function. False if it's capturing an upvalue.
-    bool isLocal;
-    // The index of the local or upvalue being captured in the enclosing function.
-    int index;
-};
-
-// Describes where a variable is declared.
-enum Scope {
-    // A local variable in the current function.
-    SCOPE_LOCAL,
-    // A local variable declared in an enclosing function.
-    SCOPE_UPVALUE,
-    // A top-level module variable.
-    SCOPE_MODULE
-} ;
-
-// A reference to a variable and the scope where it is defined. This contains
-// enough information to emit correct code to load or store the variable.
-struct Variable {
-    // The stack slot, upvalue slot, or module symbol defining the variable.
-    int index;
-    // Where the variable is declared.
-    Scope scope;
-    Compiler* comp;
-
-    Variable(Compiler* comp) : comp(comp) {}
-    // Look up [name] in the current scope to see what variable it refers to.
-    // Returns the variable either in local scope, or the enclosing function's
-    // upvalue list. Does not search the module scope. Returns a variable with
-    // index -1 if not found.
-    Variable(Compiler* comp, const char* name, int length);
-    // Emits the code to load [variable] onto the stack.
-    void loadVariable();
-    // Compiles a read or assignment to [variable].
-    void bareName(bool canAssign);
-    // Look up [name] in the current scope to see what variable it refers to.
-    // Returns the variable either in module scope, local scope, or the enclosing
-    // function's upvalue list. Returns a variable with index -1 if not found.
-    static Variable resolveName(Compiler* comp, const char* name, int length);
-};
-
-// Bookkeeping information for compiling a class definition.
-struct ClassInfo {
-    ClassInfo(CardinalInterpreter* obj) {}
-    // The name of the class.
-    ObjString* name;
-    // Attributes for the class itself
-    ObjMap* classAttributes = nullptr;
-    // Attributes for methods in this class
-    ObjMap* methodAttributes = nullptr;
-    // Symbol table for the fields of the class.
-    SymbolTable fields;
-    // Symbols for the methods defined by the class. Used to detect duplicate
-    // method definitions.
-    Buffer<int> methods;
-    Buffer<int> staticMethods;
-    // True if the class being compiled is a foreign class.
-    bool isForeign;
-    // True if the current method being compiled is static.
-    bool inStatic;
-    // The signature of the method being compiled.
-    Signature* signature;
-
-    // Emit the final ClassAttributes that exists at runtime
-    void emitClassAttributes(Compiler* compiler, CodeGenerator* emit);
-    // Methods are stored as method <-> attributes, so we have to have
-    // an indirection to resolve for methods
-    void emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes);
-    // Emit the attributes in the give map onto the stack
-    void emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes);
-};// END FILE "variables.h"
-
-// Returns the number of bytes for the arguments to the instruction 
-// at [ip] in [fn]'s bytecode.
-extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
-
-/************************************************************************
- * EXPRESSIONS
- ************************************************************************
-*/
-
-// This table defines all of the parsing rules for the prefix and infix
-// expressions in the grammar. Expressions are parsed using a Pratt parser.
-// See: http://journal.stuffwithstuff.com/2011/03/19/pratt-parsers-expression-parsing-made-easy/
-
-enum Precedence {
-    PREC_NONE,
-    PREC_LOWEST,
-    PREC_ASSIGNMENT,    // =
-    PREC_CONDITIONAL,   // ?:
-    PREC_LOGICAL_OR,    // ||
-    PREC_LOGICAL_AND,   // &&
-    PREC_EQUALITY,      // == !=
-    PREC_IS,            // is
-    PREC_COMPARISON,    // < > <= >=
-    PREC_BITWISE_OR,    // |
-    PREC_BITWISE_XOR,   // ^
-    PREC_BITWISE_AND,   // &
-    PREC_BITWISE_SHIFT, // << >>
-    PREC_RANGE,         // .. ...
-    PREC_TERM,          // + -
-    PREC_FACTOR,        // * / %
-    PREC_UNARY,         // unary - ! ~
-    PREC_CALL,          // . () []
-    PREC_PRIMARY
-};
-
-struct GrammarRule;
-
-typedef void (*GrammarFn)(GrammarRule*, bool canAssign);
-typedef void (*SignatureFn)(GrammarRule*, Signature* signature);
-
-struct GrammarRule {
-    Compiler* comp = nullptr;
-    Parser* parser = nullptr;
-
-    GrammarFn prefix = nullptr;
-    GrammarFn infix = nullptr;
-    SignatureFn method = nullptr;
-    Precedence precedence = PREC_NONE;
-    const char* name = nullptr;
-
-    GrammarRule() {}
-    GrammarRule(GrammarFn prefix, GrammarFn infix, SignatureFn sign, Precedence prec, const char* name):
-        prefix(prefix), infix(infix), method(sign), precedence(prec), name(name) {}
-
-    void init(Compiler* comp);
-
-    static GrammarRule rules[];
-};
-
-/************************************************************************
- * STATEMENTS & DEFINITIONS
- ************************************************************************
-*/
-
-class Statement {
-public:
-    Statement(Compiler* compiler);
-    virtual void compile() {}
-protected:
-    Compiler* compiler;
-};
-
-class IfStatement : public Statement {
-public:
-    IfStatement(Compiler* compiler) : Statement(compiler) {};
-    void compile();
-};
-
-// Bookkeeping information for the current loop being compiled.
-class Loop : public Statement {
-public:
-    // Marks the beginning of a loop. Keeps track of the current instruction so we
-    // know what to loop back to at the end of the body.
-    Loop(Compiler* compiler);
-protected:
-    // Emits the [CODE_JUMP_IF] instruction used to test the loop condition and
-    // potentially exit the loop. Keeps track of the instruction so we can patch it
-    // later once we know where the end of the body is.
-    void testExitLoop();
-    // Compiles the body of the loop and tracks its extent so that contained "break"
-    // statements can be handled correctly.
-    void loopBody();
-    // Ends the current innermost loop. Patches up all jumps and breaks now that
-    // we know where the end of the loop is.
-    void endLoop();
-    // Marks the beginning of a loop. Keeps track of the current instruction so we
-    // know what to loop back to at the end of the body.
-    void startLoop();
-    // Index of the argument for the CODE_JUMP_IF instruction used to exit the
-    // loop. Stored so we can patch it once we know where the loop ends.
-    int exitJump;
-    // Index of the first instruction of the body of the loop.
-    int body;
-    // The loop enclosing this one, or NULL if this is the outermost loop.
-    Loop* enclosing;
-    CodeGenerator* emit;
-public:
-    // Index of the instruction that the loop should jump back to.
-    int start;
-    // Depth of the scope(s) that need to be exited if a break is hit inside the
-    // loop.
-    int scopeDepth;
-};
-
-class WhileStatement: public Loop {
-public:
-    WhileStatement(Compiler* compiler) : Loop(compiler) {};
-    void compile();
-};
-
-// A for statement like:
-//     for (i in sequence.expression) {
-//       System.print(i)
-//     }
-// Is compiled to bytecode almost as if the source looked like this:
-//     {
-//       var seq_ = sequence.expression
-//       var iter_
-//       while (iter_ = seq_.iterate(iter_)) {
-//         var i = seq_.iteratorValue(iter_)
-//         System.print(i)
-//       }
-//     }
-// It's not exactly this, because the synthetic variables `seq_` and `iter_`
-// actually get names that aren't valid identfiers, but that's the basic
-// idea.
-// The important parts are:
-// - The sequence expression is only evaluated once.
-// - The .iterate() method is used to advance the iterator and determine if
-//   it should exit the loop.
-// - The .iteratorValue() method is used to get the value at the current
-//   iterator position.
-class ForStatement: public Loop {
-public:
-    ForStatement(Compiler* compiler) : Loop(compiler) {};
-    void compile();
-};
-
-// Compiles a "var" variable definition statement.
-class VariableDefinition : public Statement {
-public:
-    VariableDefinition(Compiler* compiler) : Statement(compiler) {};
-    void compile();
-};
-
-// Compiles an "import" statement.
-// An import compiles to a series of instructions. Given:
-//     import "foo" for Bar, Baz
-// We compile a single IMPORT_MODULE "foo" instruction to load the module
-// itself. When that finishes executing the imported module, it leaves the
-// ObjModule in vm->lastModule. Then, for Bar and Baz, we:
-// * Declare a variable in the current scope with that name.
-// * Emit an IMPORT_VARIABLE instruction to load the variable's value from the
-//   other module.
-// * Compile the code to store that value in the variable in this scope.
-class ImportDefinition : public Statement {
-public:
-    ImportDefinition(Compiler* compiler) : Statement(compiler) {};
-    void compile();
-};
-
-// Compiles a class definition. Assumes the "class" token has already been
-// consumed (along with a possibly preceding "foreign" token).
-class ClassDefinition : public Statement {
-public:
-    ClassDefinition(Compiler* compiler, bool isForeign) : Statement(compiler), isForeign(isForeign) {};
-    void compile();
-    // Creates a matching constructor method for an initializer with [signature]
-    // and [initializerSymbol].
-    // Construction is a two-stage process that involves two separate
-    // methods. There is a static method that allocates a new instance of the class.
-    // It then invokes an initializer method on the new instance, forwarding all of
-    // the constructor arguments to it.
-    // The allocator method always has a fixed implementation:
-    //     CODE_CONSTRUCT - Replace the class in slot 0 with a new instance of it.
-    //     CODE_CALL      - Invoke the initializer on the new instance.
-    // This creates that method and calls the initializer with [initializerSymbol].
-    void createConstructor(Signature* signature, int initializerSymbol);
-    // Loads the enclosing class onto the stack and then binds the function already
-    // on the stack as a method on that class.
-    void defineMethod(Variable classVariable, bool isStatic, int methodSymbol);
-    // Declares a method in the enclosing class with [signature].
-    // Reports an error if a method with that signature is already declared.
-    // Returns the symbol for the method.
-    int declareMethod(Signature* signature, const char* name, int length);
-    // Compiles a method definition inside a class body.
-    // Returns `true` if it compiled successfully, or `false` if the method couldn't
-    // be parsed.
-    bool method(Variable classVariable);
-private:
-    bool isForeign;
-};// END FILE "statements.h"
-
-// This module defines the compiler. It takes a string of source code
-// and lexes, parses, and compiles it. We use a single-pass compiler. It
-// does not build an actual AST during parsing and then consume that to
-// generate code. Instead, the parser directly emits bytecode.
-//
-// This forces a few restrictions on the grammar and semantics of the language.
-// Things like forward references and arbitrary lookahead are much harder. We
-// get a lot in return for that, though.
-//
-// The implementation is much simpler since we don't need to define a bunch of
-// AST data structures. More so, we don't have to deal with managing memory for
-// AST objects. The compiler does almost no dynamic allocation while running.
-//
-// Compilation is also faster since we don't create a bunch of temporary data
-// structures and destroy them after generating code.
-class Compiler {
-public:
-    Compiler(CardinalInterpreter* obj, bool isMethod = false, Compiler* parent = nullptr, Parser* parser = nullptr);
-
-    void init();
-
-    // Finishes [compiler], which is compiling a function, method, or chunk of top
-    // level code. If there is a parent compiler, then this emits code in the
-    // parent compiler to load the resulting function.
-    ObjFn* finalizeCompilation(const char* name, int length);
-
-    // Compiles [source], a string of source code located in [module], to an
-    // [ObjFn] that will execute that code when invoked. Returns `NULL` if the
-    // source contains any syntax errors.
-    // If [isExpression] is `true`, [source] should be a single expression, and
-    // this compiles it to a function that evaluates and returns that expression.
-    // Otherwise, [source] should be a series of top level statements.
-    // If [printErrors] is `true`, any compile errors are output to stderr.
-    // Otherwise, they are silently discarded.
-    ObjFn* compile(ObjModule* module, const char* source, bool isExpression, bool printErrors);
-    
-    // When a class is defined, its superclass is not known until runtime since
-    // class definitions are just imperative statements. Most of the bytecode for a
-    // a method doesn't care, but there are two places where it matters:
-    //   - To load or store a field, we need to know the index of the field in the
-    //     instance's field array. We need to adjust this so that subclass fields
-    //     are positioned after superclass fields, and we don't know this until the
-    //     superclass is known.
-    //   - Superclass calls need to know which superclass to dispatch to.
-    // We could handle this dynamically, but that adds overhead. Instead, when a
-    // method is bound, we walk the bytecode for the function and patch it up.
-    static void bindMethodCode(ObjClass* classObj, ObjFn* fn);
-
-    // Reaches all of the heap-allocated objects in use by [compiler] (and all of
-    // its parents) so that they are not collected by the GC.
-    void markCompiler() {}
-
-    // Parses an expression. Unlike statements, expressions leave a resulting value on the stack.
-    void expression();
-
-    // Compiles a "definition". These are the statements that bind new variables.
-    // They can only appear at the top level of a block and are prohibited in places
-    // like the non-curly body of an if or while.
-    void definition();
-
-    // Compiles a simple statement. These can only appear at the top-level or
-    // within curly blocks. Simple statements exclude variable binding statements
-    // like "var" and "class" which are not allowed directly in places like the
-    // branches of an "if" statement.
-    // Unlike expressions, statements do not leave a value on the stack.
-    void statement();
-
-    // The main entrypoint for the top-down operator precedence parser.
-    void parsePrecedence(Precedence precedence);
-    
-    GrammarRule* getRule(TokenType type);
-
-    // Parses a block body, after the initial "{" has been consumed.
-    // Returns true if it was a expression body, false if it was a statement body.
-    // (More precisely, returns true if a value was left on the stack. An empty
-    // block returns false.)
-    bool finishBlock();
-    
-    // Parses a method or function body, after the initial "{" has been consumed.
-    // If [Compiler->isInitializer] is `true`, this is the body of a constructor
-    // initializer. In that case, this adds the code to ensure it returns `this`.
-    void finishBody();
-
-    // Loads the receiver of the currently enclosing method. Correctly handles
-    // functions defined inside methods.
-    void loadThis();
-
-    Compiler* getEnclosingClassCompiler();
-    // Pushes the value for a module-level variable implicitly imported from core.
-    void loadCoreVariable(const char* name);
-    // Create a new local variable with [name]. Assumes the current scope is local
-    // and the name is unique.
-    int addLocal(const char* name, int length);
-    // Attempts to look up the name in the local variables of [compiler]. If found,
-    // returns its index, otherwise returns -1.
-    int resolveLocal(const char* name, int length);
-    // Attempts to look up [name] in the functions enclosing the one being compiled
-    // by [compiler]. If found, it adds an upvalue for it to this compiler's list
-    // of upvalues (unless it's already in there) and returns its index. If not
-    // found, returns -1.
-    // If the name is found outside of the immediately enclosing function, this
-    // will flatten the closure and add upvalues to all of the intermediate
-    // functions so that it gets walked down to this one.
-    // If it reaches a method boundary, this stops and returns -1 since methods do
-    // not close over local variables.
-    int findUpvalue(const char* name, int length);
-    // Adds an upvalue to [compiler]'s function with the given properties. Does not
-    // add one if an upvalue for that variable is already in the list. Returns the
-    // index of the upvalue.
-    int addUpvalue(bool isLocal, int index);
-    // Generates code to discard local variables at [depth] or greater. Does *not*
-    // actually undeclare variables or pop any scopes, though. This is called
-    // directly when compiling "break" statements to ditch the local variables
-    // before jumping out of the loop even though they are still in scope *past*
-    // the break instruction.
-    // Returns the number of local variables that were eliminated.
-    int discardLocals(int depth);
-    // Declares a variable in the current scope whose name is the given token.
-    // If [token] is `NULL`, uses the previously consumed token. Returns its symbol.
-    int declareVariable(Token* token);
-    // Parses a name token and declares a variable in the current scope with that
-    // name. Returns its slot.
-    int declareNamedVariable();
-    // Stores a variable with the previously defined symbol in the current scope.
-    void defineVariable(int symbol);
-    // Starts a new local block scope.
-    void pushScope();
-    // Closes the last pushed block scope and discards any local variables declared
-    // in that scope. This should only be called in a statement context where no
-    // temporaries are still on the stack.
-    void popScope();
-
-    // Throw an error if any attributes were found preceding, 
-    // and clear the attributes so the error doesn't keep happening.
-    void disallowAttributes();
-    // Add an attribute to a given group in the compiler attribues map
-    void addToAttributeGroup(Value group, Value key, Value value);
-    // Copy the current attributes stored in the compiler into the method specific
-    // attributes for the current enclosingClass.
-    // This also resets the counter, since the intent is to consume the attributes
-    void copyMethodAttributes(bool isForeign, bool isStatic, const char* fullSignature, i32 length, ClassInfo* encl);
-    // Copy the current attributes stored in the compiler into a destination map
-    // This also resets the counter, since the intent is to consume the attributes
-    void copyAttributes(ObjMap* into);
-
-    // The maximum length of an identifier. The only real reason for this limitation
-    // is so that error messages mentioning variables can be stack allocated.
-    static const int MAX_VARIABLE_NAME = 64;
-
-    // The maximum number of local (i.e. not module level) variables that can be
-    // declared in a single function, method, or chunk of top level code. This is
-    // the maximum number of variables in scope at one time, and spans block scopes.
-    // Note that this limitation is also explicit in the bytecode. Since
-    // `CODE_LOAD_LOCAL` and `CODE_STORE_LOCAL` use a single argument byte to
-    // identify the local, only 256 can be in scope at one time.
-    static const int MAX_LOCALS = 256;
-    // The maximum number of upvalues (i.e. variables from enclosing functions)
-    // that a function can close over.
-    static const int MAX_UPVALUES = 256;
-    // The currently in scope local variables.
-    Local locals[Compiler::MAX_LOCALS];
-    // The number of local variables currently in scope.
-    int numLocals = 1;
-    // The upvalues that this function has captured from outer scopes. The count
-    // of them is stored in [numUpvalues].
-    CompilerUpvalue upvalues[Compiler::MAX_UPVALUES];
-    // The current level of block scope nesting, where zero is no nesting. A -1
-    // here means top-level code is being compiled and there is no block scope
-    // in effect at all. Any variables declared will be module-level.
-    int scopeDepth;
-
-    // The current innermost loop being compiled, or NULL if not in a loop.
-    Loop* loop = nullptr;
-    // If this is a compiler for a method, keeps track of the class enclosing it.
-    ClassInfo* enclosingClass = nullptr;
-    // Whether or not the compiler is for a constructor initializer
-    bool isInitializer = false;
-
-    // The number of attributes seen while parsing.
-    // We track this separately as compile time attributes
-    // are not stored, so we can't rely on attributes->count
-    // to enforce an error message when attributes are used
-    // anywhere other than methods or classes.
-    int numAttributes = 0;
-    // Attributes for the next class or method.
-    ObjMap* attributes = nullptr;
-
-    // The various compiler components
-    CodeGenerator emit;
-    Parser* parser;
-    CardinalInterpreter* obj;
-
-    ObjModule* module;
-    Compiler* parent = nullptr;
-};// END FILE "compiler.h"
-
-#if DEBUG_DUMP_COMPILED_CODE
-#endif
-
-inline Compiler::Compiler(CardinalInterpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser), parent(parent)  {
-    if (isMethod) this->locals[0] = Local{"this", 4, -1, false};
-    else this->locals[0] = Local{nullptr, 0, -1, false};
-    if (parent == nullptr) this->scopeDepth = -1;
-    else this->scopeDepth = 0;
-    this->obj = obj;
-}
-
-inline void Compiler::init() {
-    this->module = this->parent->module;
-    this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
-    this->emit.init(this->parser, this->obj);
-    this->attributes = ObjMap::create(this->obj);
-}
-
-inline ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
-    // Skip the UTF-8 BOM if there is one.
-    if (strncmp(source, "\xEF\xBB\xBF", 3) == 0) source += 3;
-    Parser p(this->obj, module, source, printErrors);
-    this->obj->compiler = this;
-    this->parser = &p;
-    this->module = module;
-    this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
-    this->emit.init(this->parser, this->obj);
-    this->attributes = ObjMap::create(this->obj);
-    // Read the first token into next
-    this->parser->nextToken();
-    // Copy next -> current
-    this->parser->nextToken();
-    int numExistingVariables = module->variables.count;
-    this->parser->ignoreNewlines();
-    if (isExpression) {
-        this->expression();
-        this->parser->consume(TOKEN_EOF, "Expect end of expression.");
-    }
-    else {
-        while (!this->parser->match(TOKEN_EOF)) {
-            this->definition();
-            // If there is no newline, it must be the end of file on the same line.
-            if (!this->parser->matchLine()) {
-                this->parser->consume(TOKEN_EOF, "Expect end of file.");
-                break;
-            }
-        }
-        this->emit.emitOp(CODE_END_MODULE);
-    }
-    this->emit.emitOp(CODE_RETURN);
-    // See if there are any implicitly declared module-level variables that never
-    // got an explicit definition. They will have values that are numbers
-    // indicating the line where the variable was first used.
-    for (int i = numExistingVariables; i < this->module->variables.count; i++) {
-        if (IS_NUM(this->module->variables.data[i])) {
-            // Synthesize a token for the original use site.
-            this->parser->previous->type = TOKEN_NAME;
-            this->parser->previous->start = this->module->variableNames.data[i]->value;
-            this->parser->previous->length = this->module->variableNames.data[i]->length;
-            this->parser->previous->line = (int) AS_NUM(this->module->variables.data[i]);
-            this->parser->parseError("Variable is used but not defined.");
-        }
-    }
-    return finalizeCompilation("(script)", 8);
-}
-
-inline ObjFn* Compiler::finalizeCompilation(const char* debugName, int length) {
-  // If we hit an error, don't finish the function since it's borked anyway.
-    if (this->parser->hasError()) {
-        this->obj->compiler = this->parent;
-        return nullptr;
-    }
-    // Mark the end of the bytecode. Since it may contain multiple early returns,
-    // we can't rely on CODE_RETURN to tell us we're at the end.
-    this->emit.emitOp(CODE_END);
-    this->emit.fn->bindName(this->obj, debugName, length);
-    // In the function that contains this one, load the resulting function object.
-    if (this->parent != nullptr) {
-        int constant = this->parent->emit.addConstant(OBJ_VAL(this->emit.fn));
-        // Wrap the function in a closure. We do this even if it has no upvalues so
-        // that the VM can uniformly assume all called objects are closures. This
-        // makes creating a function a little slower, but makes invoking them
-        // faster. Given that functions are invoked more often than they are
-        // created, this is a win.
-        this->parent->emit.emitShortArg(CODE_CLOSURE, constant);
-        // Emit arguments for each upvalue to know whether to capture a local or
-        // an upvalue.
-        for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
-            this->parent->emit.emitByte(this->upvalues[i].isLocal ? 1 : 0);
-            this->parent->emit.emitByte(this->upvalues[i].index);
-        }
-    }
-    this->obj->compiler = this->parent;
-    #if DEBUG_DUMP_COMPILED_CODE
-        Debug::dumpCode(this->obj, this->emit.fn);
-    #endif
-    return this->emit.fn;
-}
-
-inline void Compiler::expression() {
-    this->parsePrecedence(PREC_LOWEST);
-}
-
-inline void Compiler::definition() {
-    if(this->parser->matchAttribute(this)) {
-        this->definition();
-        return;
-    }
-    if (this->parser->match(TOKEN_CLASS)) {
-        ClassDefinition clsdef(this, false);
-        clsdef.compile();
-        return;
-    } else if (this->parser->match(TOKEN_FOREIGN)) {
-        this->parser->consume(TOKEN_CLASS, "Expect 'class' after 'foreign'.");
-        ClassDefinition clsdef(this, true);
-        clsdef.compile();
-        return;
-    }
-    this->disallowAttributes();
-    if (this->parser->match(TOKEN_IMPORT)) {
-        ImportDefinition importdef(this);
-        importdef.compile();
-    } else if (this->parser->match(TOKEN_VAR)) {
-        VariableDefinition vardef(this);
-        vardef.compile();
-    } else this->statement();
-}
-
-inline void Compiler::statement() {
-    if (this->parser->match(TOKEN_BREAK)) {
-        if (this->loop == nullptr) {
-            this->parser->parseError("Cannot use 'break' outside of a loop.");
-            return;
-        }
-        // Since we will be jumping out of the scope, make sure any locals in it
-        // are discarded first.
-        this->discardLocals(this->loop->scopeDepth + 1);
-        // Emit a placeholder instruction for the jump to the end of the body. When
-        // we're done compiling the loop body and know where the end is, we'll
-        // replace these with `CODE_JUMP` instructions with appropriate offsets.
-        // We use `CODE_END` here because that can't occur in the middle of
-        // bytecode.
-        this->emit.emitJump(CODE_END);
-    }
-    else if (this->parser->match(TOKEN_CONTINUE)) {
-        if (this->loop == nullptr) {
-            this->parser->parseError("Cannot use 'continue' outside of a loop.");
-            return;
-        }
-        // Since we will be jumping out of the scope, make sure any locals in it
-        // are discarded first.
-        this->discardLocals(this->loop->scopeDepth + 1);
-        // emit a jump back to the top of the loop
-        int loopOffset = this->emit.fn->code.count - this->loop->start + 2;
-        this->emit.emitShortArg(CODE_LOOP, loopOffset);
-    }
-    else if (this->parser->match(TOKEN_FOR)) {
-        ForStatement forstat(this);
-        forstat.compile();
-    }
-    else if (this->parser->match(TOKEN_IF)) {
-        IfStatement ifstat(this);
-        ifstat.compile();
-    }
-    else if (this->parser->match(TOKEN_RETURN)) {
-        // Compile the return value.
-        if (this->parser->peek() == TOKEN_LINE) {
-            // If there's no expression after return, initializers should 
-            // return 'this' and regular methods should return null
-            Code result = this->isInitializer ? CODE_LOAD_LOCAL_0 : CODE_NULL;
-            this->emit.emitOp(result);
-        }
-        else {
-            if (this->isInitializer) {
-                this->parser->parseError("A constructor cannot return a value.");
-            }
-            this->expression();
-        }
-
-        this->emit.emitOp(CODE_RETURN);
-    }
-    else if (this->parser->match(TOKEN_WHILE)) {
-        WhileStatement whilestat(this);
-        whilestat.compile();
-    }
-    else if (this->parser->match(TOKEN_LEFT_BRACE)) {
-        // Block statement.
-        this->pushScope();
-        if (this->finishBlock()) {
-            // Block was an expression, so discard it.
-            this->emit.emitOp(CODE_POP);
-        }
-        this->popScope();
-    }
-    else {
-        // Expression statement.
-        this->expression();
-        this->emit.emitOp(CODE_POP);
-    }
-}
-
-inline void Compiler::parsePrecedence(Precedence precedence) {
-    this->parser->nextToken();
-    GrammarRule* rule = this->getRule(this->parser->previous->type);
-    if (rule->prefix == nullptr) {
-        this->parser->parseError("Expected expression.");
-        return;
-    }
-    // Track if the precendence of the surrounding expression is low enough to
-    // allow an assignment inside this one. We can't compile an assignment like
-    // a normal expression because it requires us to handle the LHS specially --
-    // it needs to be an lvalue, not an rvalue. So, for each of the kinds of
-    // expressions that are valid lvalues -- names, subscripts, fields, etc. --
-    // we pass in whether or not it appears in a context loose enough to allow
-    // "=". If so, it will parse the "=" itself and handle it appropriately.
-    bool canAssign = precedence <= PREC_CONDITIONAL;
-    rule->init(this);
-    rule->prefix(rule, canAssign);
-    while (precedence <= this->getRule(this->parser->current->type)->precedence) {
-        this->parser->nextToken();
-        rule = this->getRule(this->parser->previous->type);
-        rule->init(this);
-        rule->infix(rule, canAssign);
-    }
-}
-
-inline GrammarRule* Compiler::getRule(TokenType type) {
-    return &GrammarRule::rules[type];
-}
-
-inline bool Compiler::finishBlock() {
-    // Empty blocks do nothing.
-    if (this->parser->match(TOKEN_RIGHT_BRACE)) return false;
-    // If there's no line after the "{", it's a single-expression body.
-    if (!this->parser->matchLine()) {
-        this->expression();
-        this->parser->consume(TOKEN_RIGHT_BRACE, "Expect '}' at end of block.");
-        return true;
-    }
-    // Empty blocks (with just a newline inside) do nothing.
-    if (this->parser->match(TOKEN_RIGHT_BRACE)) return false;
-    // Compile the definition list.
-    do {
-        this->definition();
-        this->parser->consumeLine("Expect newline after statement.");
-    } while (this->parser->peek() != TOKEN_RIGHT_BRACE && this->parser->peek() != TOKEN_EOF);
-
-    this->parser->consume(TOKEN_RIGHT_BRACE, "Expect '}' at end of block.");
-    return false;
-}
-
-inline void Compiler::finishBody() {
-    bool isExpressionBody = this->finishBlock();
-    if (this->isInitializer) {
-        // If the initializer body evaluates to a value, discard it.
-        if (isExpressionBody) this->emit.emitOp(CODE_POP);
-        // The receiver is always stored in the first local slot.
-        this->emit.emitOp(CODE_LOAD_LOCAL_0);
-    } else if (!isExpressionBody) {
-        // Implicitly return null in statement bodies.
-        this->emit.emitOp(CODE_NULL);
-    }
-    this->emit.emitOp(CODE_RETURN);
-}
-
-inline int Compiler::addLocal(const char* name, int length) {
-    Local* local = &this->locals[this->numLocals];
-    local->name = name;
-    local->length = length;
-    local->depth = this->scopeDepth;
-    local->isUpvalue = false;
-    return this->numLocals++;
-}
-
-inline int Compiler::declareVariable(Token* token) {
-    if (token == nullptr) token = this->parser->previous;
-    if (token->length > Compiler::MAX_VARIABLE_NAME) this->parser->parseError("Variable name cannot be longer than %d characters.",
-              Compiler::MAX_VARIABLE_NAME);
-    // Top-level module scope.
-    if (this->scopeDepth == -1) {
-        int line = -1;
-        int symbol = this->module->defineVariable(this->obj, token->start, token->length, NULL_VAL, &line);
-        if (symbol == -1) this->parser->parseError("Module variable is already defined.");
-        else if (symbol == -2) this->parser->parseError("Too many module variables defined.");
-        else if (symbol == -3) this->parser->parseError("Variable '%.*s' referenced before this definition (first use at line %d).",
-                  token->length, token->start, line);
-        return symbol;
-    }
-    // See if there is already a variable with this name declared in the current
-    // scope. (Outer scopes are OK: those get shadowed.)
-    for (int i = this->numLocals - 1; i >= 0; i--) {
-        Local* local = &this->locals[i];
-        // Once we escape this scope and hit an outer one, we can stop.
-        if (local->depth < this->scopeDepth) break;
-        if (local->length == token->length &&
-            memcmp(local->name, token->start, token->length) == 0) {
-            this->parser->parseError("Variable is already declared in this scope.");
-            return i;
-        }
-    }
-    if (this->numLocals == Compiler::MAX_LOCALS) {
-        this->parser->parseError("Cannot declare more than %d variables in one scope.",
-              Compiler::MAX_LOCALS);
-        return -1;
-    }
-    return this->addLocal(token->start, token->length);
-}
-
-inline int Compiler::declareNamedVariable() {
-    this->parser->consume(TOKEN_NAME, "Expect variable name.");
-    return declareVariable(nullptr);
-}
-
-inline void Compiler::defineVariable(int symbol) {
-    // Store the variable. If it's a local, the result of the initializer is
-    // in the correct slot on the stack already so we're done.
-    if (this->scopeDepth >= 0) return;
-    // It's a module-level variable, so store the value in the module slot and
-    // then discard the temporary for the initializer.
-    this->emit.emitShortArg(CODE_STORE_MODULE_VAR, symbol);
-    this->emit.emitOp(CODE_POP);
-}
-
-inline void Compiler::pushScope() {
-    this->scopeDepth++;
-}
-
-inline void Compiler::loadCoreVariable(const char* name) {
-    int symbol = this->module->variableNames.find(name, strlen(name));
-    ASSERT(symbol != -1, "Should have already defined core name.");
-    this->emit.emitShortArg(CODE_LOAD_MODULE_VAR, symbol);
-}
-
-inline Compiler* Compiler::getEnclosingClassCompiler() {
-    Compiler* comp = this;
-    while (comp != nullptr) {
-        if (comp->enclosingClass != nullptr) return comp;
-        comp = comp->parent;
-    }
-    return nullptr;
-}
-
-inline void Compiler::loadThis() {
-    Variable var(this, "this", 4);
-    var.loadVariable();
-}
-
-inline int Compiler::resolveLocal(const char* name, int length) {
-    // Look it up in the local scopes. Look in reverse order so that the most
-    // nested variable is found first and shadows outer ones.
-    for (int i = this->numLocals - 1; i >= 0; i--) {
-        if (this->locals[i].length == length &&
-            memcmp(name, this->locals[i].name, length) == 0) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-inline int Compiler::findUpvalue(const char* name, int length) {
-    // If we are at the top level, we didn't find it.
-    if (this->parent == nullptr) return -1;
-    // If we hit the method boundary (and the name isn't a static field), then
-    // stop looking for it. We'll instead treat it as a self send.
-    if (name[0] != '_' && this->parent->enclosingClass != nullptr) return -1;
-    // See if it's a local variable in the immediately enclosing function.
-    int local = this->parent->resolveLocal(name, length);
-    if (local != -1) {
-        // Mark the local as an upvalue so we know to close it when it goes out of
-        // scope.
-        this->parent->locals[local].isUpvalue = true;
-        return this->addUpvalue(true, local);
-    }
-    // See if it's an upvalue in the immediately enclosing function. In other
-    // words, if it's a local variable in a non-immediately enclosing function.
-    // This "flattens" closures automatically: it adds upvalues to all of the
-    // intermediate functions to get from the function where a local is declared
-    // all the way into the possibly deeply nested function that is closing over
-    // it.
-    int upvalue = this->parent->findUpvalue(name, length);
-    if (upvalue != -1) return this->addUpvalue(false, upvalue);
-    // If we got here, we walked all the way up the parent chain and couldn't
-    // find it.
-    return -1;
-}
-
-inline void Compiler::popScope() {
-    int popped = this->discardLocals(this->scopeDepth);
-    this->numLocals -= popped;
-    this->emit.popSlots(popped);
-    this->scopeDepth--;
-}
-
-inline int Compiler::addUpvalue(bool isLocal, int index) {
-    // Look for an existing one.
-    for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
-        CompilerUpvalue* upvalue = &this->upvalues[i];
-        if (upvalue->index == index && upvalue->isLocal == isLocal) return i;
-    }
-    // If we got here, it's a new upvalue.
-    this->upvalues[this->emit.fn->numUpvalues].isLocal = isLocal;
-    this->upvalues[this->emit.fn->numUpvalues].index = index;
-    return this->emit.fn->numUpvalues++;
-}
-
-inline int Compiler::discardLocals(int depth) {
-    ASSERT(this->scopeDepth > -1, "Cannot exit top-level scope.");
-    int local = this->numLocals - 1;
-    while (local >= 0 && this->locals[local].depth >= depth) {
-        // If the local was closed over, make sure the upvalue gets closed when it
-        // goes out of scope on the stack. We use emitByte() and not emitOp() here
-        // because we don't want to track that stack effect of these pops since the
-        // variables are still in scope after the break.
-        if (this->locals[local].isUpvalue) this->emit.emitByte(CODE_CLOSE_UPVALUE);
-        else this->emit.emitByte(CODE_POP);
-        local--;
-    }
-    return this->numLocals - local - 1;
-}
-
-inline void Compiler::disallowAttributes() {
-    if (this->numAttributes > 0) {
-        this->parser->parseError("Attributes can only specified before a class or a method");
-        this->attributes->clear(this->obj);
-        this->numAttributes = 0;
-    }
-}
-
-inline void Compiler::addToAttributeGroup(Value group, Value key, Value value) {
-    CardinalInterpreter* vm = this->obj;
-    if (IS_OBJ(group)) vm->pushRoot(AS_OBJ(group));
-    if (IS_OBJ(key)) vm->pushRoot(AS_OBJ(key));
-    if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
-    Value groupMapValue = this->attributes->get(group);
-    if (IS_UNDEFINED(groupMapValue)) {
-        groupMapValue = OBJ_VAL(ObjMap::create(vm));
-        this->attributes->set(vm, group, groupMapValue);
-    }
-    // we store them as a map per so we can maintain duplicate keys
-    // group = { key:[value, ...], }
-    ObjMap* groupMap = AS_MAP(groupMapValue);
-    // var keyItems = group[key]
-    // if(!keyItems) keyItems = group[key] = []
-    Value keyItemsValue = groupMap->get(key);
-    if (IS_UNDEFINED(keyItemsValue)) {
-        keyItemsValue = OBJ_VAL(ObjList::create(vm, 0));
-        groupMap->set(vm, key, keyItemsValue);
-    }
-    // keyItems.add(value)
-    ObjList* keyItems = AS_LIST(keyItemsValue);
-    keyItems->elements.write(vm, value);
-    if (IS_OBJ(group)) vm->popRoot();
-    if (IS_OBJ(key)) vm->popRoot();
-    if (IS_OBJ(value)) vm->popRoot();
-}
-
-inline void Compiler::copyMethodAttributes(bool isForeign, bool isStatic, const char* fullSignature, i32 length, ClassInfo* encl) {
-    this->numAttributes = 0;
-    if(this->attributes->count == 0) return;
-    ObjMap* methodAttr = ObjMap::create(this->obj);
-    this->obj->pushRoot((Obj*)methodAttr);
-    this->copyAttributes(methodAttr);
-    // Include 'foreign static ' in front as needed
-    i32 fullLength = length;
-    if (isForeign) fullLength += 8;
-    if (isStatic) fullLength += 7;
-    char fullSignatureWithPrefix[Signature::MAX_METHOD_SIGNATURE + 8 + 7];
-    const char* foreignPrefix = isForeign ? "foreign " : "";
-    const char* staticPrefix = isStatic ? "static " : "";
-    sprintf(fullSignatureWithPrefix, "%s%s%.*s", foreignPrefix, staticPrefix,
-            length, fullSignature);
-    fullSignatureWithPrefix[fullLength] = '\0';
-    if (encl->methodAttributes == nullptr) {
-        encl->methodAttributes = ObjMap::create(this->obj);
-    }
-    // Store the method attributes in the class map
-    Value key = ObjString::create(this->obj, fullSignatureWithPrefix, fullLength);
-    encl->methodAttributes->set(this->obj, key, OBJ_VAL(methodAttr));
-    this->obj->popRoot();
-}
-
-inline void Compiler::copyAttributes(ObjMap* into) {
-    this->numAttributes = 0;
-    if(this->attributes->count == 0) return;
-    if (into == nullptr) return;
-    // Note we copy the actual values as is since we'll take ownership
-    // and clear the original map
-    for (u32 attrIdx = 0; attrIdx < this->attributes->capacity; attrIdx++) {
-        const MapEntry* attrEntry = &this->attributes->entries[attrIdx];
-        if (IS_UNDEFINED(attrEntry->key)) continue;
-        into->set(this->obj, attrEntry->key, attrEntry->value);
-    }
-    this->attributes->clear(this->obj);
-}
-
-inline void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
-    int ip = 0;
-    int constant = 0;
-    for (;;) {
-        Code instruction = (Code)fn->code.data[ip];
-        switch (instruction) {
-            case CODE_LOAD_FIELD:
-            case CODE_STORE_FIELD:
-            case CODE_LOAD_FIELD_THIS:
-            case CODE_STORE_FIELD_THIS:
-                // Shift this class's fields down past the inherited ones. We don't
-                // check for overflow here because we'll see if the number of fields
-                // overflows when the subclass is created.
-                fn->code.data[ip + 1] += classObj->superclass->numFields;
-                break;
-            case CODE_SUPER_0:
-            case CODE_SUPER_1:
-            case CODE_SUPER_2:
-            case CODE_SUPER_3:
-            case CODE_SUPER_4:
-            case CODE_SUPER_5:
-            case CODE_SUPER_6:
-            case CODE_SUPER_7:
-            case CODE_SUPER_8:
-            case CODE_SUPER_9:
-            case CODE_SUPER_10:
-            case CODE_SUPER_11:
-            case CODE_SUPER_12:
-            case CODE_SUPER_13:
-            case CODE_SUPER_14:
-            case CODE_SUPER_15:
-            case CODE_SUPER_16:
-                // Fill in the constant slot with a reference to the superclass.
-                constant = (fn->code.data[ip + 3] << 8) | fn->code.data[ip + 4];
-                fn->constants.data[constant] = OBJ_VAL(classObj->superclass);
-                break;
-            case CODE_CLOSURE:
-                // Bind the nested closure too.
-                constant = (fn->code.data[ip + 1] << 8) | fn->code.data[ip + 2];
-                Compiler::bindMethodCode(classObj, AS_FN(fn->constants.data[constant]));
-                break;
-            case CODE_END:
-                return;
-            default:
-                // Other instructions are unaffected, so just skip over them.
-                break;
-        }
-        ip += 1 + getByteCountForArguments(fn->code, fn->constants, ip);
-    }
-}// END FILE "compiler.cpp"
-// BEGIN FILE "parser.cpp"
-
-
-#include <cerrno>
-#include <cstdlib>
-
-// Returns true if [c] is a valid (non-initial) identifier character.
-static bool isName(char c) {
-    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
-}
-
-// Returns true if [c] is a digit.
-static bool isDigit(char c) {
-    return c >= '0' && c <= '9';
-}
-
-/************************************************************************
- * LEXING
- ************************************************************************
-*/
-
-// The table of reserved words and their associated token types.
-inline const Keyword Lexer::keywords[] = {
-    {"break", 5, TOKEN_BREAK},
-    {"continue", 8, TOKEN_CONTINUE},
-    {"class", 5, TOKEN_CLASS},
-    {"construct", 9, TOKEN_CONSTRUCT},
-    {"else", 4, TOKEN_ELSE},
-    {"false", 5, TOKEN_FALSE},
-    {"for", 3, TOKEN_FOR},
-    {"foreign", 7, TOKEN_FOREIGN},
-    {"if", 2, TOKEN_IF},
-    {"import", 6, TOKEN_IMPORT},
-    {"as", 2, TOKEN_AS},
-    {"in", 2, TOKEN_IN},
-    {"is", 2, TOKEN_IS},
-    {"null", 4, TOKEN_NULL},
-    {"return", 6, TOKEN_RETURN},
-    {"static", 6, TOKEN_STATIC},
-    {"super", 5, TOKEN_SUPER},
-    {"this", 4, TOKEN_THIS},
-    {"true", 4, TOKEN_TRUE},
-    {"var", 3, TOKEN_VAR},
-    {"while", 5, TOKEN_WHILE},
-    {NULL, 0, TOKEN_EOF}  // Sentinel to mark the end of the array.
-};
-
-inline Lexer::Lexer(CardinalInterpreter* manager, ObjModule* module, const char* source, bool printErrors): module(module), source(source), tokenStart(source), currentChar(source), vm(manager), printErrors(printErrors) {
-    for(int i=0; i<Lexer::MAX_INTERPOLATION_NESTING; i++) 
-        this->parens[i] = 0;
-};
-
-inline char Lexer::nextChar(bool peek, int next) {
-    if (*this->currentChar == '\0') return '\0';
-    char c = *(this->currentChar + next);
-    if (!peek) {
-        this->currentChar++;
-        if (c == '\n') this->currentLine++;
-    }
-    return c;
-}
-
-inline bool Lexer::matchChar(char c) {
-    return (this->nextChar(true) == c) ? bool(this->nextChar()) : false;
-}
-
-inline void Lexer::makeToken(TokenType type) {
-    this->next.type = type;
-    this->next.start = this->tokenStart;
-    this->next.length = (int)(this->currentChar - this->tokenStart);
-    this->next.line = this->currentLine;
-    // Make line tokens appear on the line containing the "\n".
-    if (this->next.type == TOKEN_LINE) this->next.line--;
-}
-
-inline void Lexer::twoCharToken(char c, TokenType two, TokenType one) {
-    this->makeToken(this->matchChar(c) ? two : one);
-}
-
-inline void Lexer::skipBlockComment() {
-    int nesting = 1;
-    while (nesting > 0) {
-        if (this->nextChar(true) == '\0') {
-            this->lexError("Unterminated block comment.");
-            return;
-        }
-        if (this->nextChar(true)== '/' && this->nextChar(true, 1) == '*') {
-            this->nextChar();
-            this->nextChar();
-            nesting++;
-            continue;
-        }
-        if (this->nextChar(true) == '*' && this->nextChar(true, 1) == '/') {
-            this->nextChar();
-            this->nextChar();
-            nesting--;
-            continue;
-        }
-        // Regular comment character.
-        this->nextChar();
-    }
-}
-
-inline int Lexer::readHexDigit() {
-    char c = this->nextChar();
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
-    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
-    // Don't consume it if it isn't expected. Keeps us from reading past the end
-    // of an unterminated string.
-    this->currentChar--;
-    return -1;
-}
-
-inline void Lexer::makeNumber(bool isHex) {
-    errno = 0;
-    if (isHex) {
-        this->next.value = NUM_VAL((double)strtoll(this->tokenStart, NULL, 16));
-    } else {
-        this->next.value = NUM_VAL(strtod(this->tokenStart, NULL));
-    }
-    if (errno == ERANGE) {
-        this->lexError("Number literal was too large (%d).", sizeof(long int));
-        this->next.value = NUM_VAL(0);
-    }
-    // We don't check that the entire token is consumed after calling strtoll()
-    // or strtod() because we've already scanned it ourselves and know it's valid.
-    this->makeToken(TOKEN_NUMBER);
-}
-
-inline void Lexer::readHexNumber() {
-    // Skip past the `x` used to denote a hexadecimal literal.
-    this->nextChar();
-    // Iterate over all the valid hexadecimal digits found.
-    while (this->readHexDigit() != -1) continue;
-    this->makeNumber(true);
-}
-
-inline void Lexer::readNumber() {
-    while (isDigit(this->nextChar(true))) this->nextChar();
-    // See if it has a floating point. Make sure there is a digit after the "."
-    // so we don't get confused by method calls on number literals.
-    if (this->nextChar(true) == '.' && isDigit(this->nextChar(true, 1))) {
-        this->nextChar();
-        while (isDigit(this->nextChar(true))) this->nextChar();
-    }
-    // See if the number is in scientific notation.
-    if (this->matchChar('e') || this->matchChar('E')) {
-        // Allow a single positive/negative exponent symbol.
-        if(!this->matchChar('+')) this->matchChar('-');
-        if (!isDigit(this->nextChar(true))) this->lexError("Unterminated scientific notation.");
-        while (isDigit(this->nextChar(true))) this->nextChar();
-    }
-    this->makeNumber(false);
-}
-
-inline void Lexer::readName(TokenType type, char firstChar) {
-    Buffer<u8> string;
-    string.init();
-    string.write(this->vm, firstChar);
-    while (isName(this->nextChar(true)) || isDigit(this->nextChar(true))) {
-        string.write(this->vm, this->nextChar());
-    }
-    // Update the type if it's a keyword.
-    size_t length = this->currentChar - this->tokenStart;
-    for (int i = 0; keywords[i].identifier != NULL; i++) {
-        if (length == keywords[i].length &&
-            memcmp(this->tokenStart, keywords[i].identifier, length) == 0) {
-            type = keywords[i].tokenType;
-            break;
-        }
-    }
-    this->next.value = ObjString::create(this->vm, (char*)string.data, string.count);
-    string.clear(this->vm);
-    this->makeToken(type);
-}
-
-inline int Lexer::readHexEscape(int digits, const char* description) {
-    int value = 0;
-    for (int i = 0; i < digits; i++) {
-        if (this->nextChar(true) == '"' || this->nextChar(true) == '\0') {
-            this->lexError("Incomplete %s escape sequence.", description);
-
-            // Don't consume it if it isn't expected. Keeps us from reading past the
-            // end of an unterminated string.
-            this->currentChar--;
-            break;
-        }
-        int digit = this->readHexDigit();
-        if (digit == -1) {
-            this->lexError("Invalid %s escape sequence.", description);
-            break;
-        }
-        value = (value * 16) | digit;
-    }
-    return value;
-}
-
-inline void Lexer::readUnicodeEscape(Buffer<u8>* string, int length) {
-    int value = this->readHexEscape(length, "Unicode");
-    // Grow the buffer enough for the encoded result.
-    int numBytes = UTF8Coder::encodeNumBytes(value);
-    if (numBytes != 0) {
-        string->fill(this->vm, 0, numBytes);
-        UTF8Coder::encode(value, string->data + string->count - numBytes);
-    }
-}
-
-inline void Lexer::readRawString() {
-    Buffer<u8> string;
-    string.init();
-    TokenType type = TOKEN_STRING;
-    // consume the second and third "
-    this->nextChar();
-    this->nextChar();
-    int skipStart = 0;
-    int firstNewline = -1;
-    int skipEnd = -1;
-    int lastNewline = -1;
-    for (;;) {
-        char c = this->nextChar();
-        char c1 = this->nextChar(true);
-        char c2 = this->nextChar(true, 1);
-        if (c == '\r') continue;
-        if (c == '\n') {
-            lastNewline = string.count;
-            skipEnd = lastNewline;
-            firstNewline = firstNewline == -1 ? string.count : firstNewline;
-        }
-        if (c == '"' && c1 == '"' && c2 == '"') break;
-        bool isWhitespace = c == ' ' || c == '\t';
-        skipEnd = c == '\n' || isWhitespace ? skipEnd : -1;
-        // If we haven't seen a newline or other character yet,
-        // and still seeing whitespace, count the characters
-        // as skippable till we know otherwise
-        bool skippable = skipStart != -1 && isWhitespace && firstNewline == -1;
-        skipStart = skippable ? string.count + 1 : skipStart;
-        // We've counted leading whitespace till we hit something else,
-        // but it's not a newline, so we reset skipStart since we need these characters
-        if (firstNewline == -1 && !isWhitespace && c != '\n') skipStart = -1;
-        if (c == '\0' || c1 == '\0' || c2 == '\0') {
-            this->lexError("Unterminated raw string.");
-            // Don't consume it if it isn't expected. Keeps us from reading past the
-            // end of an unterminated string.
-            this->currentChar--;
-            break;
-        }
-        string.write(this->vm, c);
-    }
-    // consume the second and third "
-    this->nextChar();
-    this->nextChar();
-    int offset = 0;
-    int count = string.count;
-    if (firstNewline != -1 && skipStart == firstNewline) offset = firstNewline + 1;
-    if (lastNewline != -1 && skipEnd == lastNewline) count = lastNewline;
-    count -= (offset > count) ? count : offset;
-    this->next.value = ObjString::create(this->vm,
-                                           ((char*)string.data) + offset, count);
-    string.clear(this->vm);
-    this->makeToken(type);
-}
-
-// Finishes lexing a string literal.
-inline void Lexer::readString() {
-    Buffer<u8> string;
-    TokenType type = TOKEN_STRING;
-    string.init();
-    for (;;) {
-        char c = this->nextChar();
-        if (c == '"') break;
-        if (c == '\r') continue;
-        if (c == '\0') {
-            this->lexError("Unterminated string.");
-            // Don't consume it if it isn't expected. Keeps us from reading past the
-            // end of an unterminated string.
-            this->currentChar--;
-            break;
-        }
-        if (c == '%') {
-            if (this->numParens < Lexer::MAX_INTERPOLATION_NESTING) {
-                if (this->nextChar() != '(') this->lexError("Expect '(' after '%%'.");
-                this->parens[this->numParens++] = 1;
-                type = TOKEN_INTERPOLATION;
-                break;
-            }
-            this->lexError("Interpolation may only nest %d levels deep.",
-                     Lexer::MAX_INTERPOLATION_NESTING);
-        }
-        if (c == '\\') {
-            switch (this->nextChar()) {
-                case '"': string.write(this->vm, '"'); break;
-                case '\\': string.write(this->vm, '\\'); break;
-                case '%': string.write(this->vm, '%'); break;
-                case '0': string.write(this->vm, '\0'); break;
-                case 'a': string.write(this->vm, '\a'); break;
-                case 'b': string.write(this->vm, '\b'); break;
-                case 'e': string.write(this->vm, '\33'); break;
-                case 'f': string.write(this->vm, '\f'); break;
-                case 'n': string.write(this->vm, '\n'); break;
-                case 'r': string.write(this->vm, '\r'); break;
-                case 't': string.write(this->vm, '\t'); break;
-                case 'v': string.write(this->vm, '\v'); break;
-                case 'u':
-                    this->readUnicodeEscape(&string, 4);
-                    break;
-                case 'U':
-                    this->readUnicodeEscape(&string, 8);
-                    break;
-                case 'x':
-                    string.write(this->vm,
-                                 (u8)this->readHexEscape(2, "byte"));
-                    break;
-                default:
-                    this->lexError("Invalid escape character '%c'.", *(this->currentChar - 1));
-                    break;
-            }
-        } else {
-            string.write(this->vm, c);
-        }
-    }
-    this->next.value = ObjString::create(this->vm, (char*)string.data, string.count);
-    string.clear(this->vm);
-    this->makeToken(type);
-}
-
-inline void Lexer::nextToken() {
-    this->previous = this->current;
-    this->current = this->next;
-    // If we are out of tokens, don't try to tokenize any more. We *do* still
-    // copy the TOKEN_EOF to previous so that code that expects it to be consumed
-    // will still work.
-    if (this->next.type == TOKEN_EOF) return;
-    if (this->current.type == TOKEN_EOF) return;
-    while (this->nextChar(true) != '\0') {
-        this->tokenStart = this->currentChar;
-        char c = this->nextChar();
-        switch (c) {
-            case '(':
-                // If we are inside an interpolated expression, count the unmatched "(".
-                if (this->numParens > 0) this->parens[this->numParens - 1]++;
-                this->makeToken(TOKEN_LEFT_PAREN);
-                return;
-            case ')':
-                // If we are inside an interpolated expression, count the ")".
-                if (this->numParens > 0 &&
-                    --this->parens[this->numParens - 1] == 0) {
-                    // This is the final ")", so the interpolation expression has ended.
-                    // This ")" now begins the next section of the template string.
-                    this->numParens--;
-                    this->readString();
-                    return;
-                }
-                this->makeToken(TOKEN_RIGHT_PAREN);
-                return;
-            case '[': this->makeToken(TOKEN_LEFT_BRACKET); return;
-            case ']': this->makeToken(TOKEN_RIGHT_BRACKET); return;
-            case '{': this->makeToken(TOKEN_LEFT_BRACE); return;
-            case '}': this->makeToken(TOKEN_RIGHT_BRACE); return;
-            case ':': this->makeToken(TOKEN_COLON); return;
-            case ',': this->makeToken(TOKEN_COMMA); return;
-            case '*': this->makeToken(TOKEN_STAR); return;
-            case '%': this->makeToken(TOKEN_PERCENT); return;
-            case '#': {
-                // Ignore shebang on the first line.
-                if (this->currentLine == 1 && this->nextChar(true) == '!' && this->nextChar(true, 1) == '/') {
-                    while (this->nextChar(true) != '\n' && this->nextChar(true) != '\0') this->nextChar();
-                    break;
-                }
-                // Otherwise we treat it as a token
-                this->makeToken(TOKEN_HASH);
-                return;
-            }
-            case '^': this->makeToken(TOKEN_CARET); return;
-            case '+': this->makeToken(TOKEN_PLUS); return;
-            case '-': this->makeToken(TOKEN_MINUS); return;
-            case '~': this->makeToken(TOKEN_TILDE); return;
-            case '?': this->makeToken(TOKEN_QUESTION); return;
-            case '|':
-                this->twoCharToken('|', TOKEN_PIPEPIPE, TOKEN_PIPE);
-                return;
-            case '&':
-                this->twoCharToken('&', TOKEN_AMPAMP, TOKEN_AMP);
-                return;
-            case '=':
-                this->twoCharToken('=', TOKEN_EQEQ, TOKEN_EQ);
-                return;
-            case '!':
-                this->twoCharToken('=', TOKEN_BANGEQ, TOKEN_BANG);
-                return;
-            case '.':
-                if (this->matchChar('.')) {
-                    this->twoCharToken('.', TOKEN_DOTDOTDOT, TOKEN_DOTDOT);
-                    return;
-                }
-                this->makeToken(TOKEN_DOT);
-                return;
-            case '/':
-                if (this->matchChar('/')) {
-                    while (this->nextChar(true) != '\n' && this->nextChar(true) != '\0') this->nextChar();
-                    break;
-                }
-                if (this->matchChar('*')) {
-                    this->skipBlockComment();
-                    break;
-                }
-                this->makeToken(TOKEN_SLASH);
-                return;
-            case '<':
-                if (this->matchChar('<')) this->makeToken(TOKEN_LTLT);
-                else this->twoCharToken('=', TOKEN_LTEQ, TOKEN_LT);
-                return;
-
-            case '>':
-                if (this->matchChar('>')) this->makeToken(TOKEN_GTGT);
-                else this->twoCharToken('=', TOKEN_GTEQ, TOKEN_GT);
-                return;
-            case '\n': this->makeToken(TOKEN_LINE); return;
-            case ' ':
-            case '\r':
-            case '\t':
-                // Skip forward until we run out of whitespace.
-                while (this->nextChar(true) == ' ' ||
-                       this->nextChar(true) == '\r' ||
-                       this->nextChar(true) == '\t') {
-                    this->nextChar();
-                }
-                break;
-            case '"': {
-                if (this->nextChar(true) == '"' && this->nextChar(true, 1) == '"') {
-                    this->readRawString();
-                    return;
-                }
-                this->readString();
-                return;
-            }
-            case '_':
-                this->readName(this->nextChar(true) == '_' ? TOKEN_STATIC_FIELD : TOKEN_FIELD, c);
-                return;
-            case '0':
-                if (this->nextChar(true) == 'x') {
-                    this->readHexNumber();
-                    return;
-                }
-                this->readNumber();
-                return;
-            default:
-                if (isName(c)) this->readName(TOKEN_NAME, c);
-                else if (isDigit(c)) this->readNumber();
-                else {
-                    if (c >= 32 && c <= 126) {
-                        this->lexError("Invalid character '%c'.", c);
-                    } else {
-                        // Don't show non-ASCII values since we didn't UTF-8 decode the
-                        // bytes. Since there are no non-ASCII byte values that are
-                        // meaningful code units, the lexer works on raw bytes,
-                        // even though the source code and console output are UTF-8.
-                        this->lexError("Invalid byte 0x%x.", (u8)c);
-                    }
-                    this->next.type = TOKEN_ERROR;
-                    this->next.length = 0;
-                }
-                return;
-        }
-    }
-    // If we get here, we're out of source, so just make EOF tokens.
-    this->tokenStart = this->currentChar;
-    this->makeToken(TOKEN_EOF);
-}
-
-/************************************************************************
- * PARSING
- ************************************************************************
-*/
-
-inline Parser::Parser(CardinalInterpreter* vm, ObjModule* module, const char* source, bool printErrors): lexer(vm, module, source, printErrors) {
-    this->current = &lexer.current;
-    this->previous = &lexer.previous;
-    this->next = &lexer.next;
-}
-
-inline void Parser::nextToken() {
-    this->lexer.nextToken();
-}
-
-inline TokenType Parser::peek() {
-    return this->lexer.current.type;
-}
-
-inline TokenType Parser::peekNext() {
-    return this->lexer.next.type;
-}
-
-inline bool Parser::match(TokenType expected) {
-    if (this->peek() != expected) return false;
-    this->nextToken();
-    return true;
-}
-
-inline void Parser::consume(TokenType expected, const char* errorMessage) {
-    this->nextToken();
-    if (this->lexer.previous.type != expected) {
-        this->parseError(errorMessage);
-        // If the next token is the one we want, assume the current one is just a
-        // spurious error and discard it to minimize the number of cascaded errors.
-        if (this->lexer.current.type == expected) this->nextToken();
-    }
-}
-
-inline bool Parser::matchLine() {
-    if (!this->match(TOKEN_LINE)) return false;
-    while (this->match(TOKEN_LINE));
-    return true;
-}
-
-inline void Parser::ignoreNewlines() {
-    this->matchLine();
-}
-
-inline void Parser::consumeLine(const char* errorMessage) {
-    this->consume(TOKEN_LINE, errorMessage);
-    this->ignoreNewlines();
-}
-
-inline void Parser::allowLineBeforeDot() {
-    if (this->peek() == TOKEN_LINE && this->peekNext() == TOKEN_DOT) {
-        this->nextToken();
-    }
-}
-
-inline Value Parser::consumeLiteral(const char* message) {
-    if(this->match(TOKEN_FALSE))  return FALSE_VAL;
-    if(this->match(TOKEN_TRUE))   return TRUE_VAL;
-    if(this->match(TOKEN_NUMBER)) return this->previous->value;
-    if(this->match(TOKEN_STRING)) return this->previous->value;
-    if(this->match(TOKEN_NAME))   return this->previous->value;
-    this->parseError(message);
-    this->nextToken();
-    return NULL_VAL;
-}
-
-inline bool Parser::matchAttribute(Compiler* comp) {
-    if(this->match(TOKEN_HASH)) {
-        comp->numAttributes++;
-        bool runtimeAccess = this->match(TOKEN_BANG);
-        if(this->match(TOKEN_NAME)) {
-            Value group = this->previous->value;
-            TokenType ahead = this->peek();
-            if(ahead == TOKEN_EQ || ahead == TOKEN_LINE) {
-                Value key = group;
-                Value value = NULL_VAL;
-                if(this->match(TOKEN_EQ)) value = this->consumeLiteral("Expect a Bool, Num, String or Identifier literal for an attribute value.");
-                if(runtimeAccess) comp->addToAttributeGroup(NULL_VAL, key, value);
-            } else if(this->match(TOKEN_LEFT_PAREN)) {
-                this->ignoreNewlines();
-                if(this->match(TOKEN_RIGHT_PAREN)) this->parseError("Expected attributes in group, group cannot be empty.");
-                else {
-                    while(this->peek() != TOKEN_RIGHT_PAREN) {
-                        this->consume(TOKEN_NAME, "Expect name for attribute key.");
-                        Value key = this->previous->value;
-                        Value value = NULL_VAL;
-                        if(this->match(TOKEN_EQ)) {
-                            value = this->consumeLiteral("Expect a Bool, Num, String or Identifier literal for an attribute value.");
-                        }
-                        if(runtimeAccess) comp->addToAttributeGroup(group, key, value);
-                        this->ignoreNewlines();
-                        if(!this->match(TOKEN_COMMA)) break;
-                        this->ignoreNewlines();
-                    }
-                    this->ignoreNewlines();
-                    this->consume(TOKEN_RIGHT_PAREN, "Expected ')' after grouped attributes.");
-                }
-            }
-            else this->parseError("Expect an equal, newline or grouping after an attribute key.");
-        }
-        else this->parseError("Expect an attribute definition after #.");
-        this->consumeLine("Expect newline after attribute.");
-        return true;
-    }
-    return false;
-}
-
-inline int Parser::getLine() {
-    return this->lexer.previous.line;
-}
-
-inline bool Parser::hasError() {
-    return this->lexer.hasError;
-}// END FILE "parser.cpp"
-// BEGIN FILE "statements.cpp"
-
-
-static const int byteCount[] = {
-    #define OPCODE(_, __, effect) effect,
-// BEGIN FILE "opcodes.h"
-// This defines the bytecode instructions used by the VM. It does so by invoking
-// an OPCODE() macro which is expected to be defined at the point that this is
-// included. (See: http://en.wikipedia.org/wiki/X_Macro for more.)
-//
-// The first argument is the name of the opcode. The second is its "stack
-// effect" -- the amount that the op code changes the size of the stack. A
-// stack effect of 1 means it pushes a value and the stack grows one larger.
-// -2 means it pops two values, etc.
-//
-// Note that the order of instructions here affects the order of the dispatch
-// table in the VM's interpreter loop. That in turn affects caching which
-// affects overall performance. Take care to run benchmarks if you change the
-// order here.
-
-// Load the constant at index [arg].
-OPCODE(CONSTANT, 1, 2)
-
-// Push null onto the stack.
-OPCODE(NULL, 1, 0)
-
-// Push false onto the stack.
-OPCODE(FALSE, 1, 0)
-
-// Push true onto the stack.
-OPCODE(TRUE, 1, 0)
-
-// Pushes the value in the given local slot.
-OPCODE(LOAD_LOCAL_0, 1, 0)
-OPCODE(LOAD_LOCAL_1, 1, 0)
-OPCODE(LOAD_LOCAL_2, 1, 0)
-OPCODE(LOAD_LOCAL_3, 1, 0)
-OPCODE(LOAD_LOCAL_4, 1, 0)
-OPCODE(LOAD_LOCAL_5, 1, 0)
-OPCODE(LOAD_LOCAL_6, 1, 0)
-OPCODE(LOAD_LOCAL_7, 1, 0)
-OPCODE(LOAD_LOCAL_8, 1, 0)
-
-// Note: The compiler assumes the following _STORE instructions always
-// immediately follow their corresponding _LOAD ones.
-
-// Pushes the value in local slot [arg].
-OPCODE(LOAD_LOCAL, 1, 1)
-
-// Stores the top of stack in local slot [arg]. Does not pop it.
-OPCODE(STORE_LOCAL, 0, 1)
-
-// Pushes the value in upvalue [arg].
-OPCODE(LOAD_UPVALUE, 1, 1)
-
-// Stores the top of stack in upvalue [arg]. Does not pop it.
-OPCODE(STORE_UPVALUE, 0, 1)
-
-// Pushes the value of the top-level variable in slot [arg].
-OPCODE(LOAD_MODULE_VAR, 1, 2)
-
-// Stores the top of stack in top-level variable slot [arg]. Does not pop it.
-OPCODE(STORE_MODULE_VAR, 0, 2)
-
-// Pushes the value of the field in slot [arg] of the receiver of the current
-// function. This is used for regular field accesses on "this" directly in
-// methods. This instruction is faster than the more general CODE_LOAD_FIELD
-// instruction.
-OPCODE(LOAD_FIELD_THIS, 1, 1)
-
-// Stores the top of the stack in field slot [arg] in the receiver of the
-// current value. Does not pop the value. This instruction is faster than the
-// more general CODE_LOAD_FIELD instruction.
-OPCODE(STORE_FIELD_THIS, 0, 1)
-
-// Pops an instance and pushes the value of the field in slot [arg] of it.
-OPCODE(LOAD_FIELD, 0, 1)
-
-// Pops an instance and stores the subsequent top of stack in field slot
-// [arg] in it. Does not pop the value.
-OPCODE(STORE_FIELD, -1, 1)
-
-// Pop and discard the top of stack.
-OPCODE(POP, -1, 0)
-
-// Invoke the method with symbol [arg]. The number indicates the number of
-// arguments (not including the receiver).
-OPCODE(CALL_0, 0, 2)
-OPCODE(CALL_1, -1, 2)
-OPCODE(CALL_2, -2, 2)
-OPCODE(CALL_3, -3, 2)
-OPCODE(CALL_4, -4, 2)
-OPCODE(CALL_5, -5, 2)
-OPCODE(CALL_6, -6, 2)
-OPCODE(CALL_7, -7, 2)
-OPCODE(CALL_8, -8, 2)
-OPCODE(CALL_9, -9, 2)
-OPCODE(CALL_10, -10, 2)
-OPCODE(CALL_11, -11, 2)
-OPCODE(CALL_12, -12, 2)
-OPCODE(CALL_13, -13, 2)
-OPCODE(CALL_14, -14, 2)
-OPCODE(CALL_15, -15, 2)
-OPCODE(CALL_16, -16, 2)
-
-// Invoke a superclass method with symbol [arg]. The number indicates the
-// number of arguments (not including the receiver).
-OPCODE(SUPER_0, 0, 4)
-OPCODE(SUPER_1, -1, 4)
-OPCODE(SUPER_2, -2, 4)
-OPCODE(SUPER_3, -3, 4)
-OPCODE(SUPER_4, -4, 4)
-OPCODE(SUPER_5, -5, 4)
-OPCODE(SUPER_6, -6, 4)
-OPCODE(SUPER_7, -7, 4)
-OPCODE(SUPER_8, -8, 4)
-OPCODE(SUPER_9, -9, 4)
-OPCODE(SUPER_10, -10, 4)
-OPCODE(SUPER_11, -11, 4)
-OPCODE(SUPER_12, -12, 4)
-OPCODE(SUPER_13, -13, 4)
-OPCODE(SUPER_14, -14, 4)
-OPCODE(SUPER_15, -15, 4)
-OPCODE(SUPER_16, -16, 4)
-
-// Jump the instruction pointer [arg] forward.
-OPCODE(JUMP, 0, 2)
-
-// Jump the instruction pointer [arg] backward.
-OPCODE(LOOP, 0, 2)
-
-// Pop and if not truthy then jump the instruction pointer [arg] forward.
-OPCODE(JUMP_IF, -1, 2)
-
-// If the top of the stack is false, jump [arg] forward. Otherwise, pop and
-// continue.
-OPCODE(AND, -1, 2)
-
-// If the top of the stack is non-false, jump [arg] forward. Otherwise, pop
-// and continue.
-OPCODE(OR, -1, 2)
-
-// Close the upvalue for the local on the top of the stack, then pop it.
-OPCODE(CLOSE_UPVALUE, -1, 0)
-
-// Exit from the current function and return the value on the top of the
-// stack.
-OPCODE(RETURN, 0, 0)
-
-// Creates a closure for the function stored at [arg] in the constant table.
-// Following the function argument is a number of arguments, two for each
-// upvalue. The first is true if the variable being captured is a local (as
-// opposed to an upvalue), and the second is the index of the local or
-// upvalue being captured.
-//
-// Pushes the created closure.
-OPCODE(CLOSURE, 1, -1)
-
-// Creates a new instance of a class.
-// Assumes the class object is in slot zero, and replaces it with the new
-// uninitialized instance of that class. This opcode is only emitted by the
-// compiler-generated constructor metaclass methods.
-OPCODE(CONSTRUCT, 0, 0)
-
-// Creates a new instance of a foreign class.
-// Assumes the class object is in slot zero, and replaces it with the new
-// uninitialized instance of that class. This opcode is only emitted by the
-// compiler-generated constructor metaclass methods.
-OPCODE(FOREIGN_CONSTRUCT, 0, 0)
-
-// Creates a class. Top of stack is the superclass. Below that is a string for
-// the name of the class. Byte [arg] is the number of fields in the class.
-OPCODE(CLASS, -1, 1)
-
-// Ends a class. 
-// Atm the stack contains the class and the ClassAttributes (or null).
-OPCODE(END_CLASS, -2, 0)
-
-// Creates a foreign class. Top of stack is the superclass. Below that is a
-// string for the name of the class.
-OPCODE(FOREIGN_CLASS, -1, 0)
-
-// Define a method for symbol [arg]. The class receiving the method is popped
-// off the stack, then the function defining the body is popped.
-//
-// If a foreign method is being defined, the "function" will be a string
-// identifying the foreign method. Otherwise, it will be a function or
-// closure.
-OPCODE(METHOD_INSTANCE, -2, 2)
-
-// Define a method for symbol [arg]. The class whose metaclass will receive
-// the method is popped off the stack, then the function defining the body is
-// popped.
-// If a foreign method is being defined, the "function" will be a string
-// identifying the foreign method. Otherwise, it will be a function or
-// closure.
-OPCODE(METHOD_STATIC, -2, 2)
-
-// This is executed at the end of the module's body. Pushes NULL onto the stack
-// as the "return value" of the import statement and stores the module as the
-// most recently imported one.
-OPCODE(END_MODULE, 1, 0)
-
-// Import a module whose name is the string stored at [arg] in the constant
-// table.
-// Pushes null onto the stack so that the fiber for the imported module can
-// replace that with a dummy value when it returns. (Fibers always return a
-// value when resuming a caller.)
-OPCODE(IMPORT_MODULE, 1, 2)
-
-// Import a variable from the most recently imported module. The name of the
-// variable to import is at [arg] in the constant table. Pushes the loaded
-// variable's value.
-OPCODE(IMPORT_VARIABLE, 1, 2)
-
-// This pseudo-instruction indicates the end of the bytecode. It should
-// always be preceded by a `CODE_RETURN`, so is never actually executed.
-OPCODE(END, 0, 0)
-// END FILE "opcodes.h"
-    #undef OPCODE
-};
-
-// Returns the number of bytes for the arguments to the instruction 
-// at [ip] in [fn]'s bytecode.
-inline int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
-    int byteCnt = byteCount[bytecode.data[ip]];
-    if (byteCnt < 0) {
-        int constant = (bytecode.data[ip + 1] << 8) | bytecode.data[ip + 2];
-        ObjFn* loadedFn = AS_FN(constants.data[constant]);
-        // There are two bytes for the constant, then two for each upvalue.
-        byteCnt = 2 + (loadedFn->numUpvalues * 2);
-    }
-    return byteCnt;
-};
-
-/************************************************************************
- * EXPRESSIONS
- ************************************************************************
-*/
-
-inline void infix_operator(GrammarRule* rule, bool canAssign) {
-    // An infix operator cannot end an expression.
-    rule->parser->ignoreNewlines();
-    // Compile the right-hand side.
-    rule->comp->parsePrecedence((Precedence)(rule->precedence + 1));
-    // Call the operator method on the left-hand side.
-    Signature signature = { rule->name, (int)strlen(rule->name), SIG_METHOD, 1, rule->comp };
-    signature.call(CODE_CALL_0);
-}
-
-inline void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
-    // An infix operator cannot end an expression.
-    rule->parser->ignoreNewlines();
-    // Compile the right-hand side.
-    rule->comp->parsePrecedence((Precedence)(PREC_UNARY + 1));
-    // Call the operator method on the left-hand side.
-    rule->comp->emit.callMethod(0, rule->name, 1);
-}
-
-inline void signature_mixed(GrammarRule* rule, Signature* sign) {
-    sign->type = SIG_GETTER;
-    // If there is a parameter, it's an infix operator, otherwise it's unary.
-    if (rule->parser->match(TOKEN_LEFT_PAREN)) {
-        // Add the RHS parameter.
-        sign->type = SIG_METHOD;
-        sign->arity = 1;
-        // Parse the parameter name.
-        rule->comp->declareNamedVariable();
-        rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
-    }
-}
-
-inline void signature_infix(GrammarRule* rule, Signature* sign) {
-    // Add the RHS parameter.
-    sign->type = SIG_METHOD;
-    sign->arity = 1;
-    // Parse the parameter name.
-    rule->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after operator name.");
-    rule->comp->declareNamedVariable();
-    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
-}
-
-inline void signature_unary(GrammarRule* rule, Signature* sign) {
-    // Do nothing. The name is already complete.
-    sign->type = SIG_GETTER;
-}
-
-inline void prefix_constant(GrammarRule* rule, bool canAssign, Code code) {
-    Token* prev = rule->parser->previous;
-    if (prev->type == TOKEN_NUMBER || prev->type == TOKEN_STRING) rule->comp->emit.emitConstant(prev->value);
-    else rule->comp->emit.emitOp(code);
-}
-
-inline void infix_logical(GrammarRule* rule, bool canAssign, Code code) {
-    rule->parser->ignoreNewlines();
-    int jump = rule->comp->emit.emitJump(code);
-    rule->comp->parsePrecedence(rule->precedence);
-    rule->comp->emit.patchJump(jump);
-}
-
-inline void infix_conditional(GrammarRule* rule, bool canAssign) {
-    // Ignore newline after '?'.
-    rule->parser->ignoreNewlines();
-    // Jump to the else branch if the condition is false.
-    int ifJump = rule->comp->emit.emitJump(CODE_JUMP_IF);
-    // Compile the then branch.
-    rule->comp->parsePrecedence(PREC_CONDITIONAL);
-    rule->parser->consume(TOKEN_COLON, "Expect ':' after then branch of conditional operator.");
-    rule->parser->ignoreNewlines();
-    // Jump over the else branch when the if branch is taken.
-    int elseJump = rule->comp->emit.emitJump(CODE_JUMP);
-    // Compile the else branch.
-    rule->comp->emit.patchJump(ifJump);
-    rule->comp->parsePrecedence(PREC_ASSIGNMENT);
-    // Patch the jump over the else.
-    rule->comp->emit.patchJump(elseJump);
-}
-
-inline void infix_call(GrammarRule* rule, bool canAssign) {
-    rule->parser->ignoreNewlines();
-    rule->parser->consume(TOKEN_NAME, "Expect method name after '.'.");
-    Signature::namedCall(rule->comp, canAssign, CODE_CALL_0);
-}
-
-// A parenthesized expression.
-inline void prefix_grouping(GrammarRule* rule, bool canAssign) {
-    rule->comp->expression();
-    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
-}
-
-inline void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
-    // Instantiate a new list.
-    rule->comp->loadCoreVariable(isList ? "List" : "Map");
-    rule->comp->emit.callMethod(0, "new()", 5);
-    // Compile the list elements. Each one compiles to a ".add()" call.
-    do {
-        rule->parser->ignoreNewlines();
-        // Stop if we hit the end of the list.
-        TokenType type = isList ? TOKEN_RIGHT_BRACKET : TOKEN_RIGHT_BRACE;
-        if (rule->parser->peek() == type) break;
-        if (!isList) {
-            // The key.
-            rule->comp->parsePrecedence(PREC_UNARY);
-            rule->parser->consume(TOKEN_COLON, "Expect ':' after map key.");
-            rule->parser->ignoreNewlines();
-        }
-        // The element or value
-        rule->comp->expression();
-        const char* addCore = isList ? "addCore_(_)" : "addCore_(_,_)";
-        int coreLen = isList ? 11 : 13;
-        rule->comp->emit.callMethod(isList ? 1 : 2, addCore, coreLen);
-    } while (rule->parser->match(TOKEN_COMMA));
-
-    // Allow newlines before the closing ']'.
-    rule->parser->ignoreNewlines();
-    TokenType type = isList ? TOKEN_RIGHT_BRACKET : TOKEN_RIGHT_BRACE;
-    const char* mess = isList ? "Expect ']' after list elements." : "Expect '}' after map entries.";
-    rule->parser->consume(type, mess);
-}
-
-// Subscript or "array indexing" operator like `foo[bar]`.
-inline void infix_listmap(GrammarRule* rule, bool canAssign) {
-    Signature signature = { "", 0, SIG_SUBSCRIPT, 0, rule->comp };
-    // Parse the argument list.
-    signature.finishArgOrParamList(true);
-    rule->parser->consume(TOKEN_RIGHT_BRACKET, "Expect ']' after arguments.");
-    rule->parser->allowLineBeforeDot();
-    if (canAssign && rule->parser->match(TOKEN_EQ)) {
-        signature.type = SIG_SUBSCRIPT_SETTER;
-        // Compile the assigned value.
-        signature.validateNumParameters(++signature.arity);
-        rule->comp->expression();
-    }
-    signature.call(CODE_CALL_0);
-}
-
-inline void signature_listmap(GrammarRule* rule, Signature* sign) {
-    sign->type = SIG_SUBSCRIPT;
-    // The signature currently has "[" as its name since that was the token that
-    // matched it. Clear that out.
-    sign->length = 0;
-    // Parse the parameters inside the subscript.
-    sign->finishArgOrParamList(false);
-    rule->parser->consume(TOKEN_RIGHT_BRACKET, "Expect ']' after parameters.");
-    sign->maybeSetter();
-}
-
-inline void signature_constructor(GrammarRule* rule, Signature* sign) {
-    rule->parser->consume(TOKEN_NAME, "Expect constructor name after 'construct'.");
-    // Capture the name.
-    *sign = Signature(rule->comp, SIG_INITIALIZER);
-    if (rule->parser->match( TOKEN_EQ)) rule->parser->parseError("A constructor cannot be a setter.");
-    if (!rule->parser->match(TOKEN_LEFT_PAREN)) rule->parser->parseError("A constructor cannot be a getter.");
-    else if (rule->parser->match(TOKEN_RIGHT_PAREN)) return;
-    else {
-        sign->finishArgOrParamList(false);
-        rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
-    }
-}
-
-inline void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSuper) {
-    Compiler* enclosingClassComp = rule->comp->getEnclosingClassCompiler();
-    if (enclosingClassComp == nullptr) rule->parser->parseError(isSuper ? "Cannot use 'super' outside of a method." :  "Cannot use 'this' outside of a method.");
-    rule->comp->loadThis();
-    // See if it's a named super call, or an unnamed one.
-    if (isSuper && rule->parser->match(TOKEN_DOT)) {
-        // Compile the superclass call.
-        rule->parser->consume(TOKEN_NAME, "Expect method name after 'super.'.");
-        Signature::namedCall(rule->comp, canAssign, CODE_SUPER_0);
-    } else if (isSuper && enclosingClassComp != nullptr) {
-        // No explicit name, so use the name of the enclosing method. Make sure we
-        // check that enclosingClass isn't nullptr first. We've already reported the
-        // error, but we don't want to crash here.
-        enclosingClassComp->enclosingClass->signature->methodCall(CODE_SUPER_0);
-    }
-}
-
-inline void prefix_field(GrammarRule* rule, bool canAssign) {
-    // Initialize it with a fake value so we can keep parsing and minimize the
-    // number of cascaded errors.
-    int field = ObjClass::MAX_FIELDS;
-    Compiler* test = rule->comp->getEnclosingClassCompiler();
-    ClassInfo* enclosingClass = nullptr;
-    if (test != nullptr) enclosingClass = test->enclosingClass;
-    if (enclosingClass == nullptr) rule->parser->parseError("Cannot reference a field outside of a class definition.");
-    else if (enclosingClass->isForeign) rule->parser->parseError("Cannot define fields in a foreign class.");
-    else if (enclosingClass->inStatic) rule->parser->parseError("Cannot use an instance field in a static method.");
-    else {
-        // Look up the field, or implicitly define it.
-        field = enclosingClass->fields.ensure(rule->comp->obj, rule->parser->previous->start, rule->parser->previous->length);
-
-        if (field >= ObjClass::MAX_FIELDS) rule->parser->parseError("A class can only have %d fields.", ObjClass::MAX_FIELDS);
-    }
-    // If there's an "=" after a field name, it's an assignment.
-    bool isLoad = true;
-    if (canAssign && rule->parser->match(TOKEN_EQ)) {
-        // Compile the right-hand side.
-        rule->comp->expression();
-        isLoad = false;
-    }
-    // If we're directly inside a method, use a more optimal instruction.
-    if (rule->comp->parent != nullptr && rule->comp->parent->enclosingClass == enclosingClass) {
-        rule->comp->emit.emitByteArg(isLoad ? CODE_LOAD_FIELD_THIS : CODE_STORE_FIELD_THIS, field);
-    }
-    else {
-        rule->comp->loadThis();
-        rule->comp->emit.emitByteArg(isLoad ? CODE_LOAD_FIELD : CODE_STORE_FIELD, field);
-    }
-
-    rule->parser->allowLineBeforeDot();
-}
-
-inline void prefix_staticfield(GrammarRule* rule, bool canAssign) {
-    Compiler* classCompiler = rule->comp->getEnclosingClassCompiler();
-    if (classCompiler == nullptr) {
-        rule->parser->parseError("Cannot use a static field outside of a class definition.");
-        return;
-    }
-    // Look up the name in the scope chain.
-    Token token = *rule->parser->previous;
-    // If this is the first time we've seen this static field, implicitly
-    // define it as a variable in the scope surrounding the class definition.
-    if (classCompiler->resolveLocal(token.start, token.length) == -1) {
-        int symbol = classCompiler->declareVariable(nullptr);
-        // Implicitly initialize it to null.
-        classCompiler->emit.emitOp(CODE_NULL);
-        classCompiler->defineVariable(symbol);
-    }
-    // It definitely exists now, so resolve it properly. This is different from
-    // the above resolveLocal() call because we may have already closed over it
-    // as an upvalue.
-    Variable variable = Variable::resolveName(rule->comp, token.start, token.length);
-    variable.bareName(canAssign);
-}
-
-// Compiles a variable name or method call with an implicit receiver.
-inline void prefix_name(GrammarRule* rule, bool canAssign) {
-    // Look for the name in the scope chain up to the nearest enclosing method.
-    Token token = *rule->parser->previous;
-    Variable variable(rule->comp, token.start, token.length);
-    if (variable.index != -1) {
-        variable.bareName(canAssign);
-        return;
-    }
-    // If we're inside a method and the name is lowercase, treat it as a method
-    // on this.
-    Compiler* test = rule->comp->getEnclosingClassCompiler();
-    if (Utils::isLocalName(token.start) && test != nullptr && test->enclosingClass != nullptr) {
-        rule->comp->loadThis();
-        Signature::namedCall(rule->comp, canAssign, CODE_CALL_0);
-        return;
-    }
-    // Otherwise, look for a module-level variable with the name.
-    variable.scope = SCOPE_MODULE;
-    variable.index = rule->comp->module->variableNames.find(token.start, token.length);
-    if (variable.index == -1) {
-        // Implicitly define a module-level variable in
-        // the hopes that we get a real definition later.
-        variable.index = rule->comp->module->declareVariable(rule->comp->obj, token.start, token.length, token.line);
-        if (variable.index == -2) rule->parser->parseError("Too many module variables defined.");
-    }
-    variable.bareName(canAssign);
-}
-
-// Compiles a method signature for a named method or setter.
-inline void signature_name(GrammarRule* rule, Signature* signature) {
-    signature->type = SIG_GETTER;
-    // If it's a setter, it can't also have a parameter list.
-    if (signature->maybeSetter()) return;
-    // The parameter list is optional.
-    if (!rule->parser->match(TOKEN_LEFT_PAREN)) return;
-    signature->type = SIG_METHOD;
-    // Allow new line before an empty argument list
-    rule->parser->ignoreNewlines();
-    // Allow an empty parameter list.
-    if (rule->parser->match(TOKEN_RIGHT_PAREN)) return;
-    signature->finishArgOrParamList(false);
-    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
-}
-
-// A string literal that contains interpolated expressions.
-// Interpolation is syntactic sugar for calling ".join()" on a list. So the
-// string:
-//     "a %(b + c) d"
-// is compiled roughly like:
-//     ["a ", b + c, " d"].join()
-static void stringInterpolation(GrammarRule* rule, bool canAssign) {
-    // Instantiate a new list.
-    rule->comp->loadCoreVariable("List");
-    rule->comp->emit.callMethod(0, "new()", 5);
-    do {
-        // The opening string part.
-        rule->comp->emit.emitConstant(rule->parser->previous->value);
-        rule->comp->emit.callMethod(1, "addCore_(_)", 11);
-        // The interpolated expression.
-        rule->parser->ignoreNewlines();
-        rule->comp->expression();
-        rule->comp->emit.callMethod(1, "addCore_(_)", 11);
-        rule->parser->ignoreNewlines();
-    } while (rule->parser->match(TOKEN_INTERPOLATION));
-    // The trailing string part.
-    rule->parser->consume(TOKEN_STRING, "Expect end of string interpolation.");
-    rule->comp->emit.emitConstant(rule->parser->previous->value);
-    rule->comp->emit.callMethod(1, "addCore_(_)", 11);
-    // The list of interpolated parts.
-    rule->comp->emit.callMethod(0, "join()", 6);
-}
-
-inline void GrammarRule::init(Compiler* comp) { 
-    this->comp = comp; 
-    this->parser = comp->parser;
-}
-
-static GrammarRule makePrefix(GrammarFn prefix) {
-    return GrammarRule(prefix, nullptr, nullptr, PREC_NONE, nullptr);
-}
-
-static GrammarRule makeInfix(Precedence prec, GrammarFn infix) {
-    return GrammarRule(nullptr, infix, nullptr, prec, nullptr);
-}
-
-static GrammarRule makeInfixOperator(Precedence prec, const char* name) {
-    return GrammarRule(nullptr, infix_operator, signature_infix, prec, name);
-}
-
-static GrammarRule makePrefixOperator(const char* name) {
-    return GrammarRule(prefix_unaryOp, nullptr, signature_unary, PREC_NONE, name);
-}
-
-static GrammarRule makeOperator(const char* name) {
-    return GrammarRule(prefix_unaryOp, infix_operator, signature_mixed, PREC_TERM, name);
-}
-
-inline GrammarRule GrammarRule::rules[] = {
-        /* TOKEN_LEFT_PAREN    */ makePrefix(prefix_grouping),
-        /* TOKEN_RIGHT_PAREN   */ GrammarRule(),
-        /* TOKEN_LEFT_BRACKET  */ GrammarRule(
-            [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, true); }, 
-                infix_listmap, signature_listmap, PREC_CALL, nullptr),
-        /* TOKEN_RIGHT_BRACKET */ GrammarRule(),
-        /* TOKEN_LEFT_BRACE    */ makePrefix(
-            [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, false); }
-        ),
-        /* TOKEN_RIGHT_BRACE   */ GrammarRule(),
-        /* TOKEN_COLON         */ GrammarRule(),
-        /* TOKEN_DOT           */ makeInfix(PREC_CALL, infix_call),
-        /* TOKEN_DOTDOT        */ makeInfixOperator(PREC_RANGE, ".."),
-        /* TOKEN_DOTDOTDOT     */ makeInfixOperator(PREC_RANGE, "..."),
-        /* TOKEN_COMMA         */ GrammarRule(),
-        /* TOKEN_STAR          */ makeInfixOperator(PREC_FACTOR, "*"),
-        /* TOKEN_SLASH         */ makeInfixOperator(PREC_FACTOR, "/"),
-        /* TOKEN_PERCENT       */ makeInfixOperator(PREC_FACTOR, "%"),
-        /* TOKEN_HASH          */ GrammarRule(),
-        /* TOKEN_PLUS          */ makeInfixOperator(PREC_TERM, "+"),
-        /* TOKEN_MINUS         */ makeOperator("-"),
-        /* TOKEN_LTLT          */ makeInfixOperator(PREC_BITWISE_SHIFT, "<<"),
-        /* TOKEN_GTGT          */ makeInfixOperator(PREC_BITWISE_SHIFT, ">>"),
-        /* TOKEN_PIPE          */ makeInfixOperator(PREC_BITWISE_OR, "|"),
-        /* TOKEN_PIPEPIPE      */ makeInfix(PREC_LOGICAL_OR, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, CODE_OR); }),
-        /* TOKEN_CARET         */ makeInfixOperator(PREC_BITWISE_XOR, "^"),
-        /* TOKEN_AMP           */ makeInfixOperator(PREC_BITWISE_AND, "&"),
-        /* TOKEN_AMPAMP        */ makeInfix(PREC_LOGICAL_AND, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, CODE_AND); }),
-        /* TOKEN_BANG          */ makePrefixOperator("!"),
-        /* TOKEN_TILDE         */ makePrefixOperator("~"),
-        /* TOKEN_QUESTION      */ makeInfix(PREC_ASSIGNMENT, infix_conditional),
-        /* TOKEN_EQ            */ GrammarRule(),
-        /* TOKEN_LT            */ makeInfixOperator(PREC_COMPARISON, "<"),
-        /* TOKEN_GT            */ makeInfixOperator(PREC_COMPARISON, ">"),
-        /* TOKEN_LTEQ          */ makeInfixOperator(PREC_COMPARISON, "<="),
-        /* TOKEN_GTEQ          */ makeInfixOperator(PREC_COMPARISON, ">="),
-        /* TOKEN_EQEQ          */ makeInfixOperator(PREC_EQUALITY, "=="),
-        /* TOKEN_BANGEQ        */ makeInfixOperator(PREC_EQUALITY, "!="),
-        /* TOKEN_BREAK         */ GrammarRule(),
-        /* TOKEN_CONTINUE      */ GrammarRule(),
-        /* TOKEN_CLASS         */ GrammarRule(),
-        /* TOKEN_CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, PREC_NONE, nullptr),
-        /* TOKEN_ELSE          */ GrammarRule(),
-        /* TOKEN_FALSE         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_FALSE); }),
-        /* TOKEN_FOR           */ GrammarRule(),
-        /* TOKEN_FOREIGN       */ GrammarRule(),
-        /* TOKEN_IF            */ GrammarRule(),
-        /* TOKEN_IMPORT        */ GrammarRule(),
-        /* TOKEN_AS            */ GrammarRule(),
-        /* TOKEN_IN            */ GrammarRule(),
-        /* TOKEN_IS            */ makeInfixOperator(PREC_IS, "is"),
-        /* TOKEN_NULL          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_NULL); }),
-        /* TOKEN_RETURN        */ GrammarRule(),
-        /* TOKEN_STATIC        */ GrammarRule(),
-        /* TOKEN_SUPER         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, true); }),
-        /* TOKEN_THIS          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, false); }),
-        /* TOKEN_TRUE          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_TRUE); }),
-        /* TOKEN_VAR           */ GrammarRule(),
-        /* TOKEN_WHILE         */ GrammarRule(),
-        /* TOKEN_FIELD         */ makePrefix(prefix_field),
-        /* TOKEN_STATIC_FIELD  */ makePrefix(prefix_staticfield),
-        /* TOKEN_NAME          */ GrammarRule(prefix_name, nullptr, signature_name, PREC_NONE, nullptr),
-        /* TOKEN_NUMBER        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_CONSTANT); }),
-        /* TOKEN_STRING        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_CONSTANT); }),
-        /* TOKEN_INTERPOLATION */ makePrefix(stringInterpolation),
-        /* TOKEN_LINE          */ GrammarRule(),
-        /* TOKEN_ERROR         */ GrammarRule(),
-        /* TOKEN_EOF           */ GrammarRule()};
-
-/************************************************************************
- * STATEMENTS & DEFINITIONS
- ************************************************************************
-*/
-
-inline Statement::Statement(Compiler* compiler) {
-    this->compiler = compiler;
-}
-
-inline void IfStatement::compile() {
-    // Compile the condition.
-    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'if'.");
-    this->compiler->expression();
-    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after if condition.");
-    // Jump to the else branch if the condition is false.
-    int ifJump = this->compiler->emit.emitJump(CODE_JUMP_IF);
-    // Compile the then branch.
-    this->compiler->statement();
-    // Compile the else branch if there is one.
-    if (this->compiler->parser->match(TOKEN_ELSE)) {
-        // Jump over the else branch when the if branch is taken.
-        int elseJump = this->compiler->emit.emitJump(CODE_JUMP);
-        this->compiler->emit.patchJump(ifJump);
-        this->compiler->statement();
-        // Patch the jump over the else.
-        this->compiler->emit.patchJump(elseJump);
-    }
-    else this->compiler->emit.patchJump(ifJump);
-}
-
-inline Loop::Loop(Compiler* compiler): Statement(compiler) {
-    this->emit = &compiler->emit;
-}
-
-inline void Loop::startLoop() {
-    this->enclosing = compiler->loop;
-    this->start = compiler->emit.fn->code.count - 1;
-    this->scopeDepth = compiler->scopeDepth;
-    compiler->loop = this;
-}
-
-inline void Loop::testExitLoop() {
-    this->exitJump = this->emit->emitJump(CODE_JUMP_IF);
-}
-
-inline void Loop::loopBody() {
-    this->body = this->emit->fn->code.count;
-    this->compiler->statement();
-}
-
-inline void Loop::endLoop() {
-    // We don't check for overflow here since the forward jump over the loop body
-    // will report an error for the same problem.
-    int loopOffset = this->emit->fn->code.count - this->start + 2;
-    this->emit->emitShortArg(CODE_LOOP, loopOffset);
-    this->emit->patchJump(this->exitJump);
-    // Find any break placeholder instructions (which will be CODE_END in the
-    // bytecode) and replace them with real jumps.
-    int i = this->body;
-    while (i < this->emit->fn->code.count) {
-        if (this->emit->fn->code.data[i] == CODE_END) {
-            this->emit->fn->code.data[i] = CODE_JUMP;
-            this->emit->patchJump(i + 1);
-            i += 3;
-        }
-        else {
-            // Skip this instruction and its arguments.
-            i += 1 + getByteCountForArguments(this->emit->fn->code, this->emit->fn->constants, i);
-        }
-    }
-    this->compiler->loop = this->enclosing;
-}
-
-inline void WhileStatement::compile() {
-    this->startLoop();
-    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
-    this->compiler->expression();
-    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after while condition.");
-    this->testExitLoop();
-    this->loopBody();
-    this->endLoop();
-}
-
-inline void ForStatement::compile() {
-    // Create a scope for the hidden local variables used for the iterator.
-    this->compiler->pushScope();
-    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'for'.");
-    this->compiler->parser->consume(TOKEN_NAME, "Expect for loop variable name.");
-    // Remember the name of the loop variable.
-    const char* name = this->compiler->parser->previous->start;
-    int nameLength = this->compiler->parser->previous->length;
-    this->compiler->parser->consume(TOKEN_IN, "Expect 'in' after loop variable.");
-    this->compiler->parser->ignoreNewlines();
-    // Evaluate the sequence expression and store it in a hidden local variable.
-    // The space in the variable name ensures it won't collide with a user-defined
-    // variable.
-    this->compiler->expression();
-    // Verify that there is space to hidden local variables.
-    // Note that we expect only two addLocal calls next to each other in the
-    // following code.
-    if (compiler->numLocals + 2 > Compiler::MAX_LOCALS) {
-        this->compiler->parser->parseError("Cannot declare more than %d variables in one scope. (Not enough space for for-loops internal variables)", Compiler::MAX_LOCALS);
-        return;
-    }
-    int seqSlot = this->compiler->addLocal("seq ", 4);
-    // Create another hidden local for the iterator object.
-    this->compiler->emit.emitOp(CODE_NULL);
-    int iterSlot = this->compiler->addLocal("iter ", 5);
-    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after loop expression.");
-    this->startLoop();
-    // Advance the iterator by calling the ".iterate" method on the sequence.
-    this->compiler->emit.loadLocal(seqSlot);
-    this->compiler->emit.loadLocal(iterSlot);
-    // Update and test the iterator.
-    this->compiler->emit.callMethod(1, "iterate(_)", 10);
-    this->compiler->emit.emitByteArg(CODE_STORE_LOCAL, iterSlot);
-    this->testExitLoop();
-    // Get the current value in the sequence by calling ".iteratorValue".
-    this->compiler->emit.loadLocal(seqSlot);
-    this->compiler->emit.loadLocal(iterSlot);
-    this->compiler->emit.callMethod(1, "iteratorValue(_)", 16);
-    // Bind the loop variable in its own scope. This ensures we get a fresh
-    // variable each iteration so that closures for it don't all see the same one.
-    this->compiler->pushScope();
-    this->compiler->addLocal(name, nameLength);
-    this->loopBody();
-    // Loop variable.
-    this->compiler->popScope();
-    this->endLoop();
-    // Hidden variables.
-    this->compiler->popScope();
-}
-
-inline void VariableDefinition::compile() {
-    // Grab its name, but don't declare it yet. A (local) variable shouldn't be
-    // in scope in its own initializer.
-    this->compiler->parser->consume(TOKEN_NAME, "Expect variable name.");
-    Token nameToken = *this->compiler->parser->previous;
-    // Compile the initializer.
-    if (this->compiler->parser->match(TOKEN_EQ)) {
-        this->compiler->parser->ignoreNewlines();
-        this->compiler->expression();
-    }
-    else {
-        // Default initialize it to null.
-        this->compiler->emit.emitOp(CODE_NULL);
-    }
-    // Now put it in scope.
-    int symbol = this->compiler->declareVariable(&nameToken);
-    this->compiler->defineVariable(symbol);
-}
-
-inline void ImportDefinition::compile() {
-    this->compiler->parser->ignoreNewlines();
-    this->compiler->parser->consume(TOKEN_STRING, "Expect a string after 'import'.");
-    int moduleConstant = this->compiler->emit.addConstant(this->compiler->parser->previous->value);
-    // Load the module.
-    this->compiler->emit.emitShortArg(CODE_IMPORT_MODULE, moduleConstant);
-    // Discard the unused result value from calling the module body's closure.
-    this->compiler->emit.emitOp(CODE_POP);
-    // The for clause is optional.
-    if (!this->compiler->parser->match(TOKEN_FOR)) return;
-    // Compile the comma-separated list of variables to import.
-    do {
-        this->compiler->parser->ignoreNewlines();
-        this->compiler->parser->consume(TOKEN_NAME, "Expect variable name.");
-        // We need to hold onto the source variable,
-        // in order to reference it in the import later
-        Token* sourceVariableToken = this->compiler->parser->previous;
-        // Define a string constant for the original variable name.
-        Value obj = ObjString::create(this->compiler->obj, sourceVariableToken->start, sourceVariableToken->length);
-        int sourceVariableConstant = this->compiler->emit.addConstant(obj);
-        // Store the symbol we care about for the variable
-        int slot = -1;
-        if (this->compiler->parser->match(TOKEN_AS)) {
-            // import "module" for Source as Dest
-            // Use 'Dest' as the name by declaring a new variable for it.
-            // This parses a name after the 'as' and defines it.
-            slot = this->compiler->declareNamedVariable();
-        } else {
-            // import "module" for Source
-            // Uses 'Source' as the name directly
-            slot = this->compiler->declareVariable(sourceVariableToken);
-        }
-        // Load the variable from the other module.
-        this->compiler->emit.emitShortArg(CODE_IMPORT_VARIABLE, sourceVariableConstant);
-        // Store the result in the variable here.
-        this->compiler->defineVariable(slot);
-    } while (this->compiler->parser->match(TOKEN_COMMA));
-}
-
-inline void ClassDefinition::compile() {
-    // Create a variable to store the class in.
-    Variable classVariable(this->compiler);
-    classVariable.scope = this->compiler->scopeDepth == -1 ? SCOPE_MODULE : SCOPE_LOCAL;
-    classVariable.index = this->compiler->declareNamedVariable();
-    // Create shared class name value
-    Value obj = ObjString::create(this->compiler->obj, this->compiler->parser->previous->start, this->compiler->parser->previous->length);
-    // Make a string constant for the name.
-    this->compiler->emit.emitConstant(obj);
-    // Load the superclass (if there is one).
-    // Implicitly inherit from Object.
-    if (this->compiler->parser->match(TOKEN_IS)) {
-        this->compiler->parsePrecedence(PREC_CALL);
-    } else this->compiler->loadCoreVariable("Object");
-    // Store a placeholder for the number of fields argument. We don't know the
-    // count until we've compiled all the methods to see which fields are used.
-    int numFieldsInstruction = -1;
-    if (this->isForeign) {
-        this->compiler->emit.emitOp(CODE_FOREIGN_CLASS);
-    } else {
-        numFieldsInstruction =this->compiler->emit.emitByteArg(CODE_CLASS, 255);
-    }
-    // Store it in its name.
-    this->compiler->defineVariable(classVariable.index);
-    // Push a local variable scope. Static fields in a class body are hoisted out
-    // into local variables declared in this scope. Methods that use them will
-    // have upvalues referencing them.
-    this->compiler->pushScope();
-    ClassInfo classInfo(this->compiler->obj);
-    classInfo.isForeign = isForeign;
-    classInfo.name = AS_STRING(obj);
-    // Allocate attribute maps if necessary.
-    // A method will allocate the methods one if needed
-    // Copy any existing attributes into the class
-    // We use count instead of numAttributes to distinguish between compiletime 
-    // attributes and runtime attributes
-    classInfo.classAttributes = this->compiler->attributes->count > 0
-                                    ? ObjMap::create(this->compiler->obj)
-                                    : NULL;
-    this->compiler->copyAttributes(classInfo.classAttributes);
-    // Set up a symbol table for the class's fields. We'll initially compile
-    // them to slots starting at zero. When the method is bound to the class, the
-    // bytecode will be adjusted by [bindMethod] to take inherited fields
-    // into account.
-    classInfo.fields.init();
-    // Set up symbol buffers to track duplicate static and instance methods.
-    classInfo.methods.init();
-    classInfo.staticMethods.init();
-    compiler->enclosingClass = &classInfo;
-    // Compile the method definitions.
-    this->compiler->parser->consume(TOKEN_LEFT_BRACE, "Expect '{' after class declaration.");
-    this->compiler->parser->matchLine();
-    while (!this->compiler->parser->match(TOKEN_RIGHT_BRACE)) {
-        if (!this->method(classVariable)) break;
-        // Don't require a newline after the last definition.
-        if (this->compiler->parser->match(TOKEN_RIGHT_BRACE)) break;
-        this->compiler->parser->consumeLine("Expect newline after definition in class.");
-    }
-    // If any attributes are present,
-    // instantiate a ClassAttributes instance for the class
-    // and send it over to CODE_END_CLASS
-    bool hasAttr = classInfo.classAttributes != nullptr || classInfo.methodAttributes != nullptr;
-    if (hasAttr) {
-        classInfo.emitClassAttributes(this->compiler, &this->compiler->emit);
-        classVariable.loadVariable();
-        // At the moment, we don't have other uses for CODE_END_CLASS,
-        // so we put it inside this condition. Later, we can always
-        // emit it and use it as needed.
-        this->compiler->emit.emitOp(CODE_END_CLASS);
-    }
-    // Update the class with the number of fields.
-    if (!this->isForeign) this->compiler->emit.fn->code.data[numFieldsInstruction] = (u8) classInfo.fields.count;
-    // Clear symbol tables for tracking field and method names.
-    classInfo.fields.clear(this->compiler->obj);
-    classInfo.methods.clear(this->compiler->obj);
-    classInfo.staticMethods.clear(this->compiler->obj);
-    compiler->enclosingClass = nullptr;
-    this->compiler->popScope();
-}
-
-inline void ClassDefinition::createConstructor(Signature* signature, int initializerSymbol) {
-    Compiler methodCompiler(this->compiler->obj, true, this->compiler, this->compiler->parser);
-    methodCompiler.init();
-    // Allocate the instance.
-    methodCompiler.emit.emitOp(this->compiler->enclosingClass->isForeign ? CODE_FOREIGN_CONSTRUCT : CODE_CONSTRUCT);
-    // Run its initializer.
-    methodCompiler.emit.emitShortArg((Code)(CODE_CALL_0 + signature->arity), initializerSymbol);
-    // Return the instance.
-    methodCompiler.emit.emitOp(CODE_RETURN);
-    methodCompiler.finalizeCompilation("", 0);
-}
-
-inline void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int methodSymbol) {
-    // Load the class. We have to do this for each method because we can't
-    // keep the class on top of the stack. If there are static fields, they
-    // will be locals above the initial variable slot for the class on the
-    // stack. To skip past those, we just load the class each time right before
-    // defining a method.
-    classVariable.loadVariable();
-    // Define the method.
-    Code instruction = isStatic ? CODE_METHOD_STATIC : CODE_METHOD_INSTANCE;
-    this->compiler->emit.emitShortArg(instruction, methodSymbol);
-}
-
-inline int ClassDefinition::declareMethod(Signature* signature, const char* name, int length) {
-    int symbol = signature->signatureSymbol();
-    // See if the class has already declared method with this signature.
-    ClassInfo* classInfo = compiler->enclosingClass;
-    Buffer<int>* methods = classInfo->inStatic
-                               ? &classInfo->staticMethods
-                               : &classInfo->methods;
-    for (int i = 0; i < methods->count; i++) {
-        if (methods->data[i] == symbol) {
-            const char* staticPrefix = classInfo->inStatic ? "static " : "";
-            this->compiler->parser->parseError("Class %s already defines a %smethod '%s'.",
-                  &compiler->enclosingClass->name->value, staticPrefix, name);
-            break;
-        }
-    }
-    methods->write(this->compiler->obj, symbol);
-    return symbol;
-}
-
-inline bool ClassDefinition::method(Variable classVariable) {
-    // Parse any attributes before the method and store them
-    if (this->compiler->parser->matchAttribute(this->compiler)) {
-        return this->method(classVariable);
-    }
-    bool isForeignMethod = this->compiler->parser->match(TOKEN_FOREIGN);
-    bool isStatic = this->compiler->parser->match(TOKEN_STATIC);
-    compiler->enclosingClass->inStatic = isStatic;
-    GrammarRule* signatureFn = this->compiler->getRule(this->compiler->parser->current->type);
-    this->compiler->parser->nextToken();
-    if (signatureFn->method == nullptr) {
-        this->compiler->parser->parseError("Expect method definition.");
-        return false;
-    }
-    // Build the method signature.
-    Compiler methodCompiler(this->compiler->obj, true, this->compiler, this->compiler->parser);
-    Signature signature(&methodCompiler, SIG_GETTER);
-    this->compiler->enclosingClass->signature = &signature;
-    methodCompiler.init();
-    // Compile the method signature.
-    signatureFn->init(&methodCompiler);
-    signatureFn->method(signatureFn, &signature);
-    methodCompiler.isInitializer = signature.type == SIG_INITIALIZER;
-    if (isStatic && signature.type == SIG_INITIALIZER) {
-        this->compiler->parser->parseError("A constructor cannot be static.");
-    }
-    // Include the full signature in debug messages in stack traces.
-    char fullSignature[Signature::MAX_METHOD_SIGNATURE];
-    int length;
-    signature.signatureToString(fullSignature, &length);
-    // Copy any attributes the compiler collected into the enclosing class
-    this->compiler->copyMethodAttributes(isForeignMethod, isStatic, fullSignature, length, this->compiler->enclosingClass);
-    // Check for duplicate methods. Doesn't matter that it's already been
-    // defined, error will discard bytecode anyway.
-    // Check if the method table already contains this symbol
-    int methodSymbol = this->declareMethod(&signature, fullSignature, length);
-    if (isForeignMethod) {
-        // Define a constant for the signature.
-        this->compiler->emit.emitConstant(ObjString::create(this->compiler->obj,
-                                                 fullSignature, length));
-        // We don't need the function we started compiling in the parameter list
-        // any more.
-        methodCompiler.obj->compiler = methodCompiler.parent;
-    } else {
-        this->compiler->parser->consume(TOKEN_LEFT_BRACE, "Expect '{' to begin method body.");
-        methodCompiler.finishBody();
-        methodCompiler.finalizeCompilation(fullSignature, length);
-    }
-    // Define the method. For a constructor, this defines the instance
-    // initializer method.
-    this->defineMethod(classVariable, isStatic, methodSymbol);
-    if (signature.type == SIG_INITIALIZER) {
-        // Also define a matching constructor method on the metaclass.
-        signature.type = SIG_METHOD;
-        int constructorSymbol = signature.signatureSymbol();
-        this->createConstructor(&signature, methodSymbol);
-        this->defineMethod(classVariable, true, constructorSymbol);
-    }
-    return true;
-}// END FILE "statements.cpp"
-// BEGIN FILE "variables.cpp"
-
-
-inline Signature::Signature(Compiler* comp, SignatureType type) {
-    // Get the token for the method name.
-    Token* token = comp->parser->previous;
-    this->name = token->start;
-    this->length = token->length;
-    this->type = type;
-    this->arity = 0;
-    this->comp = comp;
-    if (this->length > Signature::MAX_METHOD_NAME) {
-        comp->parser->parseError("Method names cannot be longer than %d characters.",
-              Signature::MAX_METHOD_NAME);
-        this->length = Signature::MAX_METHOD_NAME;
-    }
-}
-
-// Appends characters to [name] (and updates [length]) for [numParams] "_"
-// surrounded by [leftBracket] and [rightBracket].
-inline void Signature::signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length,
-                                   int numParams, char leftBracket, char rightBracket) {
-    name[(*length)++] = leftBracket;
-    // This function may be called with too many parameters. When that happens,
-    // a compile error has already been reported, but we need to make sure we
-    // don't overflow the string too, hence the MAX_PARAMETERS check.
-    for (int i = 0; i < numParams && i < MAX_PARAMETERS; i++) {
-        if (i > 0) name[(*length)++] = ',';
-        name[(*length)++] = '_';
-    }
-    name[(*length)++] = rightBracket;
-}
-
-// Fills [name] with the stringified version of [signature] and updates
-// [length] to the resulting length.
-inline void Signature::signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length) {
-    *length = 0;
-    // Build the full name from the signature.
-    memcpy(name + *length, this->name, this->length);
-    *length += this->length;
-    switch (this->type) {
-    case SIG_METHOD:
-        this->signatureParameterList(name, length, this->arity, '(', ')');
-        break;
-    case SIG_GETTER:
-        // The signature is just the name.
-        break;
-    case SIG_SETTER:
-        name[(*length)++] = '=';
-        this->signatureParameterList(name, length, 1, '(', ')');
-        break;
-    case SIG_SUBSCRIPT:
-        this->signatureParameterList(name, length, this->arity, '[', ']');
-        break;
-    case SIG_SUBSCRIPT_SETTER:
-        this->signatureParameterList(name, length, this->arity - 1, '[', ']');
-        name[(*length)++] = '=';
-        this->signatureParameterList(name, length, 1, '(', ')');
-        break;
-    case SIG_INITIALIZER:
-        memcpy(name, "init ", 5);
-        memcpy(name + 5, this->name, this->length);
-        *length = 5 + this->length;
-        this->signatureParameterList(name, length, this->arity, '(', ')');
-        break;
-    }
-}
-
-// Gets the symbol for a method with [signature].
-inline int Signature::signatureSymbol() {
-    // Build the full name from the signature.
-    char name[Signature::MAX_METHOD_SIGNATURE];
-    int length;
-    this->signatureToString(name, &length);
-    return this->comp->obj->methodNames.ensure(this->comp->obj, name, length);
-}
-
-inline void Signature::call(Code instruction) {
-    int symbol = this->signatureSymbol();
-    this->comp->emit.emitShortArg((Code)(instruction + this->arity), symbol);
-    // Super calls need to be statically bound to the class's superclass. This
-    // ensures we call the right method even when a method containing a super
-    // call is inherited by another subclass.
-    // We bind it at class definition time by storing a reference to the
-    // superclass in a constant. So, here, we create a slot in the constant
-    // table and store NULL in it. When the method is bound, we'll look up the
-    // superclass then and store it in the constant slot.
-    if (instruction == CODE_SUPER_0) this->comp->emit.emitShort(this->comp->emit.addConstant(NULL_VAL));
-}
-
-// Compiles an (optional) argument list for a method call with [methodSignature]
-// and then calls it.
-inline void Signature::methodCall(Code instruction) {
-    // Make a new signature that contains the updated arity and type based on
-    // the arguments we find.
-    Signature called = { this->name, this->length, SIG_GETTER, 0, this->comp };
-    // Parse the argument list, if any.
-    if (this->comp->parser->match(TOKEN_LEFT_PAREN)) {
-        called.type = SIG_METHOD;
-        // Allow new line before an empty argument list
-        this->comp->parser->ignoreNewlines();
-        // Allow empty an argument list.
-        if (this->comp->parser->peek() != TOKEN_RIGHT_PAREN) called.finishArgOrParamList(true);
-        this->comp->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after arguments.");
-    }
-    // Parse the block argument, if any.
-    if (this->comp->parser->match(TOKEN_LEFT_BRACE)) {
-        // Include the block argument in the arity.
-        called.type = SIG_METHOD;
-        called.arity++;
-        Compiler fnCompiler(this->comp->obj, false, this->comp, this->comp->parser);
-        fnCompiler.init();
-        // Make a dummy signature to track the arity.
-        Signature fnSignature = { "", 0, SIG_METHOD, 0, &fnCompiler };
-        // Parse the parameter list, if any.
-        if (this->comp->parser->match(TOKEN_PIPE)) {
-            fnSignature.finishArgOrParamList(false);
-            this->comp->parser->consume(TOKEN_PIPE, "Expect '|' after function parameters.");
-        }
-        fnCompiler.emit.fn->arity = fnSignature.arity;
-        fnCompiler.finishBody(); 
-        // Name the function based on the method its passed to.
-        char blockName[Signature::MAX_METHOD_SIGNATURE + 15];
-        int blockLength;
-        this->signatureToString(blockName, &blockLength);
-        memmove(blockName + blockLength, " block argument", 16);
-        fnCompiler.finalizeCompilation(blockName, blockLength + 15);
-    }
-    // If this is a super() call for an initializer, make sure we got an actual
-    // argument list.
-    if (this->type == SIG_INITIALIZER) {
-        if (called.type != SIG_METHOD) this->comp->parser->parseError("A superclass constructor must have an argument list.");
-        called.type = SIG_INITIALIZER;
-    }
-    called.call(instruction);
-}
-
-// Parses a comma-separated list of arguments. Modifies [signature] to include
-// the arity of the argument list.
-inline void Signature::finishArgOrParamList(bool isArgList) {
-    do {
-        this->comp->parser->ignoreNewlines();
-        this->validateNumParameters(++this->arity);
-        if (isArgList) this->comp->expression();
-        else this->comp->declareNamedVariable();
-    } while (this->comp->parser->match(TOKEN_COMMA));
-    // Allow a newline before the closing delimiter.
-    if (isArgList) this->comp->parser->ignoreNewlines();
-}
-
-// The VM can only handle a certain number of parameters, so check that we
-// haven't exceeded that and give a usable error.
-inline void Signature::validateNumParameters(int numArgs) {
-    // Only show an error at exactly max + 1 so that we can keep parsing the
-    // parameters and minimize cascaded errors.
-    if (numArgs == Signature::MAX_PARAMETERS + 1) this->comp->parser->parseError("Methods cannot have more than %d parameters.", Signature::MAX_PARAMETERS);
-}
-
-// Compiles an optional setter parameter in a method [signature].
-//
-// Returns `true` if it was a setter.
-inline bool Signature::maybeSetter() {
-    // See if it's a setter.
-    if (!this->comp->parser->match(TOKEN_EQ)) return false;
-    // It's a setter.
-    if (this->type == SIG_SUBSCRIPT) this->type = SIG_SUBSCRIPT_SETTER;
-    else this->type = SIG_SETTER;
-    // Parse the value parameter.
-    this->comp->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after '='.");
-    this->comp->declareNamedVariable();
-    this->comp->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
-    this->arity++;
-    return true;
-}
-
-// Compiles a call whose name is the previously consumed token. This includes
-// getters, method calls with arguments, and setter calls.
-inline void Signature::namedCall(Compiler* comp, bool canAssign, Code instruction) {
-    // Get the token for the method name.
-    Signature signature(comp, SIG_GETTER);
-    if (canAssign && comp->parser->match(TOKEN_EQ)) {
-        comp->parser->ignoreNewlines();
-        // Build the setter signature.
-        signature.type = SIG_SETTER;
-        signature.arity = 1;
-        // Compile the assigned value.
-        comp->expression();
-        signature.call(instruction);
-    }
-    else {
-        signature.methodCall(instruction);
-        comp->parser->allowLineBeforeDot();
-    }
-}
-
-inline Variable::Variable(Compiler* comp, const char* name, int length) {
-    this->comp = comp;
-    this->scope = SCOPE_LOCAL;
-    this->index = comp->resolveLocal(name, length);
-    if (this->index != -1) return;
-    // Tt's not a local, so guess that it's an upvalue.
-    this->scope = SCOPE_UPVALUE;
-    this->index = comp->findUpvalue(name, length);
-}
-
-inline void Variable::loadVariable() {
-    switch (this->scope) {
-    case SCOPE_LOCAL:
-        this->comp->emit.loadLocal(this->index);
-        break;
-    case SCOPE_UPVALUE:
-        this->comp->emit.emitByteArg(CODE_LOAD_UPVALUE, this->index);
-        break;
-    case SCOPE_MODULE:
-        this->comp->emit.emitShortArg(CODE_LOAD_MODULE_VAR, this->index);
-        break;
-    default:
-        break;
-    }
-}
-
-// Compiles a read or assignment to [variable].
-inline void Variable::bareName(bool canAssign) {
-    // If there's an "=" after a bare name, it's a variable assignment.
-    if (canAssign && this->comp->parser->match(TOKEN_EQ)) {
-        // Compile the right-hand side.
-        this->comp->expression();
-        // Emit the store instruction.
-        switch (this->scope) {
-            case SCOPE_LOCAL:
-                this->comp->emit.emitByteArg(CODE_STORE_LOCAL, this->index);
-                break;
-            case SCOPE_UPVALUE:
-                this->comp->emit.emitByteArg(CODE_STORE_UPVALUE, this->index);
-                break;
-            case SCOPE_MODULE:
-                this->comp->emit.emitShortArg(CODE_STORE_MODULE_VAR, this->index);
-                break;
-            default:
-                break;
-        }
-        return;
-    }
-    // Emit the load instruction.
-    this->loadVariable();
-    this->comp->parser->allowLineBeforeDot();
-}
-
-inline Variable Variable::resolveName(Compiler* comp, const char* name, int length) {
-    Variable variable(comp, name, length);
-    if (variable.index != -1) return variable;
-    variable.scope = SCOPE_MODULE;
-    variable.index = comp->module->variableNames.find(name, length);
-    return variable;
-}
-
-// Emit the final ClassAttributes that exists at runtime
-inline void ClassInfo::emitClassAttributes(Compiler* compiler, CodeGenerator* emit) {
-    compiler->loadCoreVariable("ClassAttributes");
-    (this->classAttributes != nullptr) ? this->emitAttributes(compiler, emit, this->classAttributes) : emit->emitOp(CODE_NULL);
-    (this->methodAttributes != nullptr) ? this->emitAttributeMethods(compiler, emit, this->methodAttributes) : emit->emitOp(CODE_NULL);
-    emit->callMethod(2, "new(_,_)", 8);
-}
-
-// Methods are stored as method <-> attributes, so we have to have
-// an indirection to resolve for methods
-inline void ClassInfo::emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
-    // Instantiate a new map for the attributes
-    compiler->loadCoreVariable("Map");
-    emit->callMethod(0, "new()", 5);
-    for (u32 methodIdx = 0; methodIdx < attributes->capacity; methodIdx++) {
-        const MapEntry* methodEntry = &attributes->entries[methodIdx];
-        if (IS_UNDEFINED(methodEntry->key)) continue;
-        emit->emitConstant(methodEntry->key);
-        ObjMap* attributeMap = AS_MAP(methodEntry->value);
-        this->emitAttributes(compiler, emit, attributeMap);
-        emit->callMethod(2, "addCore_(_,_)", 13);
-    }
-}
-
-// Emit the attributes in the give map onto the stack
-inline void ClassInfo::emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
-    // Instantiate a new map for the attributes
-    compiler->loadCoreVariable("Map");
-    emit->callMethod(0, "new()", 5);
-    // The attributes are stored as group = { key:[value, value, ...] }
-    // so our first level is the group map
-    for (u32 groupIdx = 0; groupIdx < attributes->capacity; groupIdx++) {
-        const MapEntry* groupEntry = &attributes->entries[groupIdx];
-        if (IS_UNDEFINED(groupEntry->key)) continue;
-        // group key
-        emit->emitConstant(groupEntry->key);
-        // group value is gonna be a map
-        compiler->loadCoreVariable("Map");
-        emit->callMethod(0, "new()", 5);
-        ObjMap* groupItems = AS_MAP(groupEntry->value);
-        for (u32 itemIdx = 0; itemIdx < groupItems->capacity; itemIdx++) {
-            const MapEntry* itemEntry = &groupItems->entries[itemIdx];
-            if (IS_UNDEFINED(itemEntry->key)) continue;
-            emit->emitConstant(itemEntry->key);
-            // Attribute key value, key = []
-            compiler->loadCoreVariable("List");
-            emit->callMethod(0, "new()", 5);
-            // Add the items to the key list
-            ObjList* items = AS_LIST(itemEntry->value);
-            for (int itemIdx = 0; itemIdx < items->elements.count; ++itemIdx) {
-                emit->emitConstant(items->elements.data[itemIdx]);
-                emit->callMethod(1, "addCore_(_)", 11);
-            }
-            // Add the list to the map
-            emit->callMethod(2, "addCore_(_,_)", 13);
-        }
-        // Add the key/value to the map
-        emit->callMethod(2, "addCore_(_,_)", 13);
-    }
-}
-// END FILE "variables.cpp"
-// BEGIN FILE "base.cpp"
+} // namespace Cardinal// END FILE "debug.h"
+// BEGIN FILE "core_bool.cpp"
 // BEGIN FILE "base.h"
 
 
+namespace Cardinal {
 struct primitiveMap {
     const char* name;
     Primitive prim;
@@ -5991,50 +2290,728 @@ extern void initialize_core_list(CoreInterface* core);
 extern void initialize_core_map(CoreInterface* core);
 extern void initialize_core_range(CoreInterface* core);
 extern void initialize_core_system(CoreInterface* core);
-extern void initialize_core_meta(CoreInterface* core);// END FILE "base.h"
+extern void initialize_core_meta(CoreInterface* core);
+} // namespace Cardinal// END FILE "base.h"
+
+// BEGIN FILE "validation.h"
 
 
-inline CoreInterface::CoreInterface(CardinalInterpreter* vm): vm(vm) {}
+namespace Cardinal {
 
-inline void CoreInterface::registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type) {
-    int symbol = this->vm->methodNames.ensure(this->vm, name, strlen(name));
-    Method method;
-    method.type = type;
-    method.as.primitive = func;
-    cls->bindMethod(this->vm, symbol, method);
+class Validation {
+public:
+    static u32 validateIndexValue(PrimitiveInterface* vm, u32 count, double value, const char* argName);
+                    
+    // Validates that the given [arg] is a function. Returns true if it is. If not,
+    // reports an error and returns false.
+    static bool validateFn(PrimitiveInterface* vm, Value arg, const char* argName);
+
+    // Validates that the given [arg] is a Num. Returns true if it is. If not,
+    // reports an error and returns false.
+    static bool validateNum(PrimitiveInterface* vm, Value arg, const char* argName);
+
+    // Validates that the given [arg] is a Bool. Returns true if it is. If not,
+    // reports an error and returns false.
+    static bool validateBool(PrimitiveInterface* vm, Value arg, const char* argName);
+
+    // Validates that [value] is an integer. Returns true if it is. If not, reports
+    // an error and returns false.
+    static bool validateIntValue(PrimitiveInterface* vm, double value, const char* argName);
+
+    // Validates that the given [arg] is an integer. Returns true if it is. If not,
+    // reports an error and returns false.
+    static bool validateInt(PrimitiveInterface* vm, Value arg, const char* argName);
+
+    // Validates that [arg] is a valid object for use as a map key. Returns true if
+    // it is. If not, reports an error and returns false.
+    static bool validateKey(PrimitiveInterface* vm, Value arg);
+
+    // Validates that the argument at [argIndex] is an integer within `[0, count)`.
+    // Also allows negative indices which map backwards from the end. Returns the
+    // valid positive index value. If invalid, reports an error and returns
+    // `UINT32_MAX`.
+    static u32 validateIndex(PrimitiveInterface* vm, Value arg, u32 count,
+                    const char* argName);
+
+    // Validates that the given [arg] is a String. Returns true if it is. If not,
+    // reports an error and returns false.
+    static bool validateString(PrimitiveInterface* vm, Value arg, const char* argName);
+
+    // Given a [range] and the [length] of the object being operated on, determines
+    // the series of elements that should be chosen from the underlying object.
+    // Handles ranges that count backwards from the end as well as negative ranges.
+    //
+    // Returns the index from which the range should start or `UINT32_MAX` if the
+    // range is invalid. After calling, [length] will be updated with the number of
+    // elements in the resulting sequence. [step] will be direction that the range
+    // is going: `1` if the range is increasing from the start index or `-1` if the
+    // range is decreasing.
+    static u32 calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length,
+                    int* step);
+};
+
+} // namespace Cardinal// END FILE "validation.h"
+
+namespace Cardinal {
+CRD_CODE primitiveMap boolMethods[] = {
+    {"!", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return BOOL_VAL(!AS_BOOL(args[0]));
+    }},
+    {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (AS_BOOL(args[0])) {
+            return CONST_STRING(meth->vm, "true");
+        } else {
+            return CONST_STRING(meth->vm, "false");
+        }
+    }}};
+
+CRD_CODE primitiveFuncList boolMethodList = {
+    sizeof(boolMethods) / sizeof(boolMethods[0]),
+    boolMethods};
+
+
+CRD_CODE extern void initialize_core_bool(CoreInterface* core) {
+    core->vm->boolClass = core->setupBaseClass("Bool", boolMethodList, core->empty, core->empty);
+}
+}  // namespace Cardinal// END FILE "core_bool.cpp"
+// BEGIN FILE "core_fiber.cpp"
+
+
+namespace Cardinal {
+// Transfer execution to [fiber] coming from the current fiber whose stack has
+// [args].
+//
+// [isCall] is true if [fiber] is being called and not transferred.
+//
+// [hasValue] is true if a value in [args] is being passed to the new fiber.
+// Otherwise, `null` is implicitly being passed.
+static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool isCall,
+                    bool hasValue, const char* verb) {
+    if (fiber->hasError()) {
+        return vm->setErrorFormat("Cannot $ an aborted fiber.", verb);
+    }
+    if (isCall) {
+        // You can't call a called fiber, but you can transfer directly to it,
+        // which is why this check is gated on `isCall`. This way, after resuming a
+        // suspended fiber, it will run and then return to the fiber that called it
+        // and so on.
+        if (fiber->caller != NULL) return vm->setError("Fiber has already been called.");
+        if (fiber->state == FiberState::FIBER_ROOT) return vm->setError("Cannot call root fiber.");
+        // Remember who ran it.
+        fiber->caller = vm->vm->fiber;
+    }
+    if (fiber->numFrames == 0) {
+        return vm->setErrorFormat("Cannot $ a finished fiber.", verb);
+    }
+    // When the calling fiber resumes, we'll store the result of the call in its
+    // stack. If the call has two arguments (the fiber and the value), we only
+    // need one slot for the result, so discard the other slot now.
+    if (hasValue) vm->vm->fiber->stackTop--;
+    if (fiber->numFrames == 1 &&
+        fiber->frames[0].ip == fiber->frames[0].closure->fn->code.data) {
+        // The fiber is being started for the first time. If its function takes a
+        // parameter, bind an argument to it.
+        if (fiber->frames[0].closure->fn->arity == 1) {
+            fiber->stackTop[0] = hasValue ? args[1] : NULL_VAL;
+            fiber->stackTop++;
+        }
+    } else {
+        // The fiber is being resumed, make yield() or transfer() return the result.
+        fiber->stackTop[-1] = hasValue ? args[1] : NULL_VAL;
+    }
+    vm->vm->fiber = fiber;
+    vm->status = false;
+    return hasValue ? args[1] : NULL_VAL;
 }
 
-inline ObjClass* CoreInterface::setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
-    ObjClass* newcls = AS_CLASS(this->coreModule->findVariable(vm, name)); 
-    for (int i=0;i<metaFuncs.length;i++) 
-        this->registerPrimitiveFunc(newcls->obj.classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
-    for (int i=0;i<funcs.length;i++) 
-        this->registerPrimitiveFunc(newcls, funcs.list[i].name, funcs.list[i].prim);
-    for (int i=0;i<funcFuncs.length;i++) 
-        this->registerPrimitiveFunc(newcls, funcFuncs.list[i].name, funcFuncs.list[i].prim, MethodType::METHOD_FUNCTION_CALL);
-    return newcls;
+CRD_CODE primitiveMap fiberMetaMethods[] = {
+    {"new(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateFn(meth, args[1], "Argument")) return NULL_VAL;
+        ObjClosure* closure = AS_CLOSURE(args[1]);
+        if (closure->fn->arity > 1) {
+            return meth->setError("Function cannot take more than one parameter.");
+        }
+        return OBJ_VAL(ObjFiber::create(meth->vm, closure));
+    }},
+    {"abort(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        meth->vm->fiber->error = args[1];
+        meth->status = IS_NULL(args[1]);
+        // If the error is explicitly null, it's not really an abort.
+        return args[1];
+    }},
+    {"suspend()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        // Switching to a null fiber tells the interpreter to stop and exit.
+        meth->vm->fiber = nullptr;
+        meth->status = false;
+        return NULL_VAL;
+    }},
+    {"current", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return OBJ_VAL(meth->vm->fiber);
+    }},
+    {"yield()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjFiber* current = meth->vm->fiber;
+        meth->vm->fiber = current->caller;
+        // Unhook this fiber from the one that called it.
+        current->caller = NULL;
+        current->state = FiberState::FIBER_OTHER;
+        if (meth->vm->fiber != NULL) {
+            // Make the caller's run method return null.
+            meth->vm->fiber->stackTop[-1] = NULL_VAL;
+        }
+        meth->status = false;
+        return NULL_VAL;
+    }},
+    {"yield(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjFiber* current = meth->vm->fiber;
+        meth->vm->fiber = current->caller;
+        // Unhook this fiber from the one that called it.
+        current->caller = NULL;
+        current->state = FiberState::FIBER_OTHER;
+        if (meth->vm->fiber != NULL) {
+            // Make the caller's run method return the argument passed to yield.
+            meth->vm->fiber->stackTop[-1] = args[1];
+            // When the yielding fiber resumes, we'll store the result of the yield
+            // call in its stack. Since Fiber.yield(value) has two arguments (the Fiber
+            // class and the value) and we only need one slot for the result, discard
+            // the other slot now.
+            current->stackTop--;
+        }
+        meth->status = false;
+        return NULL_VAL;
+    }}};
+
+CRD_CODE primitiveMap fiberMethods[] = {
+    {"call()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return runFiber(meth, AS_FIBER(args[0]), args, true, false, "call");
+    }},
+    {"call(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return runFiber(meth, AS_FIBER(args[0]), args, true, true, "call");
+    }},
+    {"error", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return (AS_FIBER(args[0])->error);
+    }},
+    {"isDone", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjFiber* runFiber = AS_FIBER(args[0]);
+        return BOOL_VAL(runFiber->numFrames == 0 || runFiber->hasError());
+    }},
+    {"transfer()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return runFiber(meth, AS_FIBER(args[0]), args, false, false, "transfer to");
+    }},
+    {"transfer(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
+    }},
+    {"transferError(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
+        meth->vm->fiber->error = args[1];
+        meth->status = false;
+        return NULL_VAL;
+    }},
+    {"try()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        runFiber(meth, AS_FIBER(args[0]), args, true, false, "try");
+        // If we're switching to a valid fiber to try, remember that we're trying it.
+        if (!meth->vm->fiber->hasError()) meth->vm->fiber->state = FiberState::FIBER_TRY;
+        meth->status = false;
+        return NULL_VAL;
+    }},
+    {"try(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        runFiber(meth, AS_FIBER(args[0]), args, true, true, "try");
+        // If we're switching to a valid fiber to try, remember that we're trying it.
+        if (!meth->vm->fiber->hasError()) meth->vm->fiber->state = FiberState::FIBER_TRY;
+        meth->status = false;
+        return NULL_VAL;
+    }}};
+
+CRD_CODE primitiveFuncList fiberFuncs = {
+    sizeof(fiberMethods) / sizeof(fiberMethods[0]),
+    fiberMethods};
+
+CRD_CODE primitiveFuncList fiberMetaFuncs = {
+    sizeof(fiberMetaMethods) / sizeof(fiberMetaMethods[0]),
+    fiberMetaMethods};
+
+CRD_CODE extern void initialize_core_fiber(CoreInterface* core) {
+    core->vm->fiberClass = core->setupBaseClass("Fiber", fiberFuncs, fiberMetaFuncs, core->empty);
 }
 
-inline ObjClass* CoreInterface::defineClass(const char* name) {
-    ObjString* nameString = AS_STRING(ObjString::create(vm, name));
-    vm->pushRoot((Obj*)nameString);
-    ObjClass* classObj = ObjClass::createSingleClass(vm, 0, nameString);
-    this->coreModule->defineVariable(vm, name, nameString->length, OBJ_VAL(classObj), nullptr);
-    vm->popRoot();
-    return classObj;
+} // namespace Cardinal// END FILE "core_fiber.cpp"
+// BEGIN FILE "validation.cpp"
+#include <cmath>
+
+
+namespace Cardinal {
+
+/**********************************************************
+ * VALIDATION
+ **********************************************************
+ */
+
+// Validates that [value] is an integer within `[0, count)`. Also allows
+// negative indices which map backwards from the end. Returns the valid positive
+// index value. If invalid, reports an error and returns `u32_max`.
+CRD_CODE u32 Validation::validateIndexValue(PrimitiveInterface* vm, u32 count, 
+                                double value, const char* argName) {
+    if (!Validation::validateIntValue(vm, value, argName)) return u32_max;
+    // Negative indices count from the end.
+    if (value < 0) value = count + value;
+    // Check bounds.
+    if (value >= 0 && value < count) return (u32)value;
+    vm->setErrorFormat("$ out of bounds.", argName);
+    return u32_max;
 }
 
-inline ObjClass* CoreInterface::defineFullClass(ObjClass* cls, const char* name) {
-    ObjString* nameString = AS_STRING(ObjString::create(vm, name));
-    vm->pushRoot((Obj*)nameString);
-    ObjClass* classObj = ObjClass::create(vm, cls, 0, nameString);
-    this->coreModule->defineVariable(vm, name, nameString->length, OBJ_VAL(classObj), nullptr);
-    vm->popRoot();
-    return classObj;
-}// END FILE "base.cpp"
+CRD_CODE bool Validation::validateFn(PrimitiveInterface* vm, Value arg, const char* argName) {
+    if (IS_CLOSURE(arg)) return true;
+    vm->setErrorFormat("$ must be a function.", argName);
+    return false;
+}
+
+CRD_CODE bool Validation::validateNum(PrimitiveInterface* vm, Value arg, const char* argName) {
+    if (IS_NUM(arg)) return true;
+    vm->setErrorFormat("$ must be a number.", argName);
+    return false;
+}
+
+CRD_CODE bool Validation::validateBool(PrimitiveInterface* vm, Value arg, const char* argName) {
+    if (IS_BOOL(arg)) return true;
+    vm->setErrorFormat("$ must be a bool.", argName);
+    return false;
+}
+
+CRD_CODE bool Validation::validateIntValue(PrimitiveInterface* vm, double value, const char* argName) {
+    if (trunc(value) == value) return true;
+    vm->setErrorFormat("$ must be an integer.", argName);
+    return false;
+}
+
+CRD_CODE bool Validation::validateInt(PrimitiveInterface* meth, Value arg, const char* argName) {
+    // Make sure it's a number first.
+    if (!Validation::Validation::validateNum(meth, arg, argName)) return false;
+    return Validation::validateIntValue(meth, AS_NUM(arg), argName);
+}
+
+CRD_CODE bool Validation::validateKey(PrimitiveInterface* vm, Value arg) {
+    if (ObjMap::isValidKey(arg)) return true;
+    vm->setError("Key must be a value type.");
+    return false;
+}
+
+CRD_CODE u32 Validation::validateIndex(PrimitiveInterface* meth, Value arg, u32 count,
+                  const char* argName) {
+    if (!Validation::Validation::validateNum(meth, arg, argName)) return u32_max;
+    return Validation::validateIndexValue(meth, count, AS_NUM(arg), argName);
+}
+
+CRD_CODE bool Validation::validateString(PrimitiveInterface* vm, Value arg, const char* argName) {
+    if (IS_STRING(arg)) return true;
+    vm->setErrorFormat("$ must be a string.", argName);
+    return false;
+}
+
+CRD_CODE u32 Validation::calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length,
+                   int* step) {
+    *step = 0;
+    // Edge case: an empty range is allowed at the end of a sequence. This way,
+    // list[0..-1] and list[0...list.count] can be used to copy a list even when
+    // empty.
+    if (range->from == *length &&
+        range->to == (range->isInclusive ? -1.0 : (double)*length)) {
+        *length = 0;
+        return 0;
+    }
+    u32 from = Validation::validateIndexValue(vm, *length, range->from, "Range start");
+    if (from == u32_max) return u32_max;
+    // Bounds check the end manually to handle exclusive ranges.
+    double value = range->to;
+    if (!Validation::validateIntValue(vm, value, "Range end")) return u32_max;
+    // Negative indices count from the end.
+    if (value < 0) value = *length + value;
+    // Convert the exclusive range to an inclusive one.
+    if (!range->isInclusive) {
+        // An exclusive range with the same start and end points is empty.
+        if (value == from) {
+            *length = 0;
+            return from;
+        }
+        // Shift the endpoint to make it inclusive, handling both increasing and
+        // decreasing ranges.
+        value += value >= from ? -1 : 1;
+    }
+    // Check bounds.
+    if (value < 0 || value >= *length) {
+        vm->setError("Range end out of bounds.");
+        return u32_max;
+    }
+    u32 to = (u32)value;
+    *length = abs((int)(from - to)) + 1;
+    *step = from < to ? 1 : -1;
+    return from;
+}
+
+} // namespace Cardinal// END FILE "validation.cpp"
+// BEGIN FILE "core_string.cpp"
+
+
+namespace Cardinal {
+
+CRD_CODE primitiveMap stringMetaMethods[] = {
+    {"fromCodePoint(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateInt(meth, args[1], "Code point")) return NULL_VAL;
+        int codePoint = (int)AS_NUM(args[1]);
+        if (codePoint < 0) {
+            return meth->setError("Code point cannot be negative.");
+        } else if (codePoint > 0x10ffff) {
+            return meth->setError("Code point cannot be greater than 0x10ffff.");
+        }
+        return (ObjString::createFromCodePoint(meth->vm, codePoint));
+    }},
+    {"fromByte(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateInt(meth, args[1], "Byte")) return NULL_VAL;
+        int byte = (int)AS_NUM(args[1]);
+        if (byte < 0) {
+            return meth->setError("Byte cannot be negative.");
+        } else if (byte > 0xff) {
+            return meth->setError("Byte cannot be greater than 0xff.");
+        }
+        return (ObjString::createFromByte(meth->vm, (u8)byte));
+    }}};
+
+CRD_CODE primitiveFuncList stringMetaFuncs = {
+    sizeof(stringMetaMethods) / sizeof(stringMetaMethods[0]),
+    stringMetaMethods};
+
+CRD_CODE primitiveMap stringMethods[] = {
+    {"byteAt_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjString* string = AS_STRING(args[0]);
+        u32 index = Validation::validateIndex(meth, args[1], string->length, "Index");
+        if (index == u32_max) return NULL_VAL;
+        return NUM_VAL((u8)string->value[index]);
+    }},
+    {"byteCount_", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return NUM_VAL(AS_STRING(args[0])->length);
+    }},
+    {"codePointAt_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjString* string = AS_STRING(args[0]);
+        u32 index = Validation::validateIndex(meth, args[1], string->length, "Index");
+        if (index == u32_max) return NULL_VAL;
+        // If we are in the middle of a UTF-8 sequence, indicate that.
+        const u8* bytes = (u8*)string->value;
+        if ((bytes[index] & 0xc0) == 0x80) return NUM_VAL(-1);
+        // Decode the UTF-8 sequence.
+        return NUM_VAL(UTF8Coder::decode((u8*)string->value + index,
+                                        string->length - index));
+    }},
+    {"contains(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
+        ObjString* string = AS_STRING(args[0]);
+        ObjString* search = AS_STRING(args[1]);
+        return BOOL_VAL(string->find(search, 0) != u32_max);
+    }},
+    {"endsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
+        ObjString* string = AS_STRING(args[0]);
+        ObjString* search = AS_STRING(args[1]);
+        // Edge case: If the search string is longer then return false right away.
+        if (search->length > string->length) return FALSE_VAL;
+        return BOOL_VAL(memcmp(string->value + string->length - search->length,
+                                search->value, search->length) == 0);
+    }},
+    {"indexOf(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
+        ObjString* string = AS_STRING(args[0]);
+        ObjString* search = AS_STRING(args[1]);
+        u32 index = string->find(search, 0);
+        return NUM_VAL(index == u32_max ? -1 : (int)index);
+    }},
+    {"indexOf(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
+        ObjString* string = AS_STRING(args[0]);
+        ObjString* search = AS_STRING(args[1]);
+        u32 start = Validation::validateIndex(meth, args[2], string->length, "Start");
+        if (start == u32_max) return NULL_VAL;
+        u32 index = string->find(search, start);
+        return NUM_VAL(index == u32_max ? -1 : (int)index);
+    }},
+    {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjString* string = AS_STRING(args[0]);
+        // If we're starting the iteration, return the first index.
+        if (IS_NULL(args[1])) {
+            if (string->length == 0) return FALSE_VAL;
+            return NUM_VAL(0);
+        }
+        if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
+        if (AS_NUM(args[1]) < 0) return FALSE_VAL;
+        u32 index = (u32)AS_NUM(args[1]);
+        // Advance to the beginning of the next UTF-8 sequence.
+        do {
+            index++;
+            if (index >= string->length) return FALSE_VAL;
+        } while ((string->value[index] & 0xc0) == 0x80);
+        return NUM_VAL(index);
+    }},
+    {"iterateByte_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjString* string = AS_STRING(args[0]);
+        // If we're starting the iteration, return the first index.
+        if (IS_NULL(args[1])) {
+            if (string->length == 0) return FALSE_VAL;
+            return NUM_VAL(0);
+        }
+        if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
+        if (AS_NUM(args[1]) < 0) return FALSE_VAL;
+        u32 index = (u32)AS_NUM(args[1]);
+        // Advance to the next byte.
+        index++;
+        if (index >= string->length) return FALSE_VAL;
+        return NUM_VAL(index);
+    }},
+    {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjString* string = AS_STRING(args[0]);
+        u32 index = Validation::validateIndex(meth, args[1], string->length, "Iterator");
+        if (index == u32_max) return NULL_VAL;
+        return (string->createCodePointAt(meth->vm, index));
+    }},
+    {"startsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
+        ObjString* string = AS_STRING(args[0]);
+        ObjString* search = AS_STRING(args[1]);
+        // Edge case: If the search string is longer then return false right away.
+        if (search->length > string->length) return FALSE_VAL;
+        return BOOL_VAL(memcmp(string->value, search->value, search->length) == 0);
+    }},
+    {"+(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Right operand")) return NULL_VAL;
+        return (ObjString::format(meth->vm, "@@", args[0], args[1]));
+    }},
+    {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjString* string = AS_STRING(args[0]);
+        if (IS_NUM(args[1])) {
+            int index = Validation::validateIndex(meth, args[1], string->length, "Subscript");
+            if (index == -1) return NULL_VAL;
+            return (string->createCodePointAt(meth->vm, index));
+        }
+        if (!IS_RANGE(args[1])) {
+            return meth->setError("Subscript must be a number or a range.");
+        }
+        int step;
+        u32 count = string->length;
+        int start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
+        if (start == -1) return NULL_VAL;
+        return (string->createFromRange(meth->vm, start, count, step));
+    }},
+    {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return (args[0]);
+    }}};
+
+CRD_CODE primitiveFuncList stringFuncs = {
+    sizeof(stringMethods) / sizeof(stringMethods[0]),
+    stringMethods};
+
+CRD_CODE extern void initialize_core_string(CoreInterface* core) {
+    core->vm->stringClass = core->setupBaseClass("String", stringFuncs, stringMetaFuncs, core->empty);
+}
+
+}  // namespace Cardinal// END FILE "core_string.cpp"
+// BEGIN FILE "core_num.cpp"
+
+
+#include <cctype>
+#include <cerrno>
+#include <cfloat>
+#include <cmath>
+
+namespace Cardinal {
+
+CRD_CODE primitiveMap numMetaMethods[] = {
+    {"fromString(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
+        ObjString* string = AS_STRING(args[1]);
+        // Corner case: Can't parse an empty string.
+        if (string->length == 0) return NULL_VAL;
+        errno = 0;
+        char* end;
+        double number = strtod(string->value, &end);
+        // Skip past any trailing whitespace.
+        while (*end != '\0' && isspace((unsigned char)*end)) end++;
+        if (errno == ERANGE) return meth->setError("Number literal is too large.");
+        // We must have consumed the entire string. Otherwise, it contains non-number
+        // characters and we can't parse it.
+        if (end < string->value + string->length) return NULL_VAL;
+        return NUM_VAL(number);
+    }},
+    {"infinity", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(INFINITY); }},
+    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(ValueUtils::doubleFromBits((u64)0x7FF8000000000000)); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
+    {"pi", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(3.14159265358979323846264338327950288); }},
+    {"tau", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(6.28318530717958647692528676655900577); }},
+    {"largest", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(DBL_MAX); }},
+    {"smallest", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(DBL_MIN); }},
+    {"maxSafeInteger", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(9007199254740991.0); }},
+    {"minSafeInteger", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(-9007199254740991.0); }}
+};
+
+#define DEF_NUM_INFIX(name, op, type)                                 \
+    {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                       \
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return NULL_VAL; \
+        return type(AS_NUM(args[0]) op AS_NUM(args[1]));            \
+    }},
+
+// Defines a primitive on Num that call infix bitwise [op].
+#define DEF_NUM_BITWISE(name, op)                                     \
+    {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                \
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return NULL_VAL; \
+        u32 left = (u32)AS_NUM(args[0]);                              \
+        u32 right = (u32)AS_NUM(args[1]);                             \
+        return NUM_VAL(left op right);                                    \
+    }},
+
+// Defines a primitive method on Num that returns the result of [fn].
+#define DEF_NUM_FN(name, fn)             \
+    {name, [](PrimitiveInterface* meth, Value* args) -> Value {          \
+        return NUM_VAL(fn(AS_NUM(args[0]))); \
+    }},
+
+CRD_CODE primitiveMap numMethods[] = {
+    // Defines a primitive on Num that calls infix [op] and returns [type].
+    DEF_NUM_INFIX("-(_)", -, NUM_VAL)
+    DEF_NUM_INFIX("+(_)", +, NUM_VAL)
+    DEF_NUM_INFIX("*(_)", *, NUM_VAL)
+    DEF_NUM_INFIX("/(_)", /, NUM_VAL)
+    DEF_NUM_INFIX("<(_)", <, BOOL_VAL)
+    DEF_NUM_INFIX(">(_)", >, BOOL_VAL)
+    DEF_NUM_INFIX("<=(_)", <=, BOOL_VAL)
+    DEF_NUM_INFIX(">=(_)", >=, BOOL_VAL)
+
+    DEF_NUM_BITWISE("&(_)", &)
+    DEF_NUM_BITWISE("|(_)", |)
+    DEF_NUM_BITWISE("^(_)", ^)
+    DEF_NUM_BITWISE("<<(_)", <<)
+    DEF_NUM_BITWISE(">>(_)", >>)
+
+    DEF_NUM_FN("abs", fabs)
+    DEF_NUM_FN("acos", acos)
+    DEF_NUM_FN("asin", asin)
+    DEF_NUM_FN("atan", atan)
+    DEF_NUM_FN("cbrt", cbrt)
+    DEF_NUM_FN("ceil", ceil)
+    DEF_NUM_FN("cos", cos)
+    DEF_NUM_FN("floor", floor)
+    DEF_NUM_FN("-", -)
+    DEF_NUM_FN("round", round)
+    DEF_NUM_FN("sin", sin)
+    DEF_NUM_FN("sqrt", sqrt)
+    DEF_NUM_FN("tan", tan)
+    DEF_NUM_FN("log", log)
+    DEF_NUM_FN("log2", log2)
+    DEF_NUM_FN("exp", exp)
+
+    {"%(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return NULL_VAL;
+        return NUM_VAL(fmod(AS_NUM(args[0]), AS_NUM(args[1])));
+    }},
+    {"atan(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "x value")) return NULL_VAL;
+        return NUM_VAL(atan2(AS_NUM(args[0]), AS_NUM(args[1])));
+    }},
+    {"==(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!IS_NUM(args[1])) return FALSE_VAL;
+        return BOOL_VAL(AS_NUM(args[0]) == AS_NUM(args[1]));
+    }},
+    {"!=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!IS_NUM(args[1])) return TRUE_VAL;
+        return BOOL_VAL(AS_NUM(args[0]) != AS_NUM(args[1]));
+    }},
+    {"~", [](PrimitiveInterface* meth, Value* args) -> Value {
+        // Bitwise operators always work on 32-bit unsigned ints.
+        return NUM_VAL(~(u32)AS_NUM(args[0]));
+    }},
+    {"..(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
+        double from = AS_NUM(args[0]);
+        double to = AS_NUM(args[1]);
+        return (OBJ_VAL(ObjRange::create(meth->vm, from, to, true)));
+    }},
+    {"...(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
+        double from = AS_NUM(args[0]);
+        double to = AS_NUM(args[1]);
+        return (OBJ_VAL(ObjRange::create(meth->vm, from, to, false)));
+    }},
+    {"min(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Other value")) return NULL_VAL;
+        double value = AS_NUM(args[0]);
+        double other = AS_NUM(args[1]);
+        return NUM_VAL(value <= other ? value : other);
+    }},
+    {"max(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Other value")) return NULL_VAL;
+        double value = AS_NUM(args[0]);
+        double other = AS_NUM(args[1]);
+        return NUM_VAL(value > other ? value : other);
+    }},
+    {"clamp(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Min value")) return NULL_VAL;
+        if (!Validation::validateNum(meth, args[2], "Max value")) return NULL_VAL;
+        double value = AS_NUM(args[0]);
+        double min = AS_NUM(args[1]);
+        double max = AS_NUM(args[2]);
+        double result = (value < min) ? min : ((value > max) ? max : value);
+        return NUM_VAL(result);
+    }},
+    {"pow(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Power value")) return NULL_VAL;
+        return NUM_VAL(pow(AS_NUM(args[0]), AS_NUM(args[1])));
+    }},
+    {"fraction", [](PrimitiveInterface* meth, Value* args) -> Value {
+        double unused;
+        return NUM_VAL(modf(AS_NUM(args[0]), &unused));
+    }},
+    {"isInfinity", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return BOOL_VAL(isinf(AS_NUM(args[0])));
+    }},
+    {"isInteger", [](PrimitiveInterface* meth, Value* args) -> Value {
+        double value = AS_NUM(args[0]);
+        if (isnan(value) || isinf(value)) return FALSE_VAL;
+        return BOOL_VAL(trunc(value) == value);
+    }},
+    {"isNan", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return BOOL_VAL(isnan(AS_NUM(args[0])));
+    }},
+    {"sign", [](PrimitiveInterface* meth, Value* args) -> Value {
+        double value = AS_NUM(args[0]);
+        if (value > 0) {
+            return NUM_VAL(1);
+        } else if (value < 0) {
+            return NUM_VAL(-1);
+        } else {
+            return NUM_VAL(0);
+        }
+    }},
+    {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return (ObjString::createNum(meth->vm, AS_NUM(args[0])));
+    }},
+    {"truncate", [](PrimitiveInterface* meth, Value* args) -> Value {
+        double integer;
+        modf(AS_NUM(args[0]), &integer);
+        return NUM_VAL(integer);
+    }}
+};
+
+CRD_CODE primitiveFuncList numFuncs = {
+    sizeof(numMethods) / sizeof(numMethods[0]),
+    numMethods};
+
+CRD_CODE primitiveFuncList numMetaFuncs = {
+    sizeof(numMetaMethods) / sizeof(numMetaMethods[0]),
+    numMetaMethods};
+
+CRD_CODE extern void initialize_core_num(CoreInterface* core) {
+    core->vm->numClass = core->setupBaseClass("Num", numFuncs, numMetaFuncs, core->empty);
+}
+
+} // namespace Cardinal// END FILE "core_num.cpp"
 // BEGIN FILE "core.cpp"
 // BEGIN FILE "core.h"
 
+
+namespace Cardinal {
 
 // This module defines the built-in classes and their primitives methods that
 // are implemented directly in C code. Some languages try to implement as much
@@ -6126,7 +3103,7 @@ void simulateForLoop(PrimitiveInterface* meth, Value* args, loopLambda lamb) {
     }
 }
 
-inline primitiveMap sequenceMap[] = {
+primitiveMap sequenceMap[] = {
     {"all(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         Value result = TRUE_VAL;
         simulateForLoop(meth, args, [&result](PrimitiveInterface* meth, Value* args, Value element) {
@@ -6142,65 +3119,12 @@ void initialize_core_sequence(CoreInterface* core) {
     core->defineFullClass(core->vm->objectClass, "Sequence");
     core->setupBaseClass("Sequence", sequenceFuncs, core->empty, core->empty);
 }
-*/// END FILE "core.h"
+*/
+} // namespace Cardinal// END FILE "core.h"
 
-// BEGIN FILE "validation.h"
-
-
-class Validation {
-public:
-    static u32 validateIndexValue(PrimitiveInterface* vm, u32 count, double value, const char* argName);
-                    
-    // Validates that the given [arg] is a function. Returns true if it is. If not,
-    // reports an error and returns false.
-    static bool validateFn(PrimitiveInterface* vm, Value arg, const char* argName);
-
-    // Validates that the given [arg] is a Num. Returns true if it is. If not,
-    // reports an error and returns false.
-    static bool validateNum(PrimitiveInterface* vm, Value arg, const char* argName);
-
-    // Validates that the given [arg] is a Bool. Returns true if it is. If not,
-    // reports an error and returns false.
-    static bool validateBool(PrimitiveInterface* vm, Value arg, const char* argName);
-
-    // Validates that [value] is an integer. Returns true if it is. If not, reports
-    // an error and returns false.
-    static bool validateIntValue(PrimitiveInterface* vm, double value, const char* argName);
-
-    // Validates that the given [arg] is an integer. Returns true if it is. If not,
-    // reports an error and returns false.
-    static bool validateInt(PrimitiveInterface* vm, Value arg, const char* argName);
-
-    // Validates that [arg] is a valid object for use as a map key. Returns true if
-    // it is. If not, reports an error and returns false.
-    static bool validateKey(PrimitiveInterface* vm, Value arg);
-
-    // Validates that the argument at [argIndex] is an integer within `[0, count)`.
-    // Also allows negative indices which map backwards from the end. Returns the
-    // valid positive index value. If invalid, reports an error and returns
-    // `UINT32_MAX`.
-    static u32 validateIndex(PrimitiveInterface* vm, Value arg, u32 count,
-                    const char* argName);
-
-    // Validates that the given [arg] is a String. Returns true if it is. If not,
-    // reports an error and returns false.
-    static bool validateString(PrimitiveInterface* vm, Value arg, const char* argName);
-
-    // Given a [range] and the [length] of the object being operated on, determines
-    // the series of elements that should be chosen from the underlying object.
-    // Handles ranges that count backwards from the end as well as negative ranges.
-    //
-    // Returns the index from which the range should start or `UINT32_MAX` if the
-    // range is invalid. After calling, [length] will be updated with the number of
-    // elements in the resulting sequence. [step] will be direction that the range
-    // is going: `1` if the range is increasing from the start index or `-1` if the
-    // range is decreasing.
-    static u32 calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length,
-                    int* step);
-};// END FILE "validation.h"
 
 // BEGIN FILE "core_source.inc"
-// Generated automatically from .\src\cardinal\core_source.crd. Do not edit.
+// Generated automatically from /Users/axelfaes/My Drive/workspace/projects/scripting-engine/src/cardinal/core/core_source.crd. Do not edit.
 static const char* coreModuleSource =
 "class Bool {}\n"
 "class Fiber {}\n"
@@ -6716,7 +3640,9 @@ static const char* coreModuleSource =
 "}\n";
 // END FILE "core_source.inc"
 
-inline primitiveMap classMethods[] = {
+namespace Cardinal {
+
+CRD_CODE primitiveMap classMethods[] = {
     {"name", [](PrimitiveInterface* meth, Value* args) -> Value {
          return OBJ_VAL(AS_CLASS(args[0])->name);
      }},
@@ -6735,20 +3661,20 @@ inline primitiveMap classMethods[] = {
          return (AS_CLASS(args[0])->attributes);
      }}};
 
-inline primitiveFuncList classMethodList = {
+CRD_CODE primitiveFuncList classMethodList = {
     sizeof(classMethods) / sizeof(classMethods[0]),
     classMethods};
 
-inline primitiveMap classMetaMethods[] = {
+CRD_CODE primitiveMap classMetaMethods[] = {
     {"same(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
          return BOOL_VAL(ValueUtils::valuesEqual(args[1], args[2]));
      }}};
 
-inline primitiveFuncList classMetaMethodList = {
+CRD_CODE primitiveFuncList classMetaMethodList = {
     sizeof(classMetaMethods) / sizeof(classMetaMethods[0]),
     classMetaMethods};
 
-inline primitiveMap objectMethods[] = {
+CRD_CODE primitiveMap objectMethods[] = {
     {"!", [](PrimitiveInterface* meth, Value* args) -> Value {
          return FALSE_VAL;
      }},
@@ -6782,11 +3708,11 @@ inline primitiveMap objectMethods[] = {
          return OBJ_VAL(meth->vm->getClass(args[0]));
      }}};
 
-inline primitiveFuncList objectMethodList = {
+CRD_CODE primitiveFuncList objectMethodList = {
     sizeof(objectMethods) / sizeof(objectMethods[0]),
     objectMethods};
 
-inline void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
+CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     // Define the root Object class. This has to be done a little specially
     // because it has no superclass.
     this->vm->objectClass = this->defineClass("Object");
@@ -6811,7 +3737,7 @@ inline void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
         this->registerPrimitiveFunc(objectMetaclass, classMetaMethodList.list[i].name, classMetaMethodList.list[i].prim);
 }
 
-inline CoreFunctionality::CoreFunctionality(CardinalInterpreter* vm): CoreInterface(vm) {
+CRD_CODE CoreFunctionality::CoreFunctionality(CardinalInterpreter* vm): CoreInterface(vm) {
     this->coreModule = ObjModule::create(vm, nullptr);
     vm->pushRoot((Obj*)this->coreModule);
     this->vm->modules->set(this->vm, NULL_VAL, OBJ_VAL(this->coreModule));
@@ -6840,190 +3766,153 @@ inline CoreFunctionality::CoreFunctionality(CardinalInterpreter* vm): CoreInterf
     for (Obj* obj = this->vm->gc.first; obj != NULL; obj = obj->next) {
         if (obj->type == ObjType::OBJ_STRING) obj->classObj = this->vm->stringClass;
     }
-}// END FILE "core.cpp"
-// BEGIN FILE "core_bool.cpp"
-
-
-inline primitiveMap boolMethods[] = {
-    {"!", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return BOOL_VAL(!AS_BOOL(args[0]));
-     }},
-    {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (AS_BOOL(args[0])) {
-             return CONST_STRING(meth->vm, "true");
-         } else {
-             return CONST_STRING(meth->vm, "false");
-         }
-     }}};
-
-inline primitiveFuncList boolMethodList = {
-    sizeof(boolMethods) / sizeof(boolMethods[0]),
-    boolMethods};
-
-
-inline void initialize_core_bool(CoreInterface* core) {
-    core->vm->boolClass = core->setupBaseClass("Bool", boolMethodList, core->empty, core->empty);
-}// END FILE "core_bool.cpp"
-// BEGIN FILE "core_fiber.cpp"
-
-
-// Transfer execution to [fiber] coming from the current fiber whose stack has
-// [args].
-//
-// [isCall] is true if [fiber] is being called and not transferred.
-//
-// [hasValue] is true if a value in [args] is being passed to the new fiber.
-// Otherwise, `null` is implicitly being passed.
-static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool isCall,
-                      bool hasValue, const char* verb) {
-    if (fiber->hasError()) {
-        return vm->setErrorFormat("Cannot $ an aborted fiber.", verb);
-    }
-    if (isCall) {
-        // You can't call a called fiber, but you can transfer directly to it,
-        // which is why this check is gated on `isCall`. This way, after resuming a
-        // suspended fiber, it will run and then return to the fiber that called it
-        // and so on.
-        if (fiber->caller != NULL) return vm->setError("Fiber has already been called.");
-        if (fiber->state == FiberState::FIBER_ROOT) return vm->setError("Cannot call root fiber.");
-        // Remember who ran it.
-        fiber->caller = vm->vm->fiber;
-    }
-    if (fiber->numFrames == 0) {
-        return vm->setErrorFormat("Cannot $ a finished fiber.", verb);
-    }
-    // When the calling fiber resumes, we'll store the result of the call in its
-    // stack. If the call has two arguments (the fiber and the value), we only
-    // need one slot for the result, so discard the other slot now.
-    if (hasValue) vm->vm->fiber->stackTop--;
-    if (fiber->numFrames == 1 &&
-        fiber->frames[0].ip == fiber->frames[0].closure->fn->code.data) {
-        // The fiber is being started for the first time. If its function takes a
-        // parameter, bind an argument to it.
-        if (fiber->frames[0].closure->fn->arity == 1) {
-            fiber->stackTop[0] = hasValue ? args[1] : NULL_VAL;
-            fiber->stackTop++;
-        }
-    } else {
-        // The fiber is being resumed, make yield() or transfer() return the result.
-        fiber->stackTop[-1] = hasValue ? args[1] : NULL_VAL;
-    }
-    vm->vm->fiber = fiber;
-    vm->status = false;
-    return hasValue ? args[1] : NULL_VAL;
 }
 
-inline primitiveMap fiberMetaMethods[] = {
-    {"new(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateFn(meth, args[1], "Argument")) return NULL_VAL;
-         ObjClosure* closure = AS_CLOSURE(args[1]);
-         if (closure->fn->arity > 1) {
-             return meth->setError("Function cannot take more than one parameter.");
-         }
-         return OBJ_VAL(ObjFiber::create(meth->vm, closure));
-     }},
-    {"abort(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         meth->vm->fiber->error = args[1];
-         meth->status = IS_NULL(args[1]);
-         // If the error is explicitly null, it's not really an abort.
-         return args[1];
-     }},
-    {"suspend()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         // Switching to a null fiber tells the interpreter to stop and exit.
-         meth->vm->fiber = nullptr;
-         meth->status = false;
-         return NULL_VAL;
-     }},
-    {"current", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return OBJ_VAL(meth->vm->fiber);
-     }},
-    {"yield()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjFiber* current = meth->vm->fiber;
-         meth->vm->fiber = current->caller;
-         // Unhook this fiber from the one that called it.
-         current->caller = NULL;
-         current->state = FiberState::FIBER_OTHER;
-         if (meth->vm->fiber != NULL) {
-             // Make the caller's run method return null.
-             meth->vm->fiber->stackTop[-1] = NULL_VAL;
-         }
-         meth->status = false;
-         return NULL_VAL;
-     }},
-    {"yield(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjFiber* current = meth->vm->fiber;
-         meth->vm->fiber = current->caller;
-         // Unhook this fiber from the one that called it.
-         current->caller = NULL;
-         current->state = FiberState::FIBER_OTHER;
-         if (meth->vm->fiber != NULL) {
-             // Make the caller's run method return the argument passed to yield.
-             meth->vm->fiber->stackTop[-1] = args[1];
-             // When the yielding fiber resumes, we'll store the result of the yield
-             // call in its stack. Since Fiber.yield(value) has two arguments (the Fiber
-             // class and the value) and we only need one slot for the result, discard
-             // the other slot now.
-             current->stackTop--;
-         }
-         meth->status = false;
-         return NULL_VAL;
-     }}};
+} // namespace Cardinal// END FILE "core.cpp"
+// BEGIN FILE "core_list.cpp"
 
-inline primitiveMap fiberMethods[] = {
-    {"call()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return runFiber(meth, AS_FIBER(args[0]), args, true, false, "call");
-     }},
-    {"call(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return runFiber(meth, AS_FIBER(args[0]), args, true, true, "call");
-     }},
-    {"error", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return (AS_FIBER(args[0])->error);
-     }},
-    {"isDone", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjFiber* runFiber = AS_FIBER(args[0]);
-         return BOOL_VAL(runFiber->numFrames == 0 || runFiber->hasError());
-     }},
-    {"transfer()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return runFiber(meth, AS_FIBER(args[0]), args, false, false, "transfer to");
-     }},
-    {"transfer(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
-     }},
-    {"transferError(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
-         meth->vm->fiber->error = args[1];
-         meth->status = false;
-         return NULL_VAL;
-     }},
-    {"try()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         runFiber(meth, AS_FIBER(args[0]), args, true, false, "try");
-         // If we're switching to a valid fiber to try, remember that we're trying it.
-         if (!meth->vm->fiber->hasError()) meth->vm->fiber->state = FiberState::FIBER_TRY;
-         meth->status = false;
-         return NULL_VAL;
-     }},
-    {"try(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         runFiber(meth, AS_FIBER(args[0]), args, true, true, "try");
-         // If we're switching to a valid fiber to try, remember that we're trying it.
-         if (!meth->vm->fiber->hasError()) meth->vm->fiber->state = FiberState::FIBER_TRY;
-         meth->status = false;
-         return NULL_VAL;
-     }}};
 
-inline primitiveFuncList fiberFuncs = {
-    sizeof(fiberMethods) / sizeof(fiberMethods[0]),
-    fiberMethods};
+namespace Cardinal {
 
-inline primitiveFuncList fiberMetaFuncs = {
-    sizeof(fiberMetaMethods) / sizeof(fiberMetaMethods[0]),
-    fiberMetaMethods};
+CRD_CODE primitiveMap listMetaMethods[] = {
+    // Creates a new list of size args[1], with all elements initialized to args[2].
+    {"filled(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateInt(meth, args[1], "Size")) return NULL_VAL;
+        if (AS_NUM(args[1]) < 0) return meth->setError("Size cannot be negative.");
+        u32 size = (u32)AS_NUM(args[1]);
+        ObjList* list = ObjList::create(meth->vm, size);
+        for (u32 i = 0; i < size; i++) {
+            list->elements.data[i] = args[2];
+        }
+        return OBJ_VAL(list);
+    }},
+    {"new()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return OBJ_VAL(ObjList::create(meth->vm, 0));
+    }}};
 
-inline void initialize_core_fiber(CoreInterface* core) {
-    core->vm->fiberClass = core->setupBaseClass("Fiber", fiberFuncs, fiberMetaFuncs, core->empty);
-}// END FILE "core_fiber.cpp"
+CRD_CODE primitiveMap listMethods[] = {
+    {"add(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        AS_LIST(args[0])->elements.write(meth->vm, args[1]);
+        return (args[1]);
+    }},
+    // Adds an element to the list and then returns the list itself. This is called
+    // by the compiler when compiling list literals instead of using add() to
+    // minimize stack churn.
+    {"addCore_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        AS_LIST(args[0])->elements.write(meth->vm, args[1]);
+        // Return the list.
+        return (args[0]);
+    }},
+    {"clear()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        AS_LIST(args[0])->elements.clear(meth->vm);
+        return NULL_VAL;
+    }},
+    {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return NUM_VAL(AS_LIST(args[0])->elements.count);
+    }},
+    {"insert(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        // count + 1 here so you can "insert" at the very end.
+        u32 index = Validation::validateIndex(meth, args[1], list->elements.count + 1,
+                                            "Index");
+        if (index == u32_max) return NULL_VAL;
+        list->insert(meth->vm, args[2], index);
+        return (args[2]);
+    }},
+    {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        // If we're starting the iteration, return the first index.
+        if (IS_NULL(args[1])) {
+            if (list->elements.count == 0) return FALSE_VAL;
+            return NUM_VAL(0);
+        }
+        if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
+        // Stop if we're out of bounds.
+        double index = AS_NUM(args[1]);
+        if (index < 0 || index >= list->elements.count - 1) return FALSE_VAL;
+        // Otherwise, move to the next index.
+        return NUM_VAL(index + 1);
+    }},
+    {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        u32 index = Validation::validateIndex(meth, args[1], list->elements.count, "Iterator");
+        if (index == u32_max) return NULL_VAL;
+        return (list->elements.data[index]);
+    }},
+    {"removeAt(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        u32 index = Validation::validateIndex(meth, args[1], list->elements.count, "Index");
+        if (index == u32_max) return NULL_VAL;
+        return (list->removeAt(meth->vm, index));
+    }},
+    {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        int index = list->indexOf(meth->vm, args[1]);
+        if (index == -1) return NULL_VAL;
+        return (list->removeAt(meth->vm, index));
+    }},
+    {"indexOf(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        return NUM_VAL(list->indexOf(meth->vm, args[1]));
+    }},
+    {"swap(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        u32 indexA = Validation::validateIndex(meth, args[1], list->elements.count, "Index 0");
+        if (indexA == u32_max) return NULL_VAL;
+        u32 indexB = Validation::validateIndex(meth, args[2], list->elements.count, "Index 1");
+        if (indexB == u32_max) return NULL_VAL;
+        Value a = list->elements.data[indexA];
+        list->elements.data[indexA] = list->elements.data[indexB];
+        list->elements.data[indexB] = a;
+        return NULL_VAL;
+    }},
+    {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        if (IS_NUM(args[1])) {
+            u32 index = Validation::validateIndex(meth, args[1], list->elements.count,
+                                                "Subscript");
+            if (index == u32_max) return NULL_VAL;
+            return (list->elements.data[index]);
+        }
+        if (!IS_RANGE(args[1])) {
+            return meth->setError("Subscript must be a number or a range.");
+        }
+        int step;
+        u32 count = list->elements.count;
+        u32 start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
+        if (start == u32_max) return NULL_VAL;
+        ObjList* result = ObjList::create(meth->vm, count);
+        for (u32 i = 0; i < count; i++) {
+            result->elements.data[i] = list->elements.data[start + i * step];
+        }
+        return OBJ_VAL(result);
+    }},
+    {"[_]=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjList* list = AS_LIST(args[0]);
+        u32 index = Validation::validateIndex(meth, args[1], list->elements.count,
+                                            "Subscript");
+        if (index == u32_max) return NULL_VAL;
+        list->elements.data[index] = args[2];
+        return (args[2]);
+    }}};
+
+CRD_CODE primitiveFuncList listFuncs = {
+    sizeof(listMethods) / sizeof(listMethods[0]),
+    listMethods};
+
+CRD_CODE primitiveFuncList listMetaFuncs = {
+    sizeof(listMetaMethods) / sizeof(listMetaMethods[0]),
+    listMetaMethods};
+
+CRD_CODE extern void initialize_core_list(CoreInterface* core) {
+    core->vm->listClass =  core->setupBaseClass("List", listFuncs, listMetaFuncs, core->empty);
+}
+
+} // namespace Cardinal// END FILE "core_list.cpp"
 // BEGIN FILE "core_fn.cpp"
 
 
+namespace Cardinal {
 static Value call_fn(PrimitiveInterface* meth, Value* args, int numArgs) {
     // +1 to include the function itself.
     meth->vm->callFunction(meth->vm->fiber, AS_CLOSURE(args[0]), numArgs + 1);
@@ -7031,7 +3920,7 @@ static Value call_fn(PrimitiveInterface* meth, Value* args, int numArgs) {
     return NULL_VAL;
 }
 
-inline primitiveMap fnFuncMethods[] = {
+CRD_CODE primitiveMap fnFuncMethods[] = {
     {"call()", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 0); }},
     {"call(_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 1); }},
     {"call(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 2); }},
@@ -7050,894 +3939,356 @@ inline primitiveMap fnFuncMethods[] = {
     {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 15); }},
     {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 16); }}};
 
-inline primitiveMap fnMetaMethods[] = {
+CRD_CODE primitiveMap fnMetaMethods[] = {
     {"new(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateFn(meth, args[1], "Argument")) return NULL_VAL;
-         // The block argument is already a function, so just return it.
-         return (args[1]);
-     }}};
+        if (!Validation::validateFn(meth, args[1], "Argument")) return NULL_VAL;
+        // The block argument is already a function, so just return it.
+        return (args[1]);
+    }}};
 
-inline primitiveMap fnMethods[] = {
+CRD_CODE primitiveMap fnMethods[] = {
     {"arity", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return NUM_VAL(AS_CLOSURE(args[0])->fn->arity);
-     }},
+        return NUM_VAL(AS_CLOSURE(args[0])->fn->arity);
+    }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return (CONST_STRING(meth->vm, "<fn>"));
-     }}};
+        return (CONST_STRING(meth->vm, "<fn>"));
+    }}};
 
-inline primitiveFuncList fnFuncs = {
+CRD_CODE primitiveFuncList fnFuncs = {
     sizeof(fnMethods) / sizeof(fnMethods[0]),
     fnMethods};
 
-inline primitiveFuncList fnMetaFuncs = {
+CRD_CODE primitiveFuncList fnMetaFuncs = {
     sizeof(fnMetaMethods) / sizeof(fnMetaMethods[0]),
     fnMetaMethods};
 
-inline primitiveFuncList fnFuncFuncs = {
+CRD_CODE primitiveFuncList fnFuncFuncs = {
     sizeof(fnFuncMethods) / sizeof(fnFuncMethods[0]),
     fnFuncMethods};
 
-inline void initialize_core_fn(CoreInterface* core) {
+CRD_CODE extern void initialize_core_fn(CoreInterface* core) {
     core->vm->fnClass = core->setupBaseClass("Fn", fnFuncs, fnMetaFuncs, fnFuncFuncs);
-}// END FILE "core_fn.cpp"
-// BEGIN FILE "core_list.cpp"
+}
+} // namespace Cardinal// END FILE "core_fn.cpp"
+// BEGIN FILE "base.cpp"
 
 
-inline primitiveMap listMetaMethods[] = {
-    // Creates a new list of size args[1], with all elements initialized to args[2].
-    {"filled(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateInt(meth, args[1], "Size")) return NULL_VAL;
-         if (AS_NUM(args[1]) < 0) return meth->setError("Size cannot be negative.");
-         u32 size = (u32)AS_NUM(args[1]);
-         ObjList* list = ObjList::create(meth->vm, size);
-         for (u32 i = 0; i < size; i++) {
-             list->elements.data[i] = args[2];
-         }
-         return OBJ_VAL(list);
-     }},
-    {"new()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return OBJ_VAL(ObjList::create(meth->vm, 0));
-     }}};
+namespace Cardinal {
+CRD_CODE CoreInterface::CoreInterface(CardinalInterpreter* vm): vm(vm) {}
 
-inline primitiveMap listMethods[] = {
-    {"add(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         AS_LIST(args[0])->elements.write(meth->vm, args[1]);
-         return (args[1]);
-     }},
-    // Adds an element to the list and then returns the list itself. This is called
-    // by the compiler when compiling list literals instead of using add() to
-    // minimize stack churn.
-    {"addCore_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         AS_LIST(args[0])->elements.write(meth->vm, args[1]);
-         // Return the list.
-         return (args[0]);
-     }},
-    {"clear()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         AS_LIST(args[0])->elements.clear(meth->vm);
-         return NULL_VAL;
-     }},
-    {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return NUM_VAL(AS_LIST(args[0])->elements.count);
-     }},
-    {"insert(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         // count + 1 here so you can "insert" at the very end.
-         u32 index = Validation::validateIndex(meth, args[1], list->elements.count + 1,
-                                               "Index");
-         if (index == u32_max) return NULL_VAL;
-         list->insert(meth->vm, args[2], index);
-         return (args[2]);
-     }},
-    {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         // If we're starting the iteration, return the first index.
-         if (IS_NULL(args[1])) {
-             if (list->elements.count == 0) return FALSE_VAL;
-             return NUM_VAL(0);
-         }
-         if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
-         // Stop if we're out of bounds.
-         double index = AS_NUM(args[1]);
-         if (index < 0 || index >= list->elements.count - 1) return FALSE_VAL;
-         // Otherwise, move to the next index.
-         return NUM_VAL(index + 1);
-     }},
-    {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         u32 index = Validation::validateIndex(meth, args[1], list->elements.count, "Iterator");
-         if (index == u32_max) return NULL_VAL;
-         return (list->elements.data[index]);
-     }},
-    {"removeAt(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         u32 index = Validation::validateIndex(meth, args[1], list->elements.count, "Index");
-         if (index == u32_max) return NULL_VAL;
-         return (list->removeAt(meth->vm, index));
-     }},
-    {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         int index = list->indexOf(meth->vm, args[1]);
-         if (index == -1) return NULL_VAL;
-         return (list->removeAt(meth->vm, index));
-     }},
-    {"indexOf(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         return NUM_VAL(list->indexOf(meth->vm, args[1]));
-     }},
-    {"swap(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         u32 indexA = Validation::validateIndex(meth, args[1], list->elements.count, "Index 0");
-         if (indexA == u32_max) return NULL_VAL;
-         u32 indexB = Validation::validateIndex(meth, args[2], list->elements.count, "Index 1");
-         if (indexB == u32_max) return NULL_VAL;
-         Value a = list->elements.data[indexA];
-         list->elements.data[indexA] = list->elements.data[indexB];
-         list->elements.data[indexB] = a;
-         return NULL_VAL;
-     }},
-    {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         if (IS_NUM(args[1])) {
-             u32 index = Validation::validateIndex(meth, args[1], list->elements.count,
-                                                   "Subscript");
-             if (index == u32_max) return NULL_VAL;
-             return (list->elements.data[index]);
-         }
-         if (!IS_RANGE(args[1])) {
-             return meth->setError("Subscript must be a number or a range.");
-         }
-         int step;
-         u32 count = list->elements.count;
-         u32 start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
-         if (start == u32_max) return NULL_VAL;
-         ObjList* result = ObjList::create(meth->vm, count);
-         for (u32 i = 0; i < count; i++) {
-             result->elements.data[i] = list->elements.data[start + i * step];
-         }
-         return OBJ_VAL(result);
-     }},
-    {"[_]=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjList* list = AS_LIST(args[0]);
-         u32 index = Validation::validateIndex(meth, args[1], list->elements.count,
-                                               "Subscript");
-         if (index == u32_max) return NULL_VAL;
-         list->elements.data[index] = args[2];
-         return (args[2]);
-     }}};
-
-inline primitiveFuncList listFuncs = {
-    sizeof(listMethods) / sizeof(listMethods[0]),
-    listMethods};
-
-inline primitiveFuncList listMetaFuncs = {
-    sizeof(listMetaMethods) / sizeof(listMetaMethods[0]),
-    listMetaMethods};
-
-inline void initialize_core_list(CoreInterface* core) {
-    core->vm->listClass =  core->setupBaseClass("List", listFuncs, listMetaFuncs, core->empty);
-}// END FILE "core_list.cpp"
-// BEGIN FILE "core_map.cpp"
-
-
-inline primitiveMap mapMetaMethods[] = {
-    {"new()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return OBJ_VAL(ObjMap::create(meth->vm));
-     }}};
-
-inline primitiveMap mapMethods[] = {
-    {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-         ObjMap* map = AS_MAP(args[0]);
-         Value value = map->get(args[1]);
-         if (IS_UNDEFINED(value)) return NULL_VAL;
-         return (value);
-     }},
-    {"[_]=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-         AS_MAP(args[0])->set(meth->vm, args[1], args[2]);
-         return (args[2]);
-     }},
-    // Adds an entry to the map and then returns the map itself. This is called by
-    // the compiler when compiling map literals instead of using [_]=(_) to
-    // minimize stack churn.
-    {"addCore_(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-         AS_MAP(args[0])->set(meth->vm, args[1], args[2]);
-         // Return the map itself.
-         return (args[0]);
-     }},
-    {"clear()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         AS_MAP(args[0])->clear(meth->vm);
-         return NULL_VAL;
-     }},
-    {"containsKey(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-         return BOOL_VAL(!IS_UNDEFINED(AS_MAP(args[0])->get(args[1])));
-     }},
-    {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return NUM_VAL(AS_MAP(args[0])->count);
-     }},
-    {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjMap* map = AS_MAP(args[0]);
-         if (map->count == 0) return FALSE_VAL;
-         // If we're starting the iteration, start at the first used entry.
-         u32 index = 0;
-         // Otherwise, start one past the last entry we stopped at.
-         if (!IS_NULL(args[1])) {
-             if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
-             if (AS_NUM(args[1]) < 0) return FALSE_VAL;
-             index = (u32)AS_NUM(args[1]);
-             if (index >= map->capacity) return FALSE_VAL;
-             // Advance the iterator.
-             index++;
-         }
-         // Find a used entry, if any.
-         for (; index < map->capacity; index++) {
-             if (!IS_UNDEFINED(map->entries[index].key)) return NUM_VAL(index);
-         }
-         // If we get here, walked all of the entries.
-         return FALSE_VAL;
-     }},
-    {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-         return (AS_MAP(args[0])->removeKey(meth->vm, args[1]));
-     }},
-    {"keyIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjMap* map = AS_MAP(args[0]);
-         u32 index = Validation::validateIndex(meth, args[1], map->capacity, "Iterator");
-         if (index == u32_max) return NULL_VAL;
-         MapEntry* entry = &map->entries[index];
-         if (IS_UNDEFINED(entry->key)) {
-             return meth->setError("Invalid map iterator.");
-         }
-         return (entry->key);
-     }},
-    {"valueIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjMap* map = AS_MAP(args[0]);
-         u32 index = Validation::validateIndex(meth, args[1], map->capacity, "Iterator");
-         if (index == u32_max) return NULL_VAL;
-         MapEntry* entry = &map->entries[index];
-         if (IS_UNDEFINED(entry->key)) {
-             return meth->setError("Invalid map iterator.");
-         }
-         return (entry->value);
-     }}};
-
-inline primitiveFuncList mapFuncs = {
-    sizeof(mapMethods) / sizeof(mapMethods[0]),
-    mapMethods};
-
-inline primitiveFuncList mapMetaFuncs = {
-    sizeof(mapMetaMethods) / sizeof(mapMetaMethods[0]),
-    mapMetaMethods};
-
-inline void initialize_core_map(CoreInterface* core) {
-    core->vm->mapClass = core->setupBaseClass("Map", mapFuncs, mapMetaFuncs, core->empty);
+CRD_CODE void CoreInterface::registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type) {
+    int symbol = this->vm->methodNames.ensure(this->vm, name, strlen(name));
+    Method method;
+    method.type = type;
+    method.as.primitive = func;
+    cls->bindMethod(this->vm, symbol, method);
 }
 
-// END FILE "core_map.cpp"
-// BEGIN FILE "core_null.cpp"
+CRD_CODE ObjClass* CoreInterface::setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
+    ObjClass* newcls = AS_CLASS(this->coreModule->findVariable(vm, name)); 
+    for (int i=0;i<metaFuncs.length;i++) 
+        this->registerPrimitiveFunc(newcls->obj.classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
+    for (int i=0;i<funcs.length;i++) 
+        this->registerPrimitiveFunc(newcls, funcs.list[i].name, funcs.list[i].prim);
+    for (int i=0;i<funcFuncs.length;i++) 
+        this->registerPrimitiveFunc(newcls, funcFuncs.list[i].name, funcFuncs.list[i].prim, MethodType::METHOD_FUNCTION_CALL);
+    return newcls;
+}
 
+CRD_CODE ObjClass* CoreInterface::defineClass(const char* name) {
+    ObjString* nameString = AS_STRING(ObjString::create(vm, name));
+    vm->pushRoot((Obj*)nameString);
+    ObjClass* classObj = ObjClass::createSingleClass(vm, 0, nameString);
+    this->coreModule->defineVariable(vm, name, nameString->length, OBJ_VAL(classObj), nullptr);
+    vm->popRoot();
+    return classObj;
+}
 
-inline primitiveMap nullMethods[] = {
-    {"!", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return (TRUE_VAL);
-     }},
-    {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return (CONST_STRING(meth->vm, "null"));
-     }}};
-
-inline primitiveFuncList nullFuncs = {
-    sizeof(nullMethods) / sizeof(nullMethods[0]),
-    nullMethods};
-
-inline void initialize_core_null(CoreInterface* core) {
-    core->vm->nullClass = core->setupBaseClass("Null", nullFuncs, core->empty, core->empty);
-}// END FILE "core_null.cpp"
-// BEGIN FILE "core_num.cpp"
-
-
-#include <cctype>
-#include <cerrno>
-#include <cfloat>
-#include <cmath>
-
-inline primitiveMap numMetaMethods[] = {
-    {"fromString(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
-        ObjString* string = AS_STRING(args[1]);
-        // Corner case: Can't parse an empty string.
-        if (string->length == 0) return NULL_VAL;
-        errno = 0;
-        char* end;
-        double number = strtod(string->value, &end);
-        // Skip past any trailing whitespace.
-        while (*end != '\0' && isspace((unsigned char)*end)) end++;
-        if (errno == ERANGE) return meth->setError("Number literal is too large.");
-        // We must have consumed the entire string. Otherwise, it contains non-number
-        // characters and we can't parse it.
-        if (end < string->value + string->length) return NULL_VAL;
-        return NUM_VAL(number);
-    }},
-    {"infinity", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(INFINITY); }},
-    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(ValueUtils::doubleFromBits((u64)0x7FF8000000000000)); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
-    {"pi", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(3.14159265358979323846264338327950288); }},
-    {"tau", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(6.28318530717958647692528676655900577); }},
-    {"largest", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(DBL_MAX); }},
-    {"smallest", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(DBL_MIN); }},
-    {"maxSafeInteger", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(9007199254740991.0); }},
-    {"minSafeInteger", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(-9007199254740991.0); }}
-};
-
-#define DEF_NUM_INFIX(name, op, type)                                 \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                       \
-        if (!Validation::validateNum(meth, args[1], "Right operand")) return NULL_VAL; \
-        return type(AS_NUM(args[0]) op AS_NUM(args[1]));            \
-    }},
-
-// Defines a primitive on Num that call infix bitwise [op].
-#define DEF_NUM_BITWISE(name, op)                                     \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                \
-        if (!Validation::validateNum(meth, args[1], "Right operand")) return NULL_VAL; \
-        u32 left = (u32)AS_NUM(args[0]);                              \
-        u32 right = (u32)AS_NUM(args[1]);                             \
-        return NUM_VAL(left op right);                                    \
-    }},
-
-// Defines a primitive method on Num that returns the result of [fn].
-#define DEF_NUM_FN(name, fn)             \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {          \
-        return NUM_VAL(fn(AS_NUM(args[0]))); \
-    }},
-
-inline primitiveMap numMethods[] = {
-    // Defines a primitive on Num that calls infix [op] and returns [type].
-    DEF_NUM_INFIX("-(_)", -, NUM_VAL)
-    DEF_NUM_INFIX("+(_)", +, NUM_VAL)
-    DEF_NUM_INFIX("*(_)", *, NUM_VAL)
-    DEF_NUM_INFIX("/(_)", /, NUM_VAL)
-    DEF_NUM_INFIX("<(_)", <, BOOL_VAL)
-    DEF_NUM_INFIX(">(_)", >, BOOL_VAL)
-    DEF_NUM_INFIX("<=(_)", <=, BOOL_VAL)
-    DEF_NUM_INFIX(">=(_)", >=, BOOL_VAL)
-
-    DEF_NUM_BITWISE("&(_)", &)
-    DEF_NUM_BITWISE("|(_)", |)
-    DEF_NUM_BITWISE("^(_)", ^)
-    DEF_NUM_BITWISE("<<(_)", <<)
-    DEF_NUM_BITWISE(">>(_)", >>)
-
-    DEF_NUM_FN("abs", fabs)
-    DEF_NUM_FN("acos", acos)
-    DEF_NUM_FN("asin", asin)
-    DEF_NUM_FN("atan", atan)
-    DEF_NUM_FN("cbrt", cbrt)
-    DEF_NUM_FN("ceil", ceil)
-    DEF_NUM_FN("cos", cos)
-    DEF_NUM_FN("floor", floor)
-    DEF_NUM_FN("-", -)
-    DEF_NUM_FN("round", round)
-    DEF_NUM_FN("sin", sin)
-    DEF_NUM_FN("sqrt", sqrt)
-    DEF_NUM_FN("tan", tan)
-    DEF_NUM_FN("log", log)
-    DEF_NUM_FN("log2", log2)
-    DEF_NUM_FN("exp", exp)
-
-    {"%(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "Right operand")) return NULL_VAL;
-        return NUM_VAL(fmod(AS_NUM(args[0]), AS_NUM(args[1])));
-    }},
-    {"atan(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "x value")) return NULL_VAL;
-        return NUM_VAL(atan2(AS_NUM(args[0]), AS_NUM(args[1])));
-    }},
-    {"==(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!IS_NUM(args[1])) return FALSE_VAL;
-        return BOOL_VAL(AS_NUM(args[0]) == AS_NUM(args[1]));
-    }},
-    {"!=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!IS_NUM(args[1])) return TRUE_VAL;
-        return BOOL_VAL(AS_NUM(args[0]) != AS_NUM(args[1]));
-    }},
-    {"~", [](PrimitiveInterface* meth, Value* args) -> Value {
-        // Bitwise operators always work on 32-bit unsigned ints.
-        return NUM_VAL(~(u32)AS_NUM(args[0]));
-    }},
-    {"..(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
-        double from = AS_NUM(args[0]);
-        double to = AS_NUM(args[1]);
-        return (OBJ_VAL(ObjRange::create(meth->vm, from, to, true)));
-    }},
-    {"...(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
-        double from = AS_NUM(args[0]);
-        double to = AS_NUM(args[1]);
-        return (OBJ_VAL(ObjRange::create(meth->vm, from, to, false)));
-    }},
-    {"min(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "Other value")) return NULL_VAL;
-        double value = AS_NUM(args[0]);
-        double other = AS_NUM(args[1]);
-        return NUM_VAL(value <= other ? value : other);
-    }},
-    {"max(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "Other value")) return NULL_VAL;
-        double value = AS_NUM(args[0]);
-        double other = AS_NUM(args[1]);
-        return NUM_VAL(value > other ? value : other);
-    }},
-    {"clamp(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "Min value")) return NULL_VAL;
-        if (!Validation::validateNum(meth, args[2], "Max value")) return NULL_VAL;
-        double value = AS_NUM(args[0]);
-        double min = AS_NUM(args[1]);
-        double max = AS_NUM(args[2]);
-        double result = (value < min) ? min : ((value > max) ? max : value);
-        return NUM_VAL(result);
-    }},
-    {"pow(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "Power value")) return NULL_VAL;
-        return NUM_VAL(pow(AS_NUM(args[0]), AS_NUM(args[1])));
-    }},
-    {"fraction", [](PrimitiveInterface* meth, Value* args) -> Value {
-        double unused;
-        return NUM_VAL(modf(AS_NUM(args[0]), &unused));
-    }},
-    {"isInfinity", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return BOOL_VAL(isinf(AS_NUM(args[0])));
-    }},
-    {"isInteger", [](PrimitiveInterface* meth, Value* args) -> Value {
-        double value = AS_NUM(args[0]);
-        if (isnan(value) || isinf(value)) return FALSE_VAL;
-        return BOOL_VAL(trunc(value) == value);
-    }},
-    {"isNan", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return BOOL_VAL(isnan(AS_NUM(args[0])));
-    }},
-    {"sign", [](PrimitiveInterface* meth, Value* args) -> Value {
-        double value = AS_NUM(args[0]);
-        if (value > 0) {
-            return NUM_VAL(1);
-        } else if (value < 0) {
-            return NUM_VAL(-1);
-        } else {
-            return NUM_VAL(0);
-        }
-    }},
-    {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return (ObjString::createNum(meth->vm, AS_NUM(args[0])));
-    }},
-    {"truncate", [](PrimitiveInterface* meth, Value* args) -> Value {
-        double integer;
-        modf(AS_NUM(args[0]), &integer);
-        return NUM_VAL(integer);
-    }}
-};
-
-inline primitiveFuncList numFuncs = {
-    sizeof(numMethods) / sizeof(numMethods[0]),
-    numMethods};
-
-inline primitiveFuncList numMetaFuncs = {
-    sizeof(numMetaMethods) / sizeof(numMetaMethods[0]),
-    numMetaMethods};
-
-inline void initialize_core_num(CoreInterface* core) {
-    core->vm->numClass = core->setupBaseClass("Num", numFuncs, numMetaFuncs, core->empty);
-}// END FILE "core_num.cpp"
+CRD_CODE ObjClass* CoreInterface::defineFullClass(ObjClass* cls, const char* name) {
+    ObjString* nameString = AS_STRING(ObjString::create(vm, name));
+    vm->pushRoot((Obj*)nameString);
+    ObjClass* classObj = ObjClass::create(vm, cls, 0, nameString);
+    this->coreModule->defineVariable(vm, name, nameString->length, OBJ_VAL(classObj), nullptr);
+    vm->popRoot();
+    return classObj;
+}
+}  // namespace Cardinal// END FILE "base.cpp"
 // BEGIN FILE "core_range.cpp"
 
 
 #include <cmath>
 
-inline primitiveMap rangeMethods[] = {
-    {"from", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return NUM_VAL(AS_RANGE(args[0])->from);
-     }},
-    {"to", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return NUM_VAL(AS_RANGE(args[0])->to);
-     }},
-    {"min", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjRange* range = AS_RANGE(args[0]);
-         return NUM_VAL(fmin(range->from, range->to));
-     }},
-    {"max", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjRange* range = AS_RANGE(args[0]);
-         return NUM_VAL(fmax(range->from, range->to));
-     }},
-    {"isInclusive", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return BOOL_VAL(AS_RANGE(args[0])->isInclusive);
-     }},
-    {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjRange* range = AS_RANGE(args[0]);
-         // Special case: empty range.
-         if (range->from == range->to && !range->isInclusive) return FALSE_VAL;
-         // Start the iteration.
-         if (IS_NULL(args[1])) return NUM_VAL(range->from);
-         if (!Validation::validateNum(meth, args[1], "Iterator")) return NULL_VAL;
-         double iterator = AS_NUM(args[1]);
-         // Iterate towards [to] from [from].
-         if (range->from < range->to) {
-             iterator++;
-             if (iterator > range->to) return FALSE_VAL;
-         } else {
-             iterator--;
-             if (iterator < range->to) return FALSE_VAL;
-         }
-         if (!range->isInclusive && iterator == range->to) return FALSE_VAL;
-         return NUM_VAL(iterator);
-     }},
-    {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         // Assume the iterator is a number so that is the value of the range.
-         return (args[1]);
-     }},
-    {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjRange* range = AS_RANGE(args[0]);
-         Value from = ObjString::createNum(meth->vm, range->from);
-         meth->vm->pushRoot(AS_OBJ(from));
-         Value to = ObjString::createNum(meth->vm, range->to);
-         meth->vm->pushRoot(AS_OBJ(to));
-         Value result = ObjString::format(meth->vm, "@$@", from,
-                                          range->isInclusive ? ".." : "...", to);
-         meth->vm->popRoot();
-         meth->vm->popRoot();
-         return (result);
-     }}};
+namespace Cardinal {
 
-inline primitiveFuncList rangeFuncs = {
+CRD_CODE primitiveMap rangeMethods[] = {
+    {"from", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return NUM_VAL(AS_RANGE(args[0])->from);
+    }},
+    {"to", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return NUM_VAL(AS_RANGE(args[0])->to);
+    }},
+    {"min", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjRange* range = AS_RANGE(args[0]);
+        return NUM_VAL(fmin(range->from, range->to));
+    }},
+    {"max", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjRange* range = AS_RANGE(args[0]);
+        return NUM_VAL(fmax(range->from, range->to));
+    }},
+    {"isInclusive", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return BOOL_VAL(AS_RANGE(args[0])->isInclusive);
+    }},
+    {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjRange* range = AS_RANGE(args[0]);
+        // Special case: empty range.
+        if (range->from == range->to && !range->isInclusive) return FALSE_VAL;
+        // Start the iteration.
+        if (IS_NULL(args[1])) return NUM_VAL(range->from);
+        if (!Validation::validateNum(meth, args[1], "Iterator")) return NULL_VAL;
+        double iterator = AS_NUM(args[1]);
+        // Iterate towards [to] from [from].
+        if (range->from < range->to) {
+            iterator++;
+            if (iterator > range->to) return FALSE_VAL;
+        } else {
+            iterator--;
+            if (iterator < range->to) return FALSE_VAL;
+        }
+        if (!range->isInclusive && iterator == range->to) return FALSE_VAL;
+        return NUM_VAL(iterator);
+    }},
+    {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        // Assume the iterator is a number so that is the value of the range.
+        return (args[1]);
+    }},
+    {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjRange* range = AS_RANGE(args[0]);
+        Value from = ObjString::createNum(meth->vm, range->from);
+        meth->vm->pushRoot(AS_OBJ(from));
+        Value to = ObjString::createNum(meth->vm, range->to);
+        meth->vm->pushRoot(AS_OBJ(to));
+        Value result = ObjString::format(meth->vm, "@$@", from,
+                                        range->isInclusive ? ".." : "...", to);
+        meth->vm->popRoot();
+        meth->vm->popRoot();
+        return (result);
+    }}};
+
+CRD_CODE primitiveFuncList rangeFuncs = {
     sizeof(rangeMethods) / sizeof(rangeMethods[0]),
     rangeMethods};
 
-inline void initialize_core_range(CoreInterface* core) {
+CRD_CODE extern void initialize_core_range(CoreInterface* core) {
     core->vm->rangeClass = core->setupBaseClass("Range", rangeFuncs, core->empty, core->empty);
-}// END FILE "core_range.cpp"
-// BEGIN FILE "core_string.cpp"
+}
+
+} // namespace Cardinal// END FILE "core_range.cpp"
+// BEGIN FILE "core_map.cpp"
 
 
-inline primitiveMap stringMetaMethods[] = {
-    {"fromCodePoint(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateInt(meth, args[1], "Code point")) return NULL_VAL;
-         int codePoint = (int)AS_NUM(args[1]);
-         if (codePoint < 0) {
-             return meth->setError("Code point cannot be negative.");
-         } else if (codePoint > 0x10ffff) {
-             return meth->setError("Code point cannot be greater than 0x10ffff.");
-         }
-         return (ObjString::createFromCodePoint(meth->vm, codePoint));
-     }},
-    {"fromByte(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateInt(meth, args[1], "Byte")) return NULL_VAL;
-         int byte = (int)AS_NUM(args[1]);
-         if (byte < 0) {
-             return meth->setError("Byte cannot be negative.");
-         } else if (byte > 0xff) {
-             return meth->setError("Byte cannot be greater than 0xff.");
-         }
-         return (ObjString::createFromByte(meth->vm, (u8)byte));
-     }}};
+namespace Cardinal {
 
-inline primitiveFuncList stringMetaFuncs = {
-    sizeof(stringMetaMethods) / sizeof(stringMetaMethods[0]),
-    stringMetaMethods};
+CRD_CODE primitiveMap mapMetaMethods[] = {
+    {"new()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return OBJ_VAL(ObjMap::create(meth->vm));
+    }}};
 
-inline primitiveMap stringMethods[] = {
-    {"byteAt_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjString* string = AS_STRING(args[0]);
-         u32 index = Validation::validateIndex(meth, args[1], string->length, "Index");
-         if (index == u32_max) return NULL_VAL;
-         return NUM_VAL((u8)string->value[index]);
-     }},
-    {"byteCount_", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return NUM_VAL(AS_STRING(args[0])->length);
-     }},
-    {"codePointAt_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjString* string = AS_STRING(args[0]);
-         u32 index = Validation::validateIndex(meth, args[1], string->length, "Index");
-         if (index == u32_max) return NULL_VAL;
-         // If we are in the middle of a UTF-8 sequence, indicate that.
-         const u8* bytes = (u8*)string->value;
-         if ((bytes[index] & 0xc0) == 0x80) return NUM_VAL(-1);
-         // Decode the UTF-8 sequence.
-         return NUM_VAL(UTF8Coder::decode((u8*)string->value + index,
-                                          string->length - index));
-     }},
-    {"contains(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
-         ObjString* string = AS_STRING(args[0]);
-         ObjString* search = AS_STRING(args[1]);
-         return BOOL_VAL(string->find(search, 0) != u32_max);
-     }},
-    {"endsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
-         ObjString* string = AS_STRING(args[0]);
-         ObjString* search = AS_STRING(args[1]);
-         // Edge case: If the search string is longer then return false right away.
-         if (search->length > string->length) return FALSE_VAL;
-         return BOOL_VAL(memcmp(string->value + string->length - search->length,
-                                search->value, search->length) == 0);
-     }},
-    {"indexOf(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
-         ObjString* string = AS_STRING(args[0]);
-         ObjString* search = AS_STRING(args[1]);
-         u32 index = string->find(search, 0);
-         return NUM_VAL(index == u32_max ? -1 : (int)index);
-     }},
-    {"indexOf(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
-         ObjString* string = AS_STRING(args[0]);
-         ObjString* search = AS_STRING(args[1]);
-         u32 start = Validation::validateIndex(meth, args[2], string->length, "Start");
-         if (start == u32_max) return NULL_VAL;
-         u32 index = string->find(search, start);
-         return NUM_VAL(index == u32_max ? -1 : (int)index);
-     }},
-    {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjString* string = AS_STRING(args[0]);
-         // If we're starting the iteration, return the first index.
-         if (IS_NULL(args[1])) {
-             if (string->length == 0) return FALSE_VAL;
-             return NUM_VAL(0);
-         }
-         if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
-         if (AS_NUM(args[1]) < 0) return FALSE_VAL;
-         u32 index = (u32)AS_NUM(args[1]);
-         // Advance to the beginning of the next UTF-8 sequence.
-         do {
-             index++;
-             if (index >= string->length) return FALSE_VAL;
-         } while ((string->value[index] & 0xc0) == 0x80);
-         return NUM_VAL(index);
-     }},
-    {"iterateByte_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjString* string = AS_STRING(args[0]);
-         // If we're starting the iteration, return the first index.
-         if (IS_NULL(args[1])) {
-             if (string->length == 0) return FALSE_VAL;
-             return NUM_VAL(0);
-         }
-         if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
-         if (AS_NUM(args[1]) < 0) return FALSE_VAL;
-         u32 index = (u32)AS_NUM(args[1]);
-         // Advance to the next byte.
-         index++;
-         if (index >= string->length) return FALSE_VAL;
-         return NUM_VAL(index);
-     }},
-    {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjString* string = AS_STRING(args[0]);
-         u32 index = Validation::validateIndex(meth, args[1], string->length, "Iterator");
-         if (index == u32_max) return NULL_VAL;
-         return (string->createCodePointAt(meth->vm, index));
-     }},
-    {"startsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
-         ObjString* string = AS_STRING(args[0]);
-         ObjString* search = AS_STRING(args[1]);
-         // Edge case: If the search string is longer then return false right away.
-         if (search->length > string->length) return FALSE_VAL;
-         return BOOL_VAL(memcmp(string->value, search->value, search->length) == 0);
-     }},
-    {"+(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateString(meth, args[1], "Right operand")) return NULL_VAL;
-         return (ObjString::format(meth->vm, "@@", args[0], args[1]));
-     }},
+CRD_CODE primitiveMap mapMethods[] = {
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjString* string = AS_STRING(args[0]);
-         if (IS_NUM(args[1])) {
-             int index = Validation::validateIndex(meth, args[1], string->length, "Subscript");
-             if (index == -1) return NULL_VAL;
-             return (string->createCodePointAt(meth->vm, index));
-         }
-         if (!IS_RANGE(args[1])) {
-             return meth->setError("Subscript must be a number or a range.");
-         }
-         int step;
-         u32 count = string->length;
-         int start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
-         if (start == -1) return NULL_VAL;
-         return (string->createFromRange(meth->vm, start, count, step));
-     }},
+        if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
+        ObjMap* map = AS_MAP(args[0]);
+        Value value = map->get(args[1]);
+        if (IS_UNDEFINED(value)) return NULL_VAL;
+        return (value);
+    }},
+    {"[_]=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
+        AS_MAP(args[0])->set(meth->vm, args[1], args[2]);
+        return (args[2]);
+    }},
+    // Adds an entry to the map and then returns the map itself. This is called by
+    // the compiler when compiling map literals instead of using [_]=(_) to
+    // minimize stack churn.
+    {"addCore_(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
+        AS_MAP(args[0])->set(meth->vm, args[1], args[2]);
+        // Return the map itself.
+        return (args[0]);
+    }},
+    {"clear()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        AS_MAP(args[0])->clear(meth->vm);
+        return NULL_VAL;
+    }},
+    {"containsKey(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
+        return BOOL_VAL(!IS_UNDEFINED(AS_MAP(args[0])->get(args[1])));
+    }},
+    {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return NUM_VAL(AS_MAP(args[0])->count);
+    }},
+    {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjMap* map = AS_MAP(args[0]);
+        if (map->count == 0) return FALSE_VAL;
+        // If we're starting the iteration, start at the first used entry.
+        u32 index = 0;
+        // Otherwise, start one past the last entry we stopped at.
+        if (!IS_NULL(args[1])) {
+            if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
+            if (AS_NUM(args[1]) < 0) return FALSE_VAL;
+            index = (u32)AS_NUM(args[1]);
+            if (index >= map->capacity) return FALSE_VAL;
+            // Advance the iterator.
+            index++;
+        }
+        // Find a used entry, if any.
+        for (; index < map->capacity; index++) {
+            if (!IS_UNDEFINED(map->entries[index].key)) return NUM_VAL(index);
+        }
+        // If we get here, walked all of the entries.
+        return FALSE_VAL;
+    }},
+    {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
+        return (AS_MAP(args[0])->removeKey(meth->vm, args[1]));
+    }},
+    {"keyIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjMap* map = AS_MAP(args[0]);
+        u32 index = Validation::validateIndex(meth, args[1], map->capacity, "Iterator");
+        if (index == u32_max) return NULL_VAL;
+        MapEntry* entry = &map->entries[index];
+        if (IS_UNDEFINED(entry->key)) {
+            return meth->setError("Invalid map iterator.");
+        }
+        return (entry->key);
+    }},
+    {"valueIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjMap* map = AS_MAP(args[0]);
+        u32 index = Validation::validateIndex(meth, args[1], map->capacity, "Iterator");
+        if (index == u32_max) return NULL_VAL;
+        MapEntry* entry = &map->entries[index];
+        if (IS_UNDEFINED(entry->key)) {
+            return meth->setError("Invalid map iterator.");
+        }
+        return (entry->value);
+    }}};
+
+CRD_CODE primitiveFuncList mapFuncs = {
+    sizeof(mapMethods) / sizeof(mapMethods[0]),
+    mapMethods};
+
+CRD_CODE primitiveFuncList mapMetaFuncs = {
+    sizeof(mapMetaMethods) / sizeof(mapMetaMethods[0]),
+    mapMetaMethods};
+
+CRD_CODE extern void initialize_core_map(CoreInterface* core) {
+    core->vm->mapClass = core->setupBaseClass("Map", mapFuncs, mapMetaFuncs, core->empty);
+}
+
+} // namespace Cardinal// END FILE "core_map.cpp"
+// BEGIN FILE "core_null.cpp"
+
+
+namespace Cardinal {
+
+CRD_CODE primitiveMap nullMethods[] = {
+    {"!", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return (TRUE_VAL);
+    }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return (args[0]);
-     }}};
+        return (CONST_STRING(meth->vm, "null"));
+    }}};
 
-inline primitiveFuncList stringFuncs = {
-    sizeof(stringMethods) / sizeof(stringMethods[0]),
-    stringMethods};
+CRD_CODE primitiveFuncList nullFuncs = {
+    sizeof(nullMethods) / sizeof(nullMethods[0]),
+    nullMethods};
 
-inline void initialize_core_string(CoreInterface* core) {
-    core->vm->stringClass = core->setupBaseClass("String", stringFuncs, stringMetaFuncs, core->empty);
-}// END FILE "core_string.cpp"
+CRD_CODE extern void initialize_core_null(CoreInterface* core) {
+    core->vm->nullClass = core->setupBaseClass("Null", nullFuncs, core->empty, core->empty);
+}
+
+} // namespace Cardinal// END FILE "core_null.cpp"
 // BEGIN FILE "core_system.cpp"
 
 
 #include <ctime>
 
-inline primitiveMap systemMeta[] = {
-    {"clock", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return NUM_VAL((double)clock() / CLOCKS_PER_SEC);
-     }},
-    {"gc()", [](PrimitiveInterface* meth, Value* args) -> Value {
-         meth->vm->gc.collectGarbage(meth->vm);
-         return NULL_VAL;
-     }},
-    {"writeString_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (meth->writeFn != NULL) meth->writeFn(AS_CSTRING(args[1]));
-         return (args[1]);
-     }}};
+namespace Cardinal {
 
-inline primitiveFuncList systemMetaFuncs = {
+CRD_CODE primitiveMap systemMeta[] = {
+    {"clock", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return NUM_VAL((double)clock() / CLOCKS_PER_SEC);
+    }},
+    {"gc()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        meth->vm->gc.collectGarbage(meth->vm);
+        return NULL_VAL;
+    }},
+    {"writeString_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (meth->writeFn != NULL) meth->writeFn(AS_CSTRING(args[1]));
+        return (args[1]);
+    }}};
+
+CRD_CODE primitiveFuncList systemMetaFuncs = {
     sizeof(systemMeta) / sizeof(systemMeta[0]),
     systemMeta};
 
-inline void initialize_core_system(CoreInterface* core) {
+CRD_CODE extern void initialize_core_system(CoreInterface* core) {
     core->setupBaseClass("System", core->empty, systemMetaFuncs, core->empty);
 }
 
-inline primitiveMap metamMeta[] = {
+CRD_CODE primitiveMap metamMeta[] = {
     {"compile_(_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateString(meth, args[1], "Source code")) return NULL_VAL;
-         if (!Validation::validateBool(meth, args[2], "isExpression")) return NULL_VAL;
-         if (!Validation::validateBool(meth, args[3], "PrintErrors")) return NULL_VAL;
-         // Look up the module surrounding the callsite. This is brittle. The -2 walks
-         // up the callstack assuming that the meta module has one level of
-         // indirection before hitting the user's code. Any change to meta may require
-         // this constant to be tweaked.
-         ObjFiber* currentFiber = meth->vm->fiber;
-         ObjFn* fn = currentFiber->frames[currentFiber->numFrames - 2].closure->fn;
-         ObjString* module = fn->module->name;
-         ObjClosure* closure = meth->vm->compileSource(module->value, AS_CSTRING(args[1]), AS_BOOL(args[2]), AS_BOOL(args[3]));
-         // Return the result. We can't use the public API for this since we have a
-         // bare ObjClosure*.
-         return (closure == nullptr) ? NULL_VAL : OBJ_VAL(closure);
-     }},
+        if (!Validation::validateString(meth, args[1], "Source code")) return NULL_VAL;
+        if (!Validation::validateBool(meth, args[2], "isExpression")) return NULL_VAL;
+        if (!Validation::validateBool(meth, args[3], "PrintErrors")) return NULL_VAL;
+        // Look up the module surrounding the callsite. This is brittle. The -2 walks
+        // up the callstack assuming that the meta module has one level of
+        // indirection before hitting the user's code. Any change to meta may require
+        // this constant to be tweaked.
+        ObjFiber* currentFiber = meth->vm->fiber;
+        ObjFn* fn = currentFiber->frames[currentFiber->numFrames - 2].closure->fn;
+        ObjString* module = fn->module->name;
+        ObjClosure* closure = meth->vm->compileSource(module->value, AS_CSTRING(args[1]), AS_BOOL(args[2]), AS_BOOL(args[3]));
+        // Return the result. We can't use the public API for this since we have a
+        // bare ObjClosure*.
+        return (closure == nullptr) ? NULL_VAL : OBJ_VAL(closure);
+    }},
     {"getModuleVariables_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-         Value moduleValue = meth->vm->modules->get(args[1]);
-         if (IS_UNDEFINED(moduleValue)) return NULL_VAL;
-         ObjModule* module = AS_MODULE(moduleValue);
-         ObjList* names = ObjList::create(meth->vm, module->variableNames.count);
-         // Initialize the elements to null in case a collection happens when we
-         // allocate the strings below.
-         for (int i = 0; i < names->elements.count; i++) names->elements.data[i] = NULL_VAL;
-         for (int i = 0; i < names->elements.count; i++) {
-             names->elements.data[i] = OBJ_VAL(module->variableNames.data[i]);
-         }
-         return OBJ_VAL(names);
-     }}};
+        if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
+        Value moduleValue = meth->vm->modules->get(args[1]);
+        if (IS_UNDEFINED(moduleValue)) return NULL_VAL;
+        ObjModule* module = AS_MODULE(moduleValue);
+        ObjList* names = ObjList::create(meth->vm, module->variableNames.count);
+        // Initialize the elements to null in case a collection happens when we
+        // allocate the strings below.
+        for (int i = 0; i < names->elements.count; i++) names->elements.data[i] = NULL_VAL;
+        for (int i = 0; i < names->elements.count; i++) {
+            names->elements.data[i] = OBJ_VAL(module->variableNames.data[i]);
+        }
+        return OBJ_VAL(names);
+    }}};
 
-inline primitiveFuncList metaMetaFuncs = {
+CRD_CODE primitiveFuncList metaMetaFuncs = {
     sizeof(metamMeta) / sizeof(metamMeta[0]),
     metamMeta};
 
-inline void initialize_core_meta(CoreInterface* core) {
+CRD_CODE extern void initialize_core_meta(CoreInterface* core) {
     core->setupBaseClass("Meta", core->empty, metaMetaFuncs, core->empty);
-}// END FILE "core_system.cpp"
-// BEGIN FILE "validation.cpp"
-#include <cmath>
-
-
-/**********************************************************
- * VALIDATION
- **********************************************************
- */
-
-// Validates that [value] is an integer within `[0, count)`. Also allows
-// negative indices which map backwards from the end. Returns the valid positive
-// index value. If invalid, reports an error and returns `u32_max`.
-inline u32 Validation::validateIndexValue(PrimitiveInterface* vm, u32 count, 
-                                double value, const char* argName) {
-    if (!Validation::validateIntValue(vm, value, argName)) return u32_max;
-    // Negative indices count from the end.
-    if (value < 0) value = count + value;
-    // Check bounds.
-    if (value >= 0 && value < count) return (u32)value;
-    vm->setErrorFormat("$ out of bounds.", argName);
-    return u32_max;
 }
 
-inline bool Validation::validateFn(PrimitiveInterface* vm, Value arg, const char* argName) {
-    if (IS_CLOSURE(arg)) return true;
-    vm->setErrorFormat("$ must be a function.", argName);
-    return false;
-}
-
-inline bool Validation::validateNum(PrimitiveInterface* vm, Value arg, const char* argName) {
-    if (IS_NUM(arg)) return true;
-    vm->setErrorFormat("$ must be a number.", argName);
-    return false;
-}
-
-inline bool Validation::validateBool(PrimitiveInterface* vm, Value arg, const char* argName) {
-    if (IS_BOOL(arg)) return true;
-    vm->setErrorFormat("$ must be a bool.", argName);
-    return false;
-}
-
-inline bool Validation::validateIntValue(PrimitiveInterface* vm, double value, const char* argName) {
-    if (trunc(value) == value) return true;
-    vm->setErrorFormat("$ must be an integer.", argName);
-    return false;
-}
-
-inline bool Validation::validateInt(PrimitiveInterface* meth, Value arg, const char* argName) {
-    // Make sure it's a number first.
-    if (!Validation::Validation::validateNum(meth, arg, argName)) return false;
-    return Validation::validateIntValue(meth, AS_NUM(arg), argName);
-}
-
-inline bool Validation::validateKey(PrimitiveInterface* vm, Value arg) {
-    if (ObjMap::isValidKey(arg)) return true;
-    vm->setError("Key must be a value type.");
-    return false;
-}
-
-inline u32 Validation::validateIndex(PrimitiveInterface* meth, Value arg, u32 count,
-                  const char* argName) {
-    if (!Validation::Validation::validateNum(meth, arg, argName)) return u32_max;
-    return Validation::validateIndexValue(meth, count, AS_NUM(arg), argName);
-}
-
-inline bool Validation::validateString(PrimitiveInterface* vm, Value arg, const char* argName) {
-    if (IS_STRING(arg)) return true;
-    vm->setErrorFormat("$ must be a string.", argName);
-    return false;
-}
-
-inline u32 Validation::calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length,
-                   int* step) {
-    *step = 0;
-    // Edge case: an empty range is allowed at the end of a sequence. This way,
-    // list[0..-1] and list[0...list.count] can be used to copy a list even when
-    // empty.
-    if (range->from == *length &&
-        range->to == (range->isInclusive ? -1.0 : (double)*length)) {
-        *length = 0;
-        return 0;
-    }
-    u32 from = Validation::validateIndexValue(vm, *length, range->from, "Range start");
-    if (from == u32_max) return u32_max;
-    // Bounds check the end manually to handle exclusive ranges.
-    double value = range->to;
-    if (!Validation::validateIntValue(vm, value, "Range end")) return u32_max;
-    // Negative indices count from the end.
-    if (value < 0) value = *length + value;
-    // Convert the exclusive range to an inclusive one.
-    if (!range->isInclusive) {
-        // An exclusive range with the same start and end points is empty.
-        if (value == from) {
-            *length = 0;
-            return from;
-        }
-        // Shift the endpoint to make it inclusive, handling both increasing and
-        // decreasing ranges.
-        value += value >= from ? -1 : 1;
-    }
-    // Check bounds.
-    if (value < 0 || value >= *length) {
-        vm->setError("Range end out of bounds.");
-        return u32_max;
-    }
-    u32 to = (u32)value;
-    *length = abs((int)(from - to)) + 1;
-    *step = from < to ? 1 : -1;
-    return from;
-}
-// END FILE "validation.cpp"
+} // namespace Cardinal// END FILE "core_system.cpp"
 // BEGIN FILE "foreign.cpp"
 
+
+namespace Cardinal {
 
 /**********************************************************
  * FOREIGN INTERFACE 
  *      [CALLING C FROM CARDINAL]
  *      [STORING C DATA]
  **********************************************************
- */
+*/
 
-static ObjModule* getCheckedModule(CardinalInterpreter* vm, const char* module) {
+CRD_CODE static ObjModule* getCheckedModule(CardinalInterpreter* vm, const char* module) {
     ASSERT(name != nullptr, "Variable name cannot be nullptr.");
     if (module == nullptr) return vm->getModule(NULL_VAL);
     Value moduleName = ObjString::format(vm, "$", module);
@@ -7948,13 +4299,13 @@ static ObjModule* getCheckedModule(CardinalInterpreter* vm, const char* module) 
     return moduleObj;
 }
 
-inline void CardinalForeignInterface::foreignClass(const char* module, 
+CRD_CODE void CardinalForeignInterface::foreignClass(const char* module, 
             const char* className, CardinalForeignClassMethods methods) {
     ObjModule* mod = getCheckedModule(this->vm, module);
     mod->defineForeignClass(this->vm, className, methods);
 }
 
-inline void CardinalForeignInterface::foreignMethod(const char* module, const char* className, 
+CRD_CODE void CardinalForeignInterface::foreignMethod(const char* module, const char* className, 
             bool isStatic, const char* signature, CardinalForeignMethodFn func) {
     int symbol = this->vm->methodNames.ensure(this->vm, signature, strlen(signature));
     ObjModule* mod = getCheckedModule(this->vm, module);
@@ -7965,71 +4316,71 @@ inline void CardinalForeignInterface::foreignMethod(const char* module, const ch
  * FOREIGN INTERFACE 
  *      [CALLING CARDINAL FROM C]
  **********************************************************
- */
+*/
 
-inline CardinalFunction CardinalMethodHandler::createCallHandle(const char* signature) {
+CRD_CODE CardinalFunction CardinalMethodHandler::createCallHandle(const char* signature) {
     ASSERT(signature != nullptr, "Signature cannot be nullptr.");
     CardinalHandle* handle = this->vm->makeHandle(OBJ_VAL(this->vm->createFunctionCall(signature)));
     return CardinalFunction(this->vm, handle);
 }
 
-inline bool CardinalMethodHandler::hasModule(const char* module) {
+CRD_CODE bool CardinalMethodHandler::hasModule(const char* module) {
     return getCheckedModule(this->vm, module) != nullptr;
 }
 
-inline bool CardinalMethodHandler::hasVariable(const char* module, const char* name) {
+CRD_CODE bool CardinalMethodHandler::hasVariable(const char* module, const char* name) {
     ObjModule* moduleObj = getCheckedModule(this->vm, module);
     int variableSlot = moduleObj->variableNames.find(name, strlen(name));
     return variableSlot != -1;
 }
 
-inline CardinalValue CardinalMethodHandler::getVariable(const char* module, const char* name) {
+CRD_CODE CardinalValue CardinalMethodHandler::getVariable(const char* module, const char* name) {
     ObjModule* moduleObj = getCheckedModule(this->vm, module);
     int variableSlot = moduleObj->variableNames.find(name, strlen(name));
     ASSERT(variableSlot != -1, "Could not find variable.");
     return {this->vm->makeHandle(moduleObj->variables.data[variableSlot]), this->vm};
 }
 
-inline double CardinalMethodHandler::getSlotNum(int slot) {
+CRD_CODE double CardinalMethodHandler::getSlotNum(int slot) {
     return AS_NUM(this->args->args[slot]);
 }
 
-inline bool CardinalMethodHandler::getSlotBool(int slot) {
+CRD_CODE bool CardinalMethodHandler::getSlotBool(int slot) {
     return AS_BOOL(this->args->args[slot]);
 }
 
-inline CardinalValue CardinalMethodHandler::getSlotValue(int slot) {
+CRD_CODE CardinalValue CardinalMethodHandler::getSlotValue(int slot) {
     return {this->vm->makeHandle(this->args->args[slot]), this->vm};
 }
 
-inline void CardinalMethodHandler::setReturn(double val) {
+CRD_CODE void CardinalMethodHandler::setReturn(double val) {
     this->args->args[0] = NUM_VAL(val);
 }
 
-inline void CardinalMethodHandler::setReturn(bool val) {
+CRD_CODE void CardinalMethodHandler::setReturn(bool val) {
     this->args->args[0] = BOOL_VAL(val);
 }
 
-inline void CardinalMethodHandler::setReturn() {
+CRD_CODE void CardinalMethodHandler::setReturn() {
     this->args->args[0] = NULL_VAL;
 }
 
-inline void CardinalMethodHandler::setReturn(const char* param, int length) {
+CRD_CODE void CardinalMethodHandler::setReturn(const char* param, int length) {
     this->args->args[0] = ObjString::create(vm, param, length);
 }
 
-inline void CardinalMethodHandler::setReturn(CardinalValue* param) {
+CRD_CODE void CardinalMethodHandler::setReturn(CardinalValue* param) {
     this->args->args[0] = param->obj->value;
 }
 
-inline CardinalValue CardinalMethodHandler::initForeign(int size) {
+CRD_CODE CardinalValue CardinalMethodHandler::initForeign(int size) {
     ObjClass* classObj = AS_CLASS(this->args->args[0]);
     ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
     ObjForeign* foreign = ObjForeign::create(vm, classObj, size);
     return {this->vm->makeHandle(OBJ_VAL(foreign)), this->vm};
 }
 
-inline void CardinalMethodHandler::interpret(const char* sourcePath, const char* source) {
+CRD_CODE void CardinalMethodHandler::interpret(const char* sourcePath, const char* source) {
     ObjFiber* current = this->vm->fiber;
     this->vm->interpret(sourcePath, source);
     this->vm->fiber = current;
@@ -8038,9 +4389,9 @@ inline void CardinalMethodHandler::interpret(const char* sourcePath, const char*
 /**********************************************************
  * CARDINAL VALUE
  **********************************************************
- */
+*/
 
-inline void CardinalValue::release() {
+CRD_CODE void CardinalValue::release() {
     if (this->obj == nullptr) return;
     CardinalHandle* handle = this->obj;
     // Update the VM's head pointer if we're releasing the first handle.
@@ -8057,42 +4408,42 @@ inline void CardinalValue::release() {
     this->obj = nullptr;
 }
 
-inline bool CardinalValue::getBool() {
+CRD_CODE bool CardinalValue::getBool() {
     return AS_BOOL(this->obj->value);
 }
 
-inline const char* CardinalValue::getBytes(int* length) {
+CRD_CODE const char* CardinalValue::getBytes(int* length) {
     *length = AS_STRING(this->obj->value)->length;
     return AS_CSTRING(this->obj->value);
 }
 
-inline double CardinalValue::getNum() {
+CRD_CODE double CardinalValue::getNum() {
     return AS_NUM(this->obj->value);
 }
 
-inline void* CardinalValue::getForeign() {
+CRD_CODE void* CardinalValue::getForeign() {
     return AS_FOREIGN(this->obj->value)->data;
 }
 
-inline void CardinalValue::makeList(int size) {
+CRD_CODE void CardinalValue::makeList(int size) {
     this->obj->value = OBJ_VAL(ObjList::create(this->vm, size));
 }
 
-inline void CardinalValue::makeMap() {
+CRD_CODE void CardinalValue::makeMap() {
     this->obj->value = OBJ_VAL(ObjMap::create(this->vm));
 }
 
 /**********************************************************
  * CARDINAL FUNCTION
  **********************************************************
- */
+*/
 
-inline CardinalFunction::CardinalFunction(CardinalInterpreter* vm, CardinalHandle* val) {
+CRD_CODE CardinalFunction::CardinalFunction(CardinalInterpreter* vm, CardinalHandle* val) {
     this->obj = val;
     this->vm = vm;
 }
 
-inline LangResult CardinalFunction::call() {
+CRD_CODE LangResult CardinalFunction::call() {
     ObjFiber* handle = AS_FIBER(this->obj->value);
     ObjFiber* current = this->vm->fiber;
     LangResult result = this->vm->runInterpreter(handle);
@@ -8112,432 +4463,1375 @@ inline LangResult CardinalFunction::call() {
     return result;
 }
 
-inline void CardinalFunction::pushSlot(double param) {
+CRD_CODE void CardinalFunction::pushSlot(double param) {
     AS_FIBER(this->obj->value)->pushStack(NUM_VAL(param));
 }
 
-inline void CardinalFunction::pushSlot(bool param) {
+CRD_CODE void CardinalFunction::pushSlot(bool param) {
     AS_FIBER(this->obj->value)->pushStack(BOOL_VAL(param));
 }
 
-inline void CardinalFunction::pushSlot() {
+CRD_CODE void CardinalFunction::pushSlot() {
     AS_FIBER(this->obj->value)->pushStack(NULL_VAL);
 }
 
-inline void CardinalFunction::pushSlot(const char* bytes, int length) {
+CRD_CODE void CardinalFunction::pushSlot(const char* bytes, int length) {
     AS_FIBER(this->obj->value)->pushStack(ObjString::create(vm, bytes, length));
 }
 
-inline void CardinalFunction::pushSlot(CardinalValue* param) {
+CRD_CODE void CardinalFunction::pushSlot(CardinalValue* param) {
     AS_FIBER(this->obj->value)->pushStack(param->obj->value);
 }
 
-inline CardinalValue CardinalFunction::getResult() {
+CRD_CODE CardinalValue CardinalFunction::getResult() {
     CardinalHandle* handle = this->vm->makeHandle(AS_FIBER(this->obj->value)->stackTop[0]);
     return {handle, this->vm};
 }
 
-inline double CardinalFunction::getResultNum() {
+CRD_CODE double CardinalFunction::getResultNum() {
     return AS_NUM(AS_FIBER(this->obj->value)->stackTop[0]);
 }
 
-inline bool CardinalFunction::getResultBool() {
+CRD_CODE bool CardinalFunction::getResultBool() {
     return AS_NUM(AS_FIBER(this->obj->value)->stackTop[0]);
-}// END FILE "foreign.cpp"
+}
+
+} // namespace Cardinal// END FILE "foreign.cpp"
 // BEGIN FILE "garbage.cpp"
 
+// BEGIN FILE "compiler.h"
+
+// BEGIN FILE "statements.h"
+
+// BEGIN FILE "variables.h"
+
+// BEGIN FILE "codegen.h"
+
+
+namespace Cardinal {
+class Parser;
+
+class CodeGenerator {
+public:
+    CodeGenerator();
+    void init(Parser* parser, CardinalInterpreter* obj);
+
+    void setFunction(ObjFn* fn);
+
+    int emitByte(int byte);
+    // Emits one bytecode instruction.
+    void emitOp(Code instruction);
+    // Emits one 16-bit argument, which will be written big endian.
+    void emitShort(int arg);
+    // Emits one bytecode instruction followed by a 8-bit argument. Returns the
+    // index of the argument in the bytecode.
+    int emitByteArg(Code instruction, int arg);
+    // Emits one bytecode instruction followed by a 16-bit argument, which will be
+    // written big endian.
+    void emitShortArg(Code instruction, int arg);
+    // Emits [instruction] followed by a placeholder for a jump offset. The
+    // placeholder can be patched by calling [jumpPatch]. Returns the index of the
+    // placeholder.
+    int emitJump(Code instruction);
+    // Replaces the placeholder argument for a previous CODE_JUMP or CODE_JUMP_IF
+    // instruction with an offset that jumps to the current end of bytecode.
+    void patchJump(int offset);
+    // Compiles a method call with [numArgs] for a method with [name] with [length].
+    void callMethod(int numArgs, const char* name, int length);
+    // Creates a new constant for the current value and emits the bytecode to load
+    // it from the constant table.
+    void emitConstant(Value value);
+    // Load a local variable from slot [slot]
+    void loadLocal(int slot);
+    // Adds [constant] to the constant pool and returns its index.
+    int addConstant(Value constant);
+
+    void popSlots(int popped);
+
+    // The function being compiled.
+    ObjFn* fn = nullptr;
+    // The constants for the function being compiled.
+    ObjMap* constants = nullptr;
+private:
+    CardinalInterpreter* obj;
+    Parser* parser;
+
+    // The current number of slots (locals and temporaries) in use.
+    //
+    // We use this and maxSlots to track the maximum number of additional slots
+    // a function may need while executing. When the function is called, the
+    // fiber will check to ensure its stack has enough room to cover that worst
+    // case and grow the stack if needed.
+    //
+    // This value here doesn't include parameters to the function. Since those
+    // are already pushed onto the stack by the caller and tracked there, we
+    // don't need to double count them here.
+    int numSlots = 1;
+
+    // The maximum number of distinct constants that a function can contain. This
+    // value is explicit in the bytecode since `CODE_CONSTANT` only takes a single
+    // two-byte argument.
+    static const int MAX_CONSTANTS = (1 << 16);
+
+    // The maximum distance a CODE_JUMP or CODE_JUMP_IF instruction can move the
+    // instruction pointer.
+    static const int MAX_JUMP = (1 << 16);
+};
+} // namespace Cardinal// END FILE "codegen.h"
+
+namespace Cardinal {
+class Compiler;
+
+// The different signature syntaxes for different kinds of methods.
+enum SignatureType {
+    // A name followed by a (possibly empty) parenthesized parameter list. Also
+    // used for binary operators.
+    SIG_METHOD,
+    // Just a name. Also used for unary operators.
+    SIG_GETTER,
+    // A name followed by "=".
+    SIG_SETTER,
+    // A square bracketed parameter list.
+    SIG_SUBSCRIPT,
+    // A square bracketed parameter list followed by "=".
+    SIG_SUBSCRIPT_SETTER,
+    // A constructor initializer function. This has a distinct signature to
+    // prevent it from being invoked directly outside of the constructor on the
+    // metaclass.
+    SIG_INITIALIZER
+};
+
+struct Signature {
+    const char* name;
+    int length;
+    SignatureType type;
+    int arity;
+    Compiler* comp;
+
+    // The maximum number of arguments that can be passed to a method. Note that
+    // this limitation is hardcoded in other places in the VM, in particular, the
+    // `CODE_CALL_XX` instructions assume a certain maximum number.
+    static const int MAX_PARAMETERS = 16;
+    // The maximum name of a method, not including the signature. This is an
+    // arbitrary but enforced maximum just so we know how long the method name
+    // strings need to be in the parser.
+    static const int MAX_METHOD_NAME = 64;
+
+    // The maximum length of a method signature. Signatures look like:
+    //         foo          // Getter.
+    //         foo()        // No-argument method.
+    //         foo(_)       // One-argument method.
+    //         foo(_,_)     // Two-argument method.
+    //         init foo()   // Constructor initializer.
+    // The maximum signature length takes into account the longest method name, the
+    // maximum number of parameters with separators between them, "init ", and "()".
+    static const int MAX_METHOD_SIGNATURE = (MAX_METHOD_NAME + (MAX_PARAMETERS * 2) + 6);
+
+    Signature(const char* name, int length, SignatureType type, int arity, Compiler* p): name(name), length(length), type(type), arity(arity), comp(p) {};
+    Signature(Compiler* p): comp(p) {}
+    Signature(Compiler*p, SignatureType type);
+
+    void call(Code instruction);
+    // Compiles an (optional) argument list for a method call with [methodSignature]
+    // and then calls it.
+    void methodCall(Code instruction);
+    // Parses a comma-separated list of arguments. Modifies [signature] to include
+    // the arity of the argument list.
+    // Parses the rest of a comma-separated parameter list after the opening
+    // delimeter. Updates `arity` in [signature] with the number of parameters
+    void finishArgOrParamList(bool isArgList = true);
+    // The VM can only handle a certain number of parameters, so check that we
+    // haven't exceeded that and give a usable error. 
+    void validateNumParameters(int numArgs);
+    // Compiles an optional setter parameter in a method [signature].
+    // Returns `true` if it was a setter.
+    bool maybeSetter();
+    // Compiles a call whose name is the previously consumed token. This includes
+    // getters, method calls with arguments, and setter calls.
+    static void namedCall(Compiler* comp, bool canAssign, Code instruction);
+
+    int signatureSymbol();
+    void signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length);
+    void signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length, int numParams, char leftBracket, char rightBracket);
+};
+
+struct Local {
+    // The name of the local variable. This points directly into the original
+    // source code string.
+    const char* name;
+    // The length of the local variable's name.
+    int length;
+    // The depth in the scope chain that this variable was declared at. Zero is
+    // the outermost scope--parameters for a method, or the first local block in
+    // top level code. One is the scope within that, etc.
+    int depth;
+    // If this local variable is being used as an upvalue.
+    bool isUpvalue;
+};
+
+struct CompilerUpvalue {
+    // True if this upvalue is capturing a local variable from the enclosing
+    // function. False if it's capturing an upvalue.
+    bool isLocal;
+    // The index of the local or upvalue being captured in the enclosing function.
+    int index;
+};
+
+// Describes where a variable is declared.
+enum Scope {
+    // A local variable in the current function.
+    SCOPE_LOCAL,
+    // A local variable declared in an enclosing function.
+    SCOPE_UPVALUE,
+    // A top-level module variable.
+    SCOPE_MODULE
+} ;
+
+// A reference to a variable and the scope where it is defined. This contains
+// enough information to emit correct code to load or store the variable.
+struct Variable {
+    // The stack slot, upvalue slot, or module symbol defining the variable.
+    int index;
+    // Where the variable is declared.
+    Scope scope;
+    Compiler* comp;
+
+    Variable(Compiler* comp) : comp(comp) {}
+    // Look up [name] in the current scope to see what variable it refers to.
+    // Returns the variable either in local scope, or the enclosing function's
+    // upvalue list. Does not search the module scope. Returns a variable with
+    // index -1 if not found.
+    Variable(Compiler* comp, const char* name, int length);
+    // Emits the code to load [variable] onto the stack.
+    void loadVariable();
+    // Compiles a read or assignment to [variable].
+    void bareName(bool canAssign);
+    // Look up [name] in the current scope to see what variable it refers to.
+    // Returns the variable either in module scope, local scope, or the enclosing
+    // function's upvalue list. Returns a variable with index -1 if not found.
+    static Variable resolveName(Compiler* comp, const char* name, int length);
+};
+
+// Bookkeeping information for compiling a class definition.
+struct ClassInfo {
+    ClassInfo(CardinalInterpreter* obj) {}
+    // The name of the class.
+    ObjString* name;
+    // Attributes for the class itself
+    ObjMap* classAttributes = nullptr;
+    // Attributes for methods in this class
+    ObjMap* methodAttributes = nullptr;
+    // Symbol table for the fields of the class.
+    SymbolTable fields;
+    // Symbols for the methods defined by the class. Used to detect duplicate
+    // method definitions.
+    Buffer<int> methods;
+    Buffer<int> staticMethods;
+    // True if the class being compiled is a foreign class.
+    bool isForeign;
+    // True if the current method being compiled is static.
+    bool inStatic;
+    // The signature of the method being compiled.
+    Signature* signature;
+
+    // Emit the final ClassAttributes that exists at runtime
+    void emitClassAttributes(Compiler* compiler, CodeGenerator* emit);
+    // Methods are stored as method <-> attributes, so we have to have
+    // an indirection to resolve for methods
+    void emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes);
+    // Emit the attributes in the give map onto the stack
+    void emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes);
+};
+} // namespace Cardinal// END FILE "variables.h"
+
+namespace Cardinal {
+// Returns the number of bytes for the arguments to the instruction 
+// at [ip] in [fn]'s bytecode.
+extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
+
+/************************************************************************
+ * EXPRESSIONS
+ ************************************************************************
+*/
+
+// This table defines all of the parsing rules for the prefix and infix
+// expressions in the grammar. Expressions are parsed using a Pratt parser.
+// See: http://journal.stuffwithstuff.com/2011/03/19/pratt-parsers-expression-parsing-made-easy/
+
+enum Precedence {
+    PREC_NONE,
+    PREC_LOWEST,
+    PREC_ASSIGNMENT,    // =
+    PREC_CONDITIONAL,   // ?:
+    PREC_LOGICAL_OR,    // ||
+    PREC_LOGICAL_AND,   // &&
+    PREC_EQUALITY,      // == !=
+    PREC_IS,            // is
+    PREC_COMPARISON,    // < > <= >=
+    PREC_BITWISE_OR,    // |
+    PREC_BITWISE_XOR,   // ^
+    PREC_BITWISE_AND,   // &
+    PREC_BITWISE_SHIFT, // << >>
+    PREC_RANGE,         // .. ...
+    PREC_TERM,          // + -
+    PREC_FACTOR,        // * / %
+    PREC_UNARY,         // unary - ! ~
+    PREC_CALL,          // . () []
+    PREC_PRIMARY
+};
+
+struct GrammarRule;
+
+typedef void (*GrammarFn)(GrammarRule*, bool canAssign);
+typedef void (*SignatureFn)(GrammarRule*, Signature* signature);
+
+struct GrammarRule {
+    Compiler* comp = nullptr;
+    Parser* parser = nullptr;
+
+    GrammarFn prefix = nullptr;
+    GrammarFn infix = nullptr;
+    SignatureFn method = nullptr;
+    Precedence precedence = PREC_NONE;
+    const char* name = nullptr;
+
+    GrammarRule() {}
+    GrammarRule(GrammarFn prefix, GrammarFn infix, SignatureFn sign, Precedence prec, const char* name):
+        prefix(prefix), infix(infix), method(sign), precedence(prec), name(name) {}
+
+    void init(Compiler* comp);
+
+    static GrammarRule rules[];
+};
+
+/************************************************************************
+ * STATEMENTS & DEFINITIONS
+ ************************************************************************
+*/
+
+class Statement {
+public:
+    Statement(Compiler* compiler);
+    virtual void compile() {}
+protected:
+    Compiler* compiler;
+};
+
+class IfStatement : public Statement {
+public:
+    IfStatement(Compiler* compiler) : Statement(compiler) {};
+    void compile();
+};
+
+// Bookkeeping information for the current loop being compiled.
+class Loop : public Statement {
+public:
+    // Marks the beginning of a loop. Keeps track of the current instruction so we
+    // know what to loop back to at the end of the body.
+    Loop(Compiler* compiler);
+protected:
+    // Emits the [CODE_JUMP_IF] instruction used to test the loop condition and
+    // potentially exit the loop. Keeps track of the instruction so we can patch it
+    // later once we know where the end of the body is.
+    void testExitLoop();
+    // Compiles the body of the loop and tracks its extent so that contained "break"
+    // statements can be handled correctly.
+    void loopBody();
+    // Ends the current innermost loop. Patches up all jumps and breaks now that
+    // we know where the end of the loop is.
+    void endLoop();
+    // Marks the beginning of a loop. Keeps track of the current instruction so we
+    // know what to loop back to at the end of the body.
+    void startLoop();
+    // Index of the argument for the CODE_JUMP_IF instruction used to exit the
+    // loop. Stored so we can patch it once we know where the loop ends.
+    int exitJump;
+    // Index of the first instruction of the body of the loop.
+    int body;
+    // The loop enclosing this one, or NULL if this is the outermost loop.
+    Loop* enclosing;
+    CodeGenerator* emit;
+public:
+    // Index of the instruction that the loop should jump back to.
+    int start;
+    // Depth of the scope(s) that need to be exited if a break is hit inside the
+    // loop.
+    int scopeDepth;
+};
+
+class WhileStatement: public Loop {
+public:
+    WhileStatement(Compiler* compiler) : Loop(compiler) {};
+    void compile();
+};
+
+// A for statement like:
+//     for (i in sequence.expression) {
+//       System.print(i)
+//     }
+// Is compiled to bytecode almost as if the source looked like this:
+//     {
+//       var seq_ = sequence.expression
+//       var iter_
+//       while (iter_ = seq_.iterate(iter_)) {
+//         var i = seq_.iteratorValue(iter_)
+//         System.print(i)
+//       }
+//     }
+// It's not exactly this, because the synthetic variables `seq_` and `iter_`
+// actually get names that aren't valid identfiers, but that's the basic
+// idea.
+// The important parts are:
+// - The sequence expression is only evaluated once.
+// - The .iterate() method is used to advance the iterator and determine if
+//   it should exit the loop.
+// - The .iteratorValue() method is used to get the value at the current
+//   iterator position.
+class ForStatement: public Loop {
+public:
+    ForStatement(Compiler* compiler) : Loop(compiler) {};
+    void compile();
+};
+
+// Compiles a "var" variable definition statement.
+class VariableDefinition : public Statement {
+public:
+    VariableDefinition(Compiler* compiler) : Statement(compiler) {};
+    void compile();
+};
+
+// Compiles an "import" statement.
+// An import compiles to a series of instructions. Given:
+//     import "foo" for Bar, Baz
+// We compile a single IMPORT_MODULE "foo" instruction to load the module
+// itself. When that finishes executing the imported module, it leaves the
+// ObjModule in vm->lastModule. Then, for Bar and Baz, we:
+// * Declare a variable in the current scope with that name.
+// * Emit an IMPORT_VARIABLE instruction to load the variable's value from the
+//   other module.
+// * Compile the code to store that value in the variable in this scope.
+class ImportDefinition : public Statement {
+public:
+    ImportDefinition(Compiler* compiler) : Statement(compiler) {};
+    void compile();
+};
+
+// Compiles a class definition. Assumes the "class" token has already been
+// consumed (along with a possibly preceding "foreign" token).
+class ClassDefinition : public Statement {
+public:
+    ClassDefinition(Compiler* compiler, bool isForeign) : Statement(compiler), isForeign(isForeign) {};
+    void compile();
+    // Creates a matching constructor method for an initializer with [signature]
+    // and [initializerSymbol].
+    // Construction is a two-stage process that involves two separate
+    // methods. There is a static method that allocates a new instance of the class.
+    // It then invokes an initializer method on the new instance, forwarding all of
+    // the constructor arguments to it.
+    // The allocator method always has a fixed implementation:
+    //     CODE_CONSTRUCT - Replace the class in slot 0 with a new instance of it.
+    //     CODE_CALL      - Invoke the initializer on the new instance.
+    // This creates that method and calls the initializer with [initializerSymbol].
+    void createConstructor(Signature* signature, int initializerSymbol);
+    // Loads the enclosing class onto the stack and then binds the function already
+    // on the stack as a method on that class.
+    void defineMethod(Variable classVariable, bool isStatic, int methodSymbol);
+    // Declares a method in the enclosing class with [signature].
+    // Reports an error if a method with that signature is already declared.
+    // Returns the symbol for the method.
+    int declareMethod(Signature* signature, const char* name, int length);
+    // Compiles a method definition inside a class body.
+    // Returns `true` if it compiled successfully, or `false` if the method couldn't
+    // be parsed.
+    bool method(Variable classVariable);
+private:
+    bool isForeign;
+};
+} // namespace Cardinal// END FILE "statements.h"
+// BEGIN FILE "parser.h"
+
+#include <cstdio>
+
+// BEGIN FILE "token.h"
+
+namespace Cardinal {
+enum TokenType {
+    TOKEN_LEFT_PAREN,
+    TOKEN_RIGHT_PAREN,
+    TOKEN_LEFT_BRACKET,
+    TOKEN_RIGHT_BRACKET,
+    TOKEN_LEFT_BRACE,
+    TOKEN_RIGHT_BRACE,
+    TOKEN_COLON,
+    TOKEN_DOT,
+    TOKEN_DOTDOT,
+    TOKEN_DOTDOTDOT,
+    TOKEN_COMMA,
+    TOKEN_STAR,
+    TOKEN_SLASH,
+    TOKEN_PERCENT,
+    TOKEN_HASH,
+    TOKEN_PLUS,
+    TOKEN_MINUS,
+    TOKEN_LTLT,
+    TOKEN_GTGT,
+    TOKEN_PIPE,
+    TOKEN_PIPEPIPE,
+    TOKEN_CARET,
+    TOKEN_AMP,
+    TOKEN_AMPAMP,
+    TOKEN_BANG,
+    TOKEN_TILDE,
+    TOKEN_QUESTION,
+    TOKEN_EQ,
+    TOKEN_LT,
+    TOKEN_GT,
+    TOKEN_LTEQ,
+    TOKEN_GTEQ,
+    TOKEN_EQEQ,
+    TOKEN_BANGEQ,
+
+    TOKEN_BREAK,
+    TOKEN_CONTINUE,
+    TOKEN_CLASS,
+    TOKEN_CONSTRUCT,
+    TOKEN_ELSE,
+    TOKEN_FALSE,
+    TOKEN_FOR,
+    TOKEN_FOREIGN,
+    TOKEN_IF,
+    TOKEN_IMPORT,
+    TOKEN_AS,
+    TOKEN_IN,
+    TOKEN_IS,
+    TOKEN_NULL,
+    TOKEN_RETURN,
+    TOKEN_STATIC,
+    TOKEN_SUPER,
+    TOKEN_THIS,
+    TOKEN_TRUE,
+    TOKEN_VAR,
+    TOKEN_WHILE,
+
+    TOKEN_FIELD,
+    TOKEN_STATIC_FIELD,
+    TOKEN_NAME,
+    TOKEN_NUMBER,
+    // A string literal without any interpolation, or the last section of a
+    // string following the last interpolated expression.
+    TOKEN_STRING,
+    // A portion of a string literal preceding an interpolated expression. This
+    // string:
+    //     "a %(b) c %(d) e"
+    // is tokenized to:
+    //     TOKEN_INTERPOLATION "a "
+    //     TOKEN_NAME          b
+    //     TOKEN_INTERPOLATION " c "
+    //     TOKEN_NAME          d
+    //     TOKEN_STRING        " e"
+    TOKEN_INTERPOLATION,
+    TOKEN_LINE,
+    TOKEN_ERROR,
+    TOKEN_EOF
+};
+} // namespace Cardinal// END FILE "token.h"
+
+namespace Cardinal {
+/************************************************************************
+ * LEXING
+ ************************************************************************
+*/
+
+struct Token {
+    Token() = default;
+    TokenType type = TOKEN_ERROR;
+    // The beginning of the token, pointing directly into the source.
+    const char* start = nullptr;
+    // The length of the token in characters.
+    int length = 0;
+    // The 1-based line where the token appears.
+    int line = 1;
+    // The parsed value if the token is a literal.
+    Value value = NULL_VAL;
+};
+
+struct Keyword {
+    const char* identifier;
+    size_t length;
+    TokenType tokenType;
+};
+
+class Lexer {
+public:
+    // The table of reserved words and their associated token types.
+    static const Keyword keywords[];
+
+    Lexer(CardinalInterpreter* manager, ObjModule* module, const char* source, bool printErrors);
+
+    template<typename... Args>
+    void printError(int line, const char* label,
+                           const char* format, Args... args) {
+        this->hasError = true;
+        if (!this->printErrors) return;
+        // Only report errors if there is a ErrorFn to handle them.
+        if (this->vm->config.errorFn == NULL) return;
+        // Format the label and message.
+        char message[Lexer::ERROR_MESSAGE_SIZE];
+        int length = sprintf(message, "%s: ", label);
+        length += sprintf(message + length, format, args...);
+        ASSERT(length < ERROR_MESSAGE_SIZE, "Error should not exceed buffer.");
+        ObjString* module = this->module->name;
+        const char* module_name = module ? module->value : "<unknown>";
+        this->vm->config.errorFn(LangResult::COMPILE_ERROR,
+                                   module_name, line, message);
+    }
+
+    // Outputs a lexical error.
+    template<typename... Args>
+    void lexError(const char* mes, Args... args) {
+        printError(this->currentLine, "Error", mes, args...);
+    }
+
+    // Returns the current character the parser is sitting on.
+    char nextChar(bool peek=false, int next=0);
+    bool matchChar(char c);
+    // Sets the parser's current token to the given [type] and current character
+    // range.
+    void makeToken(TokenType type);
+    void twoCharToken(char c, TokenType two, TokenType one);
+    // Skips the rest of a block comment.
+    void skipBlockComment();
+    // Reads the next character, which should be a hex digit (0-9, a-f, or A-F) and
+    // returns its numeric value. If the character isn't a hex digit, returns -1.
+    int readHexDigit();
+    // Parses the numeric value of the current token.
+    void makeNumber(bool isHex);
+    // Finishes lexing a hexadecimal number literal.
+    void readHexNumber();
+    // Finishes lexing a number literal.
+    void readNumber();
+    // Finishes lexing an identifier. Handles reserved words.
+    void readName(TokenType type, char firstChar);
+    // Reads [digits] hex digits in a string literal and returns their number value.
+    int readHexEscape(int digits, const char* description);
+    // Reads a hex digit Unicode escape sequence in a string literal.
+    void readUnicodeEscape(Buffer<u8>* string, int length);
+    // Finishes lexing a raw """ """ string literal.
+    void readRawString();
+    // Finishes lexing a string literal.
+    void readString();
+    // Lex the next token and store it in [parser.next].
+    void nextToken();
+
+public:
+    ObjModule* module;
+    const char* source;
+    // The beginning of the currently-being-lexed token in [source].
+    const char* tokenStart;
+    // The current character being lexed in [source].
+    const char* currentChar;
+    // The 1-based line number of [currentChar].
+    int currentLine = 1;
+    // The upcoming token.
+    Token next;
+    // The most recently lexed token.
+    Token current;
+    // The most recently consumed/advanced token.
+    Token previous;
+    // Needed to create String values
+    CardinalInterpreter* vm;
+    // The maximum depth that interpolation can nest. For example, this string has
+    // three levels:
+    //      "outside %(one + "%(two + "%(three)")")"
+    static const int MAX_INTERPOLATION_NESTING = 8;
+    // Tracks the lexing state when tokenizing interpolated strings.
+    // Interpolated strings make the lexer not strictly regular: we don't know
+    // whether a ")" should be treated as a RIGHT_PAREN token or as ending an
+    // interpolated expression unless we know whether we are inside a string
+    // interpolation and how many unmatched "(" there are. This is particularly
+    // complex because interpolation can nest:
+    //     " %( " %( inner ) " ) "
+    // This tracks that state. The parser maintains a stack of ints, one for each
+    // level of current interpolation nesting. Each value is the number of
+    // unmatched "(" that are waiting to be closed.
+    int parens[Lexer::MAX_INTERPOLATION_NESTING];
+    int numParens = 0;
+    // Whether compile errors should be printed to stderr or discarded.
+    bool printErrors;
+    // If a syntax or compile error has occurred.
+    bool hasError = false;
+
+    // The maximum length of an identifier. The only real reason for this limitation
+    // is so that error messages mentioning variables can be stack allocated.
+    static const int MAX_VARIABLE_NAME = 64;
+    // The buffer size used to format a compile error message, excluding the header
+    // with the module name and error location. Using a hardcoded buffer for this
+    // is kind of hairy, but fortunately we can control what the longest possible
+    // message is and handle that. Ideally, we'd use `snprintf()`, but that's not
+    // available in standard C++98.
+    static const int ERROR_MESSAGE_SIZE = (80 + Lexer::MAX_VARIABLE_NAME + 15);
+};
+
+/************************************************************************
+ * PARSING
+ ************************************************************************
+*/
+
+class Compiler;
+
+class Parser {
+public:
+    Parser(CardinalInterpreter* vm, ObjModule* module, const char* source, bool printErrors);
+
+    void nextToken();
+    TokenType peek();
+    TokenType peekNext();
+
+    bool match(TokenType expected);
+    void consume(TokenType expected, const char* errorMessage);
+    bool matchLine();
+    // Discards any newlines starting at the current token.
+    void ignoreNewlines();
+    // Consumes the current token. Emits an error if it is not a newline. Then discards any duplicate newlines following it.
+    void consumeLine(const char* errorMessage);
+    void allowLineBeforeDot();
+    Value consumeLiteral(const char* message);
+    bool matchAttribute(Compiler* comp);
+    int getLine();
+
+    // Outputs a compile or syntax error. This also marks the compilation as having
+    // an error, which ensures that the resulting code will be discarded and never
+    // run. This means that after calling error(), it's fine to generate whatever
+    // invalid bytecode you want since it won't be used.
+    // You'll note that most places that call error() continue to parse and compile
+    // after that. That's so that we can try to find as many compilation errors in
+    // one pass as possible instead of just bailing at the first one.
+    template<typename... Args>
+    void parseError(const char* format, Args... args) {
+        Token* token = &this->lexer.previous;
+        // If the parse error was caused by an error token, the lexer has already
+        // reported it.
+        if (token->type == TOKEN_ERROR) return;
+        if (token->type == TOKEN_LINE) 
+            this->lexer.printError(token->line, "Error at newline", format, args...);
+        else if (token->type == TOKEN_EOF) 
+            this->lexer.printError(token->line, "Error at end of file", format, args...);
+        else {
+            // Make sure we don't exceed the buffer with a very long token.
+            char label[10 + Lexer::MAX_VARIABLE_NAME + 4 + 1];
+            if (token->length <= Lexer::MAX_VARIABLE_NAME) {
+                sprintf(label, "Error at '%.*s'", token->length, token->start);
+            } else {
+                sprintf(label, "Error at '%.*s...'", Lexer::MAX_VARIABLE_NAME, token->start);
+            }
+            this->lexer.printError(token->line, label, format, args...);
+        }
+    }
+    bool hasError();
+    // The most recently lexed token.
+    Token* current;
+    // The most recently consumed/advanced token.
+    Token* previous;
+    // The upcoming token.
+    Token* next;
+private:
+    Lexer lexer;
+};
+} // namespace Cardinal// END FILE "parser.h"
+
+namespace Cardinal {
+// This module defines the compiler. It takes a string of source code
+// and lexes, parses, and compiles it. We use a single-pass compiler. It
+// does not build an actual AST during parsing and then consume that to
+// generate code. Instead, the parser directly emits bytecode.
+//
+// This forces a few restrictions on the grammar and semantics of the language.
+// Things like forward references and arbitrary lookahead are much harder. We
+// get a lot in return for that, though.
+//
+// The implementation is much simpler since we don't need to define a bunch of
+// AST data structures. More so, we don't have to deal with managing memory for
+// AST objects. The compiler does almost no dynamic allocation while running.
+//
+// Compilation is also faster since we don't create a bunch of temporary data
+// structures and destroy them after generating code.
+class Compiler {
+public:
+    Compiler(CardinalInterpreter* obj, bool isMethod = false, Compiler* parent = nullptr, Parser* parser = nullptr);
+
+    void init();
+
+    // Finishes [compiler], which is compiling a function, method, or chunk of top
+    // level code. If there is a parent compiler, then this emits code in the
+    // parent compiler to load the resulting function.
+    ObjFn* finalizeCompilation(const char* name, int length);
+
+    // Compiles [source], a string of source code located in [module], to an
+    // [ObjFn] that will execute that code when invoked. Returns `NULL` if the
+    // source contains any syntax errors.
+    // If [isExpression] is `true`, [source] should be a single expression, and
+    // this compiles it to a function that evaluates and returns that expression.
+    // Otherwise, [source] should be a series of top level statements.
+    // If [printErrors] is `true`, any compile errors are output to stderr.
+    // Otherwise, they are silently discarded.
+    ObjFn* compile(ObjModule* module, const char* source, bool isExpression, bool printErrors);
+    
+    // When a class is defined, its superclass is not known until runtime since
+    // class definitions are just imperative statements. Most of the bytecode for a
+    // a method doesn't care, but there are two places where it matters:
+    //   - To load or store a field, we need to know the index of the field in the
+    //     instance's field array. We need to adjust this so that subclass fields
+    //     are positioned after superclass fields, and we don't know this until the
+    //     superclass is known.
+    //   - Superclass calls need to know which superclass to dispatch to.
+    // We could handle this dynamically, but that adds overhead. Instead, when a
+    // method is bound, we walk the bytecode for the function and patch it up.
+    static void bindMethodCode(ObjClass* classObj, ObjFn* fn);
+
+    // Reaches all of the heap-allocated objects in use by [compiler] (and all of
+    // its parents) so that they are not collected by the GC.
+    void markCompiler() {}
+
+    // Parses an expression. Unlike statements, expressions leave a resulting value on the stack.
+    void expression();
+
+    // Compiles a "definition". These are the statements that bind new variables.
+    // They can only appear at the top level of a block and are prohibited in places
+    // like the non-curly body of an if or while.
+    void definition();
+
+    // Compiles a simple statement. These can only appear at the top-level or
+    // within curly blocks. Simple statements exclude variable binding statements
+    // like "var" and "class" which are not allowed directly in places like the
+    // branches of an "if" statement.
+    // Unlike expressions, statements do not leave a value on the stack.
+    void statement();
+
+    // The main entrypoint for the top-down operator precedence parser.
+    void parsePrecedence(Precedence precedence);
+    
+    GrammarRule* getRule(TokenType type);
+
+    // Parses a block body, after the initial "{" has been consumed.
+    // Returns true if it was a expression body, false if it was a statement body.
+    // (More precisely, returns true if a value was left on the stack. An empty
+    // block returns false.)
+    bool finishBlock();
+    
+    // Parses a method or function body, after the initial "{" has been consumed.
+    // If [Compiler->isInitializer] is `true`, this is the body of a constructor
+    // initializer. In that case, this adds the code to ensure it returns `this`.
+    void finishBody();
+
+    // Loads the receiver of the currently enclosing method. Correctly handles
+    // functions defined inside methods.
+    void loadThis();
+
+    Compiler* getEnclosingClassCompiler();
+    // Pushes the value for a module-level variable implicitly imported from core.
+    void loadCoreVariable(const char* name);
+    // Create a new local variable with [name]. Assumes the current scope is local
+    // and the name is unique.
+    int addLocal(const char* name, int length);
+    // Attempts to look up the name in the local variables of [compiler]. If found,
+    // returns its index, otherwise returns -1.
+    int resolveLocal(const char* name, int length);
+    // Attempts to look up [name] in the functions enclosing the one being compiled
+    // by [compiler]. If found, it adds an upvalue for it to this compiler's list
+    // of upvalues (unless it's already in there) and returns its index. If not
+    // found, returns -1.
+    // If the name is found outside of the immediately enclosing function, this
+    // will flatten the closure and add upvalues to all of the intermediate
+    // functions so that it gets walked down to this one.
+    // If it reaches a method boundary, this stops and returns -1 since methods do
+    // not close over local variables.
+    int findUpvalue(const char* name, int length);
+    // Adds an upvalue to [compiler]'s function with the given properties. Does not
+    // add one if an upvalue for that variable is already in the list. Returns the
+    // index of the upvalue.
+    int addUpvalue(bool isLocal, int index);
+    // Generates code to discard local variables at [depth] or greater. Does *not*
+    // actually undeclare variables or pop any scopes, though. This is called
+    // directly when compiling "break" statements to ditch the local variables
+    // before jumping out of the loop even though they are still in scope *past*
+    // the break instruction.
+    // Returns the number of local variables that were eliminated.
+    int discardLocals(int depth);
+    // Declares a variable in the current scope whose name is the given token.
+    // If [token] is `NULL`, uses the previously consumed token. Returns its symbol.
+    int declareVariable(Token* token);
+    // Parses a name token and declares a variable in the current scope with that
+    // name. Returns its slot.
+    int declareNamedVariable();
+    // Stores a variable with the previously defined symbol in the current scope.
+    void defineVariable(int symbol);
+    // Starts a new local block scope.
+    void pushScope();
+    // Closes the last pushed block scope and discards any local variables declared
+    // in that scope. This should only be called in a statement context where no
+    // temporaries are still on the stack.
+    void popScope();
+
+    // Throw an error if any attributes were found preceding, 
+    // and clear the attributes so the error doesn't keep happening.
+    void disallowAttributes();
+    // Add an attribute to a given group in the compiler attribues map
+    void addToAttributeGroup(Value group, Value key, Value value);
+    // Copy the current attributes stored in the compiler into the method specific
+    // attributes for the current enclosingClass.
+    // This also resets the counter, since the intent is to consume the attributes
+    void copyMethodAttributes(bool isForeign, bool isStatic, const char* fullSignature, i32 length, ClassInfo* encl);
+    // Copy the current attributes stored in the compiler into a destination map
+    // This also resets the counter, since the intent is to consume the attributes
+    void copyAttributes(ObjMap* into);
+
+    // The maximum length of an identifier. The only real reason for this limitation
+    // is so that error messages mentioning variables can be stack allocated.
+    static const int MAX_VARIABLE_NAME = 64;
+
+    // The maximum number of local (i.e. not module level) variables that can be
+    // declared in a single function, method, or chunk of top level code. This is
+    // the maximum number of variables in scope at one time, and spans block scopes.
+    // Note that this limitation is also explicit in the bytecode. Since
+    // `CODE_LOAD_LOCAL` and `CODE_STORE_LOCAL` use a single argument byte to
+    // identify the local, only 256 can be in scope at one time.
+    static const int MAX_LOCALS = 256;
+    // The maximum number of upvalues (i.e. variables from enclosing functions)
+    // that a function can close over.
+    static const int MAX_UPVALUES = 256;
+    // The currently in scope local variables.
+    Local locals[Compiler::MAX_LOCALS];
+    // The number of local variables currently in scope.
+    int numLocals = 1;
+    // The upvalues that this function has captured from outer scopes. The count
+    // of them is stored in [numUpvalues].
+    CompilerUpvalue upvalues[Compiler::MAX_UPVALUES];
+    // The current level of block scope nesting, where zero is no nesting. A -1
+    // here means top-level code is being compiled and there is no block scope
+    // in effect at all. Any variables declared will be module-level.
+    int scopeDepth;
+
+    // The current innermost loop being compiled, or NULL if not in a loop.
+    Loop* loop = nullptr;
+    // If this is a compiler for a method, keeps track of the class enclosing it.
+    ClassInfo* enclosingClass = nullptr;
+    // Whether or not the compiler is for a constructor initializer
+    bool isInitializer = false;
+
+    // The number of attributes seen while parsing.
+    // We track this separately as compile time attributes
+    // are not stored, so we can't rely on attributes->count
+    // to enforce an error message when attributes are used
+    // anywhere other than methods or classes.
+    int numAttributes = 0;
+    // Attributes for the next class or method.
+    ObjMap* attributes = nullptr;
+
+    // The various compiler components
+    CodeGenerator emit;
+    Parser* parser;
+    CardinalInterpreter* obj;
+
+    ObjModule* module;
+    Compiler* parent = nullptr;
+};
+}  // namespace Cardinal// END FILE "compiler.h"
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
     #include <cstdio>
     #include <ctime>
 #endif
 
-inline void GarbageCollector::freeAll(CardinalInterpreter* vm) {
-    Obj* obj = this->first;
-    while (obj != nullptr) {
-        Obj* next = obj->next;
-        this->freeObj(vm, obj);
-        obj = next;
-    }
-    // Free up the GC gray set.
-    vm->config.reallocateFn(this->gray, 0, vm->config.userData);
-}
+namespace Cardinal {
 
-inline void GarbageCollector::collectGarbage(CardinalInterpreter* vm) {
-#if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
-    printf("-- gc --\n");
-    size_t before = this->bytesAllocated;
-    double startTime = (double)clock() / CLOCKS_PER_SEC;
-#endif
-    // Mark all reachable objects.
-    // Reset this. As we mark objects, their size will be counted again so that
-    // we can track how much memory is in use without needing to know the size
-    // of each *freed* object.
-    // This is important because when freeing an unmarked object, we don't always
-    // know how much memory it is using. For example, when freeing an instance,
-    // we need to know its class to know how big it is, but its class may have
-    // already been freed.
-    this->bytesAllocated = 0;
-    this->grayRootObjects(vm);
-    // Now that we have grayed the roots, do a depth-first search over all of the
-    // reachable objects.
-    this->blackenObjects(vm);
-    // Collect the white objects.
-    this->whiteOrFreeObjects(vm);
-    // Calculate the next gc point, this is the current allocation plus
-    // a configured percentage of the current allocation.
-    this->nextGC = this->bytesAllocated + ((this->bytesAllocated * this->heapGrowthPercent) / 100);
-    if (this->nextGC < this->minHeapSize) this->nextGC = this->minHeapSize;
-
-#if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
-    double elapsed = ((double)clock() / CLOCKS_PER_SEC) - startTime;
-    // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
-    // we need a consistent type for the format string.
-    printf("GC %lu before, %lu after (%lu collected), next at %lu. Took %.3fms.\n",
-           (unsigned long)before,
-           (unsigned long)this->bytesAllocated,
-           (unsigned long)(before - this->bytesAllocated),
-           (unsigned long)this->nextGC,
-           elapsed * 1000.0);
-#endif
-}
-
-inline void GarbageCollector::grayRootObjects(CardinalInterpreter* vm) {
-    this->grayObj(vm, (Obj*)vm->modules);
-    // Temporary roots.
-    for (int i = 0; i < vm->numTempRoots; i++) {
-        this->grayObj(vm, vm->tempRoots[i]);
-    }
-    // The current fiber.
-    this->grayObj(vm, (Obj*)vm->fiber);
-    // The handles.
-    for (CardinalHandle* handle = vm->handles;
-         handle != nullptr;
-         handle = handle->next) {
-        this->grayValue(vm, handle->value);
-    }
-    // Any object the compiler is using (if there is one).
-    if (vm->compiler != nullptr) this->markCompiler(vm);
-    // Method names.
-    vm->methodNames.blacken(vm);
-}
-
-inline void GarbageCollector::whiteOrFreeObjects(CardinalInterpreter* vm) {
-    Obj** obj = &this->first;
-    while (*obj != nullptr) {
-        if (!((*obj)->isDark)) {
-            // This object wasn't reached, so remove it from the list and free it.
-            Obj* unreached = *obj;
-            *obj = unreached->next;
-            this->freeObj(vm, unreached);
-        } else {
-            // This object was reached, so unmark it (for the next GC) and move on to
-            // the next.
-            (*obj)->isDark = false;
-            obj = &(*obj)->next;
+    CRD_CODE void GarbageCollector::freeAll(CardinalInterpreter* vm) {
+        Obj* obj = this->first;
+        while (obj != nullptr) {
+            Obj* next = obj->next;
+            this->freeObj(vm, obj);
+            obj = next;
         }
+        // Free up the GC gray set.
+        vm->config.reallocateFn(this->gray, 0, vm->config.userData);
     }
-}
 
-inline void GarbageCollector::grayObj(CardinalInterpreter* vm, Obj* obj) {
-    if (obj == nullptr) return;
-    // Stop if the object is already darkened so we don't get stuck in a cycle.
-    if (obj->isDark) return;
-    // It's been reached.
-    obj->isDark = true;
-    // Add it to the gray list so it can be recursively explored for
-    // more marks later.
-    if (this->grayCount >= this->grayCapacity) {
-        this->grayCapacity = this->grayCount * 2;
-        this->gray = (Obj**)vm->config.reallocateFn(this->gray,
-                                                  this->grayCapacity * sizeof(Obj*),
-                                                  vm->config.userData);
+    CRD_CODE void GarbageCollector::collectGarbage(CardinalInterpreter* vm) {
+    #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
+        printf("-- gc --\n");
+        size_t before = this->bytesAllocated;
+        double startTime = (double)clock() / CLOCKS_PER_SEC;
+    #endif
+        // Mark all reachable objects.
+        // Reset this. As we mark objects, their size will be counted again so that
+        // we can track how much memory is in use without needing to know the size
+        // of each *freed* object.
+        // This is important because when freeing an unmarked object, we don't always
+        // know how much memory it is using. For example, when freeing an instance,
+        // we need to know its class to know how big it is, but its class may have
+        // already been freed.
+        this->bytesAllocated = 0;
+        this->grayRootObjects(vm);
+        // Now that we have grayed the roots, do a depth-first search over all of the
+        // reachable objects.
+        this->blackenObjects(vm);
+        // Collect the white objects.
+        this->whiteOrFreeObjects(vm);
+        // Calculate the next gc point, this is the current allocation plus
+        // a configured percentage of the current allocation.
+        this->nextGC = this->bytesAllocated + ((this->bytesAllocated * this->heapGrowthPercent) / 100);
+        if (this->nextGC < this->minHeapSize) this->nextGC = this->minHeapSize;
+
+    #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
+        double elapsed = ((double)clock() / CLOCKS_PER_SEC) - startTime;
+        // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
+        // we need a consistent type for the format string.
+        printf("GC %lu before, %lu after (%lu collected), next at %lu. Took %.3fms.\n",
+            (unsigned long)before,
+            (unsigned long)this->bytesAllocated,
+            (unsigned long)(before - this->bytesAllocated),
+            (unsigned long)this->nextGC,
+            elapsed * 1000.0);
+    #endif
     }
-    this->gray[this->grayCount++] = obj;
-}
 
-inline void GarbageCollector::grayValue(CardinalInterpreter* vm, Value value) {
-    if (!IS_OBJ(value)) return;
-    this->grayObj(vm, AS_OBJ(value));
-}
-
-inline void GarbageCollector::grayBuffer(CardinalInterpreter* vm, Buffer<Value>* buffer) {
-    for (int i = 0; i < buffer->count; i++) this->grayValue(vm, buffer->data[i]);
-}
-
-inline void GarbageCollector::blackenClass(CardinalInterpreter* vm, ObjClass* classObj) {
-    // The metaclass.
-    this->grayObj(vm, (Obj*)classObj->obj.classObj);
-    // The superclass.
-    this->grayObj(vm, (Obj*)classObj->superclass);
-    // Method function objects.
-    for (int i = 0; i < classObj->methods.count; i++) {
-        if (classObj->methods.data[i].type == MethodType::METHOD_BLOCK) {
-            this->grayObj(vm, (Obj*)classObj->methods.data[i].as.closure);
+    CRD_CODE void GarbageCollector::grayRootObjects(CardinalInterpreter* vm) {
+        this->grayObj(vm, (Obj*)vm->modules);
+        // Temporary roots.
+        for (int i = 0; i < vm->numTempRoots; i++) {
+            this->grayObj(vm, vm->tempRoots[i]);
         }
-    }
-    this->grayObj(vm, (Obj*)classObj->name);
-    if (!IS_NULL(classObj->attributes)) this->grayObj(vm, AS_OBJ(classObj->attributes));
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjClass);
-    this->bytesAllocated += classObj->methods.capacity * sizeof(Method);
-}
-
-inline void GarbageCollector::blackenClosure(CardinalInterpreter* vm, ObjClosure* closure) {
-    // Mark the function.
-    this->grayObj(vm, (Obj*)closure->fn);
-    // Mark the upvalues.
-    for (int i = 0; i < closure->fn->numUpvalues; i++) {
-        this->grayObj(vm, (Obj*)closure->upvalues[i]);
-    }
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjClosure);
-    this->bytesAllocated += sizeof(ObjUpvalue*) * closure->fn->numUpvalues;
-}
-
-inline void GarbageCollector::blackenFiber(CardinalInterpreter* vm, ObjFiber* fiber) {
-    // Stack functions.
-    for (int i = 0; i < fiber->numFrames; i++) {
-        this->grayObj(vm, (Obj*)fiber->frames[i].closure);
-    }
-    // Stack variables.
-    for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
-        this->grayValue(vm, *slot);
-    }
-    // Open upvalues.
-    ObjUpvalue* upvalue = fiber->openUpvalues;
-    while (upvalue != nullptr) {
-        this->grayObj(vm, (Obj*)upvalue);
-        upvalue = upvalue->next;
-    }
-    // The caller.
-    this->grayObj(vm, (Obj*)fiber->caller);
-    this->grayValue(vm, fiber->error);
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjFiber);
-    this->bytesAllocated += fiber->frameCapacity * sizeof(CallFrame);
-    this->bytesAllocated += fiber->stackCapacity * sizeof(Value);
-}
-
-inline void GarbageCollector::blackenFn(CardinalInterpreter* vm, ObjFn* fn) {
-    // Mark the constants.
-    this->grayBuffer(vm, &fn->constants);
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjFn);
-    this->bytesAllocated += sizeof(u8) * fn->code.capacity;
-    this->bytesAllocated += sizeof(Value) * fn->constants.capacity;
-    // The debug line number buffer.
-    this->bytesAllocated += sizeof(int) * fn->code.capacity;
-}
-
-inline void GarbageCollector::blackenForeign(CardinalInterpreter* vm, ObjForeign* foreign) {
-    // Keep track of how much memory the foreign object uses. We can store
-    // this in each foreign object, but it will balloon the size. We may not want
-    // that much overhead. One option would be to let the foreign class register
-    // a C function that returns a size for the object. That way the VM doesn't
-    // always have to explicitly store it.
-    this->bytesAllocated += sizeof(ObjForeign);
-    this->bytesAllocated += sizeof(u8) * foreign->size;
-}
-
-inline void GarbageCollector::blackenInstance(CardinalInterpreter* vm, ObjInstance* instance) {
-    this->grayObj(vm, (Obj*)instance->obj.classObj);
-    // Mark the fields.
-    for (int i = 0; i < instance->obj.classObj->numFields; i++) {
-        this->grayValue(vm, instance->fields[i]);
-    }
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjInstance);
-    this->bytesAllocated += sizeof(Value) * instance->obj.classObj->numFields;
-}
-
-inline void GarbageCollector::blackenList(CardinalInterpreter* vm, ObjList* list) {
-    // Mark the elements.
-    this->grayBuffer(vm, &list->elements);
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjList);
-    this->bytesAllocated += sizeof(Value) * list->elements.capacity;
-}
-
-inline void GarbageCollector::blackenMap(CardinalInterpreter* vm, ObjMap* map) {
-    // Mark the entries.
-    for (u32 i = 0; i < map->capacity; i++) {
-        MapEntry* entry = &map->entries[i];
-        if (IS_UNDEFINED(entry->key)) continue;
-        this->grayValue(vm, entry->key);
-        this->grayValue(vm, entry->value);
-    }
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjMap);
-    this->bytesAllocated += sizeof(MapEntry) * map->capacity;
-}
-
-inline void GarbageCollector::blackenModule(CardinalInterpreter* vm, ObjModule* module) {
-    // Top-level variables.
-    for (int i = 0; i < module->variables.count; i++) {
-        this->grayValue(vm, module->variables.data[i]);
-    }
-    module->variableNames.blacken(vm);
-    this->grayObj(vm, (Obj*)module->name);
-    this->grayObj(vm, (Obj*)module->foreignCls);
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjModule);
-}
-
-inline void GarbageCollector::blackenRange(CardinalInterpreter* vm, ObjRange* range) {
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjRange);
-}
-
-inline void GarbageCollector::blackenString(CardinalInterpreter* vm, ObjString* string) {
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjString) + string->length + 1;
-}
-
-inline void GarbageCollector::blackenUpvalue(CardinalInterpreter* vm, ObjUpvalue* upvalue) {
-    // Mark the closed-over object (in case it is closed).
-    this->grayValue(vm, upvalue->closed);
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjUpvalue);
-}
-
-inline void GarbageCollector::blackenForeignClass(CardinalInterpreter* vm, ObjForeignClass* classObj) {
-    // Keep track of how much memory is still in use.
-    this->bytesAllocated += sizeof(ObjForeignClass);
-    this->bytesAllocated += sizeof(CardinalForeignMethodFn) * classObj->methods.capacity;
-    this->bytesAllocated += sizeof(CardinalForeignMethodFn) * classObj->staticMethods.capacity;
-}
-
-inline void GarbageCollector::blackenObject(CardinalInterpreter* vm, Obj* obj) {
-#if DEBUG_TRACE_MEMORY
-    printf("mark ");
-    Debug::dumpValue(OBJ_VAL(obj));
-    printf(" @ %p\n", obj);
-#endif
-    // Traverse the object's fields.
-    switch (obj->type) {
-        case ObjType::OBJ_CLASS:
-            this->blackenClass(vm, (ObjClass*)obj);
-            break;
-        case ObjType::OBJ_CLOSURE:
-            this->blackenClosure(vm, (ObjClosure*)obj);
-            break;
-        case ObjType::OBJ_FIBER:
-            this->blackenFiber(vm, (ObjFiber*)obj);
-            break;
-        case ObjType::OBJ_FN:
-            this->blackenFn(vm, (ObjFn*)obj);
-            break;
-        case ObjType::OBJ_FOREIGN:
-            this->blackenForeign(vm, (ObjForeign*)obj);
-            break;
-        case ObjType::OBJ_INSTANCE:
-            this->blackenInstance(vm, (ObjInstance*)obj);
-            break;
-        case ObjType::OBJ_LIST:
-            this->blackenList(vm, (ObjList*)obj);
-            break;
-        case ObjType::OBJ_MAP:
-            this->blackenMap(vm, (ObjMap*)obj);
-            break;
-        case ObjType::OBJ_MODULE:
-            this->blackenModule(vm, (ObjModule*)obj);
-            break;
-        case ObjType::OBJ_RANGE:
-            this->blackenRange(vm, (ObjRange*)obj);
-            break;
-        case ObjType::OBJ_STRING:
-            this->blackenString(vm, (ObjString*)obj);
-            break;
-        case ObjType::OBJ_UPVALUE:
-            this->blackenUpvalue(vm, (ObjUpvalue*)obj);
-            break;
-        case ObjType::OBJ_FOREIGNCLASS:
-            this->blackenForeignClass(vm, (ObjForeignClass*)obj);
-            break;
-    }
-}
-
-inline void GarbageCollector::blackenObjects(CardinalInterpreter* vm) {
-    while (this->grayCount > 0) {
-        // Pop an item from the gray stack.
-        Obj* obj = this->gray[--this->grayCount];
-        this->blackenObject(vm, obj);
-    }
-}
-
-inline void GarbageCollector::freeObj(CardinalInterpreter* vm, Obj* obj) {
-#if DEBUG_TRACE_MEMORY
-    printf("free ");
-    Debug::dumpValue(OBJ_VAL(obj));
-    printf(" @ %p\n", obj);
-#endif
-    switch (obj->type) {
-        case ObjType::OBJ_CLASS:
-            ((ObjClass*)obj)->methods.clear(vm);
-            break;
-        case ObjType::OBJ_FIBER: {
-            ObjFiber* fiber = (ObjFiber*)obj;
-            vm->deallocate<CallFrame>(fiber->frames);
-            vm->deallocate<Value>(fiber->stack);
-            break;
+        // The current fiber.
+        this->grayObj(vm, (Obj*)vm->fiber);
+        // The handles.
+        for (CardinalHandle* handle = vm->handles;
+            handle != nullptr;
+            handle = handle->next) {
+            this->grayValue(vm, handle->value);
         }
-        case ObjType::OBJ_FN: {
-            ObjFn* fn = (ObjFn*)obj;
-            fn->constants.clear(vm);
-            fn->code.clear(vm);
-            fn->debug->sourceLines.clear(vm);
-            vm->deallocate<FnDebug>(fn->debug);
-            vm->deallocate<char>(fn->debug->name);
-            break;
-        }
-        case ObjType::OBJ_FOREIGN:
-            ((ObjForeign*) obj)->freeForeign(vm);
-            break;
-        case ObjType::OBJ_LIST:
-            ((ObjList*)obj)->elements.clear(vm);
-            break;
-        case ObjType::OBJ_MAP:
-            vm->deallocate<MapEntry>(((ObjMap*)obj)->entries);
-            break;
-        case ObjType::OBJ_MODULE:
-            ((ObjModule*)obj)->variables.clear(vm);
-            ((ObjModule*)obj)->variableNames.clear(vm);
-            break;
-        case ObjType::OBJ_CLOSURE:
-        case ObjType::OBJ_INSTANCE:
-        case ObjType::OBJ_RANGE:
-        case ObjType::OBJ_STRING:
-        case ObjType::OBJ_UPVALUE:
-        case ObjType::OBJ_FOREIGNCLASS:
-            break;
+        // Any object the compiler is using (if there is one).
+        if (vm->compiler != nullptr) this->markCompiler(vm);
+        // Method names.
+        vm->methodNames.blacken(vm);
     }
-    vm->deallocate<Obj>(obj);
-}
 
-inline void GarbageCollector::markCompiler(CardinalInterpreter* vm) {
-    Compiler* compiler = vm->compiler;
-    this->grayValue(vm, compiler->parser->current->value);
-    this->grayValue(vm, compiler->parser->previous->value);
-    this->grayValue(vm, compiler->parser->next->value);
-    // Walk up the parent chain to mark the outer compilers too. The VM only
-    // tracks the innermost one.
-    do {
-        this->grayObj(vm, (Obj*)compiler->emit.fn);
-        this->grayObj(vm, (Obj*)compiler->emit.constants);
-        this->grayObj(vm, (Obj*)compiler->attributes);
-        if (compiler->enclosingClass != NULL) {
-            compiler->enclosingClass->fields.blacken(vm);
-            if (compiler->enclosingClass->methodAttributes != NULL) {
-                this->grayObj(vm, (Obj*)compiler->enclosingClass->methodAttributes);
-            }
-            if (compiler->enclosingClass->classAttributes != NULL) {
-                this->grayObj(vm, (Obj*)compiler->enclosingClass->classAttributes);
+    CRD_CODE void GarbageCollector::whiteOrFreeObjects(CardinalInterpreter* vm) {
+        Obj** obj = &this->first;
+        while (*obj != nullptr) {
+            if (!((*obj)->isDark)) {
+                // This object wasn't reached, so remove it from the list and free it.
+                Obj* unreached = *obj;
+                *obj = unreached->next;
+                this->freeObj(vm, unreached);
+            } else {
+                // This object was reached, so unmark it (for the next GC) and move on to
+                // the next.
+                (*obj)->isDark = false;
+                obj = &(*obj)->next;
             }
         }
-        compiler = compiler->parent;
-    } while (compiler != NULL);
-}// END FILE "garbage.cpp"
+    }
+
+    CRD_CODE void GarbageCollector::grayObj(CardinalInterpreter* vm, Obj* obj) {
+        if (obj == nullptr) return;
+        // Stop if the object is already darkened so we don't get stuck in a cycle.
+        if (obj->isDark) return;
+        // It's been reached.
+        obj->isDark = true;
+        // Add it to the gray list so it can be recursively explored for
+        // more marks later.
+        if (this->grayCount >= this->grayCapacity) {
+            this->grayCapacity = this->grayCount * 2;
+            this->gray = (Obj**)vm->config.reallocateFn(this->gray,
+                                                    this->grayCapacity * sizeof(Obj*),
+                                                    vm->config.userData);
+        }
+        this->gray[this->grayCount++] = obj;
+    }
+
+    CRD_CODE void GarbageCollector::grayValue(CardinalInterpreter* vm, Value value) {
+        if (!IS_OBJ(value)) return;
+        this->grayObj(vm, AS_OBJ(value));
+    }
+
+    CRD_CODE void GarbageCollector::grayBuffer(CardinalInterpreter* vm, Buffer<Value>* buffer) {
+        for (int i = 0; i < buffer->count; i++) this->grayValue(vm, buffer->data[i]);
+    }
+
+    CRD_CODE void GarbageCollector::blackenClass(CardinalInterpreter* vm, ObjClass* classObj) {
+        // The metaclass.
+        this->grayObj(vm, (Obj*)classObj->obj.classObj);
+        // The superclass.
+        this->grayObj(vm, (Obj*)classObj->superclass);
+        // Method function objects.
+        for (int i = 0; i < classObj->methods.count; i++) {
+            if (classObj->methods.data[i].type == MethodType::METHOD_BLOCK) {
+                this->grayObj(vm, (Obj*)classObj->methods.data[i].as.closure);
+            }
+        }
+        this->grayObj(vm, (Obj*)classObj->name);
+        if (!IS_NULL(classObj->attributes)) this->grayObj(vm, AS_OBJ(classObj->attributes));
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjClass);
+        this->bytesAllocated += classObj->methods.capacity * sizeof(Method);
+    }
+
+    CRD_CODE void GarbageCollector::blackenClosure(CardinalInterpreter* vm, ObjClosure* closure) {
+        // Mark the function.
+        this->grayObj(vm, (Obj*)closure->fn);
+        // Mark the upvalues.
+        for (int i = 0; i < closure->fn->numUpvalues; i++) {
+            this->grayObj(vm, (Obj*)closure->upvalues[i]);
+        }
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjClosure);
+        this->bytesAllocated += sizeof(ObjUpvalue*) * closure->fn->numUpvalues;
+    }
+
+    CRD_CODE void GarbageCollector::blackenFiber(CardinalInterpreter* vm, ObjFiber* fiber) {
+        // Stack functions.
+        for (int i = 0; i < fiber->numFrames; i++) {
+            this->grayObj(vm, (Obj*)fiber->frames[i].closure);
+        }
+        // Stack variables.
+        for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
+            this->grayValue(vm, *slot);
+        }
+        // Open upvalues.
+        ObjUpvalue* upvalue = fiber->openUpvalues;
+        while (upvalue != nullptr) {
+            this->grayObj(vm, (Obj*)upvalue);
+            upvalue = upvalue->next;
+        }
+        // The caller.
+        this->grayObj(vm, (Obj*)fiber->caller);
+        this->grayValue(vm, fiber->error);
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjFiber);
+        this->bytesAllocated += fiber->frameCapacity * sizeof(CallFrame);
+        this->bytesAllocated += fiber->stackCapacity * sizeof(Value);
+    }
+
+    CRD_CODE void GarbageCollector::blackenFn(CardinalInterpreter* vm, ObjFn* fn) {
+        // Mark the constants.
+        this->grayBuffer(vm, &fn->constants);
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjFn);
+        this->bytesAllocated += sizeof(u8) * fn->code.capacity;
+        this->bytesAllocated += sizeof(Value) * fn->constants.capacity;
+        // The debug line number buffer.
+        this->bytesAllocated += sizeof(int) * fn->code.capacity;
+    }
+
+    CRD_CODE void GarbageCollector::blackenForeign(CardinalInterpreter* vm, ObjForeign* foreign) {
+        // Keep track of how much memory the foreign object uses. We can store
+        // this in each foreign object, but it will balloon the size. We may not want
+        // that much overhead. One option would be to let the foreign class register
+        // a C function that returns a size for the object. That way the VM doesn't
+        // always have to explicitly store it.
+        this->bytesAllocated += sizeof(ObjForeign);
+        this->bytesAllocated += sizeof(u8) * foreign->size;
+    }
+
+    CRD_CODE void GarbageCollector::blackenInstance(CardinalInterpreter* vm, ObjInstance* instance) {
+        this->grayObj(vm, (Obj*)instance->obj.classObj);
+        // Mark the fields.
+        for (int i = 0; i < instance->obj.classObj->numFields; i++) {
+            this->grayValue(vm, instance->fields[i]);
+        }
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjInstance);
+        this->bytesAllocated += sizeof(Value) * instance->obj.classObj->numFields;
+    }
+
+    CRD_CODE void GarbageCollector::blackenList(CardinalInterpreter* vm, ObjList* list) {
+        // Mark the elements.
+        this->grayBuffer(vm, &list->elements);
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjList);
+        this->bytesAllocated += sizeof(Value) * list->elements.capacity;
+    }
+
+    CRD_CODE void GarbageCollector::blackenMap(CardinalInterpreter* vm, ObjMap* map) {
+        // Mark the entries.
+        for (u32 i = 0; i < map->capacity; i++) {
+            MapEntry* entry = &map->entries[i];
+            if (IS_UNDEFINED(entry->key)) continue;
+            this->grayValue(vm, entry->key);
+            this->grayValue(vm, entry->value);
+        }
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjMap);
+        this->bytesAllocated += sizeof(MapEntry) * map->capacity;
+    }
+
+    CRD_CODE void GarbageCollector::blackenModule(CardinalInterpreter* vm, ObjModule* module) {
+        // Top-level variables.
+        for (int i = 0; i < module->variables.count; i++) {
+            this->grayValue(vm, module->variables.data[i]);
+        }
+        module->variableNames.blacken(vm);
+        this->grayObj(vm, (Obj*)module->name);
+        this->grayObj(vm, (Obj*)module->foreignCls);
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjModule);
+    }
+
+    CRD_CODE void GarbageCollector::blackenRange(CardinalInterpreter* vm, ObjRange* range) {
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjRange);
+    }
+
+    CRD_CODE void GarbageCollector::blackenString(CardinalInterpreter* vm, ObjString* string) {
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjString) + string->length + 1;
+    }
+
+    CRD_CODE void GarbageCollector::blackenUpvalue(CardinalInterpreter* vm, ObjUpvalue* upvalue) {
+        // Mark the closed-over object (in case it is closed).
+        this->grayValue(vm, upvalue->closed);
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjUpvalue);
+    }
+
+    CRD_CODE void GarbageCollector::blackenForeignClass(CardinalInterpreter* vm, ObjForeignClass* classObj) {
+        // Keep track of how much memory is still in use.
+        this->bytesAllocated += sizeof(ObjForeignClass);
+        this->bytesAllocated += sizeof(CardinalForeignMethodFn) * classObj->methods.capacity;
+        this->bytesAllocated += sizeof(CardinalForeignMethodFn) * classObj->staticMethods.capacity;
+    }
+
+    CRD_CODE void GarbageCollector::blackenObject(CardinalInterpreter* vm, Obj* obj) {
+    #if DEBUG_TRACE_MEMORY
+        printf("mark ");
+        Debug::dumpValue(OBJ_VAL(obj));
+        printf(" @ %p\n", obj);
+    #endif
+        // Traverse the object's fields.
+        switch (obj->type) {
+            case ObjType::OBJ_CLASS:
+                this->blackenClass(vm, (ObjClass*)obj);
+                break;
+            case ObjType::OBJ_CLOSURE:
+                this->blackenClosure(vm, (ObjClosure*)obj);
+                break;
+            case ObjType::OBJ_FIBER:
+                this->blackenFiber(vm, (ObjFiber*)obj);
+                break;
+            case ObjType::OBJ_FN:
+                this->blackenFn(vm, (ObjFn*)obj);
+                break;
+            case ObjType::OBJ_FOREIGN:
+                this->blackenForeign(vm, (ObjForeign*)obj);
+                break;
+            case ObjType::OBJ_INSTANCE:
+                this->blackenInstance(vm, (ObjInstance*)obj);
+                break;
+            case ObjType::OBJ_LIST:
+                this->blackenList(vm, (ObjList*)obj);
+                break;
+            case ObjType::OBJ_MAP:
+                this->blackenMap(vm, (ObjMap*)obj);
+                break;
+            case ObjType::OBJ_MODULE:
+                this->blackenModule(vm, (ObjModule*)obj);
+                break;
+            case ObjType::OBJ_RANGE:
+                this->blackenRange(vm, (ObjRange*)obj);
+                break;
+            case ObjType::OBJ_STRING:
+                this->blackenString(vm, (ObjString*)obj);
+                break;
+            case ObjType::OBJ_UPVALUE:
+                this->blackenUpvalue(vm, (ObjUpvalue*)obj);
+                break;
+            case ObjType::OBJ_FOREIGNCLASS:
+                this->blackenForeignClass(vm, (ObjForeignClass*)obj);
+                break;
+        }
+    }
+
+    CRD_CODE void GarbageCollector::blackenObjects(CardinalInterpreter* vm) {
+        while (this->grayCount > 0) {
+            // Pop an item from the gray stack.
+            Obj* obj = this->gray[--this->grayCount];
+            this->blackenObject(vm, obj);
+        }
+    }
+
+    CRD_CODE void GarbageCollector::freeObj(CardinalInterpreter* vm, Obj* obj) {
+    #if DEBUG_TRACE_MEMORY
+        printf("free ");
+        Debug::dumpValue(OBJ_VAL(obj));
+        printf(" @ %p\n", obj);
+    #endif
+        switch (obj->type) {
+            case ObjType::OBJ_CLASS:
+                ((ObjClass*)obj)->methods.clear(vm);
+                break;
+            case ObjType::OBJ_FIBER: {
+                ObjFiber* fiber = (ObjFiber*)obj;
+                vm->deallocate<CallFrame>(fiber->frames);
+                vm->deallocate<Value>(fiber->stack);
+                break;
+            }
+            case ObjType::OBJ_FN: {
+                ObjFn* fn = (ObjFn*)obj;
+                fn->constants.clear(vm);
+                fn->code.clear(vm);
+                fn->debug->sourceLines.clear(vm);
+                vm->deallocate<FnDebug>(fn->debug);
+                vm->deallocate<char>(fn->debug->name);
+                break;
+            }
+            case ObjType::OBJ_FOREIGN:
+                ((ObjForeign*) obj)->freeForeign(vm);
+                break;
+            case ObjType::OBJ_LIST:
+                ((ObjList*)obj)->elements.clear(vm);
+                break;
+            case ObjType::OBJ_MAP:
+                vm->deallocate<MapEntry>(((ObjMap*)obj)->entries);
+                break;
+            case ObjType::OBJ_MODULE:
+                ((ObjModule*)obj)->variables.clear(vm);
+                ((ObjModule*)obj)->variableNames.clear(vm);
+                break;
+            case ObjType::OBJ_CLOSURE:
+            case ObjType::OBJ_INSTANCE:
+            case ObjType::OBJ_RANGE:
+            case ObjType::OBJ_STRING:
+            case ObjType::OBJ_UPVALUE:
+            case ObjType::OBJ_FOREIGNCLASS:
+                break;
+        }
+        vm->deallocate<Obj>(obj);
+    }
+
+    CRD_CODE void GarbageCollector::markCompiler(CardinalInterpreter* vm) {
+        Compiler* compiler = vm->compiler;
+        this->grayValue(vm, compiler->parser->current->value);
+        this->grayValue(vm, compiler->parser->previous->value);
+        this->grayValue(vm, compiler->parser->next->value);
+        // Walk up the parent chain to mark the outer compilers too. The VM only
+        // tracks the innermost one.
+        do {
+            this->grayObj(vm, (Obj*)compiler->emit.fn);
+            this->grayObj(vm, (Obj*)compiler->emit.constants);
+            this->grayObj(vm, (Obj*)compiler->attributes);
+            if (compiler->enclosingClass != NULL) {
+                compiler->enclosingClass->fields.blacken(vm);
+                if (compiler->enclosingClass->methodAttributes != NULL) {
+                    this->grayObj(vm, (Obj*)compiler->enclosingClass->methodAttributes);
+                }
+                if (compiler->enclosingClass->classAttributes != NULL) {
+                    this->grayObj(vm, (Obj*)compiler->enclosingClass->classAttributes);
+                }
+            }
+            compiler = compiler->parent;
+        } while (compiler != NULL);
+    }
+
+} // namespace Cardinal// END FILE "garbage.cpp"
 // BEGIN FILE "value.cpp"
 #include <cmath>
 #include <cstdio>
@@ -8545,10 +5839,12 @@ inline void GarbageCollector::markCompiler(CardinalInterpreter* vm) {
 #include <cstring>
 
 
+namespace Cardinal {
+
 /**********************************************************
  * VALUE
  **********************************************************
- */
+*/
 
 static inline u32 hashBits(u64 hash) {
     // From v8's ComputeLongHash() which in turn cites:
@@ -8614,7 +5910,7 @@ static u32 hashValue(Value value) {
 #endif
 }
 
-inline bool ValueUtils::valuesEqual(Value a, Value b) {
+CRD_CODE bool ValueUtils::valuesEqual(Value a, Value b) {
     if (ValueUtils::valuesSame(a, b)) return true;
     // If we get here, it's only possible for two heap-allocated immutable objects
     // to be equal.
@@ -8628,14 +5924,14 @@ inline bool ValueUtils::valuesEqual(Value a, Value b) {
             ObjRange* aRange = (ObjRange*)aObj;
             ObjRange* bRange = (ObjRange*)bObj;
             return aRange->from == bRange->from &&
-                   aRange->to == bRange->to &&
-                   aRange->isInclusive == bRange->isInclusive;
+                aRange->to == bRange->to &&
+                aRange->isInclusive == bRange->isInclusive;
         }
         case ObjType::OBJ_STRING: {
             ObjString* aString = (ObjString*)aObj;
             ObjString* bString = (ObjString*)bObj;
             return aString->hash == bString->hash &&
-                   aString->equalsCString(bString->value, bString->length);
+                aString->equalsCString(bString->value, bString->length);
         }
         default:
             // All other types are only equal if they are same, which they aren't if
@@ -8647,9 +5943,9 @@ inline bool ValueUtils::valuesEqual(Value a, Value b) {
 /**********************************************************
  * OBJ
  **********************************************************
- */
+*/
 
-inline void Obj::init(CardinalInterpreter* vm, ObjType type, ObjClass* classObj) {
+CRD_CODE void Obj::init(CardinalInterpreter* vm, ObjType type, ObjClass* classObj) {
     this->type = type;
     this->isDark = false;
     this->classObj = classObj;
@@ -8660,9 +5956,9 @@ inline void Obj::init(CardinalInterpreter* vm, ObjType type, ObjClass* classObj)
 /**********************************************************
  * OBJSTRING
  **********************************************************
- */
+*/
 
-inline ObjString* ObjString::allocate(CardinalInterpreter* vm, size_t length) {
+CRD_CODE ObjString* ObjString::allocate(CardinalInterpreter* vm, size_t length) {
     ObjString* string = vm->allocateFlex<ObjString, char>(length + 1);
     string->obj.init(vm, ObjType::OBJ_STRING, vm->stringClass);
     string->length = (int)length;
@@ -8671,7 +5967,7 @@ inline ObjString* ObjString::allocate(CardinalInterpreter* vm, size_t length) {
 }
 
 // Calculates and stores the hash code for [string].
-inline void ObjString::hashString() {
+CRD_CODE void ObjString::hashString() {
     // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
     u32 hash = 2166136261u;
     // This is O(n) on the length of the string, but we only call this when a new
@@ -8684,7 +5980,7 @@ inline void ObjString::hashString() {
     this->hash = hash;
 }
 
-inline Value ObjString::create(CardinalInterpreter* vm, const char* text, int length) {
+CRD_CODE Value ObjString::create(CardinalInterpreter* vm, const char* text, int length) {
     if (length < 0) length = strlen(text);
     // Allow NULL if the string is empty since byte buffers don't allocate any
     // characters for a zero-length string.
@@ -8696,7 +5992,7 @@ inline Value ObjString::create(CardinalInterpreter* vm, const char* text, int le
     return OBJ_VAL(string);
 }
 
-inline Value ObjString::createFromRange(CardinalInterpreter* vm, int start, u32 count, int step) {
+CRD_CODE Value ObjString::createFromRange(CardinalInterpreter* vm, int start, u32 count, int step) {
     u8* from = (u8*)this->value;
     int length = 0;
     for (u32 i = 0; i < count; i++) {
@@ -8716,7 +6012,7 @@ inline Value ObjString::createFromRange(CardinalInterpreter* vm, int start, u32 
     return OBJ_VAL(result);
 }
 
-inline Value ObjString::createNum(CardinalInterpreter* vm, double value) {
+CRD_CODE Value ObjString::createNum(CardinalInterpreter* vm, double value) {
     // Edge case: If the value is NaN or infinity, different versions of libc
     // produce different outputs (some will format it signed and some won't). To
     // get reliable output, handle it ourselves.
@@ -8743,7 +6039,7 @@ inline Value ObjString::createNum(CardinalInterpreter* vm, double value) {
     return ObjString::create(vm, buffer, length);
 }
 
-inline Value ObjString::createFromCodePoint(CardinalInterpreter* vm, int value) {
+CRD_CODE Value ObjString::createFromCodePoint(CardinalInterpreter* vm, int value) {
     int length = UTF8Coder::encodeNumBytes(value);
     ASSERT(length != 0, "Value out of range.");
     ObjString* string = ObjString::allocate(vm, length);
@@ -8752,7 +6048,7 @@ inline Value ObjString::createFromCodePoint(CardinalInterpreter* vm, int value) 
     return OBJ_VAL(string);
 }
 
-inline Value ObjString::createFromByte(CardinalInterpreter* vm, u8 value) {
+CRD_CODE Value ObjString::createFromByte(CardinalInterpreter* vm, u8 value) {
     int length = 1;
     ObjString* string = ObjString::allocate(vm, length);
     string->value[0] = value;
@@ -8760,7 +6056,7 @@ inline Value ObjString::createFromByte(CardinalInterpreter* vm, u8 value) {
     return OBJ_VAL(string);
 }
 
-inline Value ObjString::format(CardinalInterpreter* vm, const char* format, ...) {
+CRD_CODE Value ObjString::format(CardinalInterpreter* vm, const char* format, ...) {
     va_list argList;
     // Calculate the length of the result string. Do this up front so we can
     // create the final string with a single allocation.
@@ -8809,10 +6105,10 @@ inline Value ObjString::format(CardinalInterpreter* vm, const char* format, ...)
     return OBJ_VAL(result);
 }
 
-inline Value ObjString::createCodePointAt(CardinalInterpreter* vm, u32 index) {
+CRD_CODE Value ObjString::createCodePointAt(CardinalInterpreter* vm, u32 index) {
     ASSERT(index < this->length, "Index out of bounds.");
     int codePoint = UTF8Coder::decode((u8*)this->value + index,
-                                      this->length - index);
+                                    this->length - index);
     if (codePoint == -1) {
         // If it isn't a valid UTF-8 sequence, treat it as a single raw byte.
         char bytes[2];
@@ -8823,7 +6119,7 @@ inline Value ObjString::createCodePointAt(CardinalInterpreter* vm, u32 index) {
     return ObjString::createFromCodePoint(vm, codePoint);
 }
 
-inline u32 ObjString::find(ObjString* needle, u32 start) {
+CRD_CODE u32 ObjString::find(ObjString* needle, u32 start) {
     // Edge case: An empty needle is always found.
     if (needle->length == 0) return start;
     // If the needle goes past the haystack it won't be found.
@@ -8873,9 +6169,9 @@ inline u32 ObjString::find(ObjString* needle, u32 start) {
 /**********************************************************
  * OBJUPVALUE
  **********************************************************
- */
+*/
 
-inline ObjUpvalue* ObjUpvalue::create(CardinalInterpreter* vm, Value* value) {
+CRD_CODE ObjUpvalue* ObjUpvalue::create(CardinalInterpreter* vm, Value* value) {
     ObjUpvalue* upvalue = vm->allocate<ObjUpvalue>();
     // Upvalues are never used as first-class objects, so don't need a class.
     upvalue->obj.init(vm, ObjType::OBJ_UPVALUE, NULL);
@@ -8888,9 +6184,9 @@ inline ObjUpvalue* ObjUpvalue::create(CardinalInterpreter* vm, Value* value) {
 /**********************************************************
  * OBJFOREIGNCLASS
  **********************************************************
- */
+*/
 
-inline ObjForeignClass* ObjForeignClass::create(CardinalInterpreter* vm) {
+CRD_CODE ObjForeignClass* ObjForeignClass::create(CardinalInterpreter* vm) {
     ObjForeignClass* cls = vm->allocate<ObjForeignClass>();
     // Upvalues are never used as first-class objects, so don't need a class.
     cls->obj.init(vm, ObjType::OBJ_FOREIGNCLASS, NULL);
@@ -8900,13 +6196,13 @@ inline ObjForeignClass* ObjForeignClass::create(CardinalInterpreter* vm) {
     return cls;
 }
 
-inline CardinalForeignMethodFn ObjForeignClass::getMethod(bool isStatic, int symbol) {
+CRD_CODE CardinalForeignMethodFn ObjForeignClass::getMethod(bool isStatic, int symbol) {
     Buffer<CardinalForeignMethodFn>* buff = (isStatic) ? &this->staticMethods : &this->methods;
     if (symbol >= buff->count) return nullptr;
     return buff->data[symbol];
 }
 
-inline void ObjForeignClass::addMethod(CardinalInterpreter* vm, bool isStatic, int symbol, CardinalForeignMethodFn method) {
+CRD_CODE void ObjForeignClass::addMethod(CardinalInterpreter* vm, bool isStatic, int symbol, CardinalForeignMethodFn method) {
     if (isStatic && symbol >= this->staticMethods.count) 
         this->staticMethods.fill(vm, nullptr, symbol - this->staticMethods.count + 1);
     if (!isStatic && symbol >= this->methods.count) 
@@ -8918,9 +6214,9 @@ inline void ObjForeignClass::addMethod(CardinalInterpreter* vm, bool isStatic, i
 /**********************************************************
  * OBJMODULE
  **********************************************************
- */
+*/
 
-inline ObjModule* ObjModule::create(CardinalInterpreter* vm, ObjString* name) {
+CRD_CODE ObjModule* ObjModule::create(CardinalInterpreter* vm, ObjString* name) {
     ObjModule* module = vm->allocate<ObjModule>();
     // Modules are never used as first-class objects, so don't need a class.
     module->obj.init(vm, ObjType::OBJ_MODULE, NULL);
@@ -8933,12 +6229,12 @@ inline ObjModule* ObjModule::create(CardinalInterpreter* vm, ObjString* name) {
     return module;
 }
 
-inline Value ObjModule::findVariable(CardinalInterpreter* vm, const char* name) {
+CRD_CODE Value ObjModule::findVariable(CardinalInterpreter* vm, const char* name) {
     int symbol = this->variableNames.find(name, strlen(name));
     return this->variables.data[symbol];
 }
 
-inline int ObjModule::declareVariable(CardinalInterpreter* vm, const char* name, size_t length, int line) {
+CRD_CODE int ObjModule::declareVariable(CardinalInterpreter* vm, const char* name, size_t length, int line) {
     if (this->variables.count == ObjModule::MAX_MODULE_VARS) return -2;
     // Implicitly defined variables get a "value" that is the line where the
     // variable is first used. We'll use that later to report an error on the
@@ -8947,7 +6243,7 @@ inline int ObjModule::declareVariable(CardinalInterpreter* vm, const char* name,
     return this->variableNames.add(vm, name, length);
 }
 
-inline int ObjModule::defineVariable(CardinalInterpreter* vm, const char* name, size_t length, Value value, int* line) {
+CRD_CODE int ObjModule::defineVariable(CardinalInterpreter* vm, const char* name, size_t length, Value value, int* line) {
     if (this->variables.count == ObjModule::MAX_MODULE_VARS) return -2;
     if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
     // See if the variable is already explicitly or implicitly declared.
@@ -8972,19 +6268,19 @@ inline int ObjModule::defineVariable(CardinalInterpreter* vm, const char* name, 
     return symbol;
 }
 
-inline void ObjModule::defineForeignClass(CardinalInterpreter* vm, const char* className, 
+CRD_CODE void ObjModule::defineForeignClass(CardinalInterpreter* vm, const char* className, 
             CardinalForeignClassMethods methods) {
     ObjForeignClass* foreign = this->ensureForeignClass(vm, className);
     foreign->classMethod = methods;
 }
 
-inline void ObjModule::defineForeignMethod(CardinalInterpreter* vm, const char* className, 
+CRD_CODE void ObjModule::defineForeignMethod(CardinalInterpreter* vm, const char* className, 
             int symbol, bool isStatic, CardinalForeignMethodFn method) {
     ObjForeignClass* foreign = this->ensureForeignClass(vm, className);
     foreign->addMethod(vm, isStatic, symbol, method);
 }
 
-inline ObjForeignClass* ObjModule::ensureForeignClass(CardinalInterpreter* vm, const char* className) {
+CRD_CODE ObjForeignClass* ObjModule::ensureForeignClass(CardinalInterpreter* vm, const char* className) {
     if (this->foreignCls == nullptr) this->foreignCls = ObjMap::create(vm);
     Value name = ObjString::create(vm, className);
     vm->pushRoot(AS_OBJ(name));
@@ -8998,7 +6294,7 @@ inline ObjForeignClass* ObjModule::ensureForeignClass(CardinalInterpreter* vm, c
     return AS_FOREIGNCLASS(key);
 }
 
-inline ObjForeignClass* ObjModule::getForeignClass(CardinalInterpreter* vm, ObjString* className) {
+CRD_CODE ObjForeignClass* ObjModule::getForeignClass(CardinalInterpreter* vm, ObjString* className) {
     if (this->foreignCls == nullptr) return nullptr;
     Value res = this->foreignCls->get(OBJ_VAL(className));
     if (!IS_UNDEFINED(res)) return AS_FOREIGNCLASS(res);
@@ -9008,9 +6304,9 @@ inline ObjForeignClass* ObjModule::getForeignClass(CardinalInterpreter* vm, ObjS
 /**********************************************************
  * OBJFN
  **********************************************************
- */
+*/
 
-inline ObjFn* ObjFn::create(CardinalInterpreter* vm, ObjModule* module, int maxSlots) {
+CRD_CODE ObjFn* ObjFn::create(CardinalInterpreter* vm, ObjModule* module, int maxSlots) {
     FnDebug* debug = vm->allocate<FnDebug>();
     debug->name = NULL;
     debug->sourceLines.init();
@@ -9026,7 +6322,7 @@ inline ObjFn* ObjFn::create(CardinalInterpreter* vm, ObjModule* module, int maxS
     return fn;
 }
 
-inline void ObjFn::bindName(CardinalInterpreter* vm, const char* name, int length) {
+CRD_CODE void ObjFn::bindName(CardinalInterpreter* vm, const char* name, int length) {
     this->debug->name = vm->allocateArray<char>(length + 1);
     memcpy(this->debug->name, name, length);
     this->debug->name[length] = '\0';
@@ -9035,9 +6331,9 @@ inline void ObjFn::bindName(CardinalInterpreter* vm, const char* name, int lengt
 /**********************************************************
  * OBJCLOSURE
  **********************************************************
- */
+*/
 
-inline ObjClosure* ObjClosure::create(CardinalInterpreter* vm, ObjFn* fn) {
+CRD_CODE ObjClosure* ObjClosure::create(CardinalInterpreter* vm, ObjFn* fn) {
     ObjClosure* closure = vm->allocateFlex<ObjClosure, ObjUpvalue>(fn->numUpvalues);
     closure->obj.init(vm, ObjType::OBJ_CLOSURE, vm->fnClass);
     closure->fn = fn;
@@ -9050,9 +6346,9 @@ inline ObjClosure* ObjClosure::create(CardinalInterpreter* vm, ObjFn* fn) {
 /**********************************************************
  * OBJFIBER
  **********************************************************
- */
+*/
 
-inline ObjFiber* ObjFiber::create(CardinalInterpreter* vm, ObjClosure* closure) {
+CRD_CODE ObjFiber* ObjFiber::create(CardinalInterpreter* vm, ObjClosure* closure) {
     // Allocate the arrays before the fiber in case it triggers a GC.
     CallFrame* frames = vm->allocateArray<CallFrame>(ObjFiber::INITIAL_CALL_FRAMES);
     // Add one slot for the unused implicit receiver slot that the compiler
@@ -9082,13 +6378,13 @@ inline ObjFiber* ObjFiber::create(CardinalInterpreter* vm, ObjClosure* closure) 
     return fiber;
 }
 
-inline void ObjFiber::ensureStack(CardinalInterpreter* vm, int needed) {
+CRD_CODE void ObjFiber::ensureStack(CardinalInterpreter* vm, int needed) {
     if (this->stackCapacity >= needed) return;
     int capacity = Utils::powerOf2Ceil(needed);
     Value* oldStack = this->stack;
     this->stack = (Value*)vm->reallocate(this->stack,
-                                         sizeof(Value) * this->stackCapacity,
-                                         sizeof(Value) * capacity);
+                                        sizeof(Value) * this->stackCapacity,
+                                        sizeof(Value) * capacity);
     this->stackCapacity = capacity;
     // If the reallocation moves the stack, then we need to recalculate every
     // pointer that points into the old stack to into the same relative distance
@@ -9103,15 +6399,15 @@ inline void ObjFiber::ensureStack(CardinalInterpreter* vm, int needed) {
         }
         // Open upvalues.
         for (ObjUpvalue* upvalue = this->openUpvalues;
-             upvalue != NULL;
-             upvalue = upvalue->next) {
+            upvalue != NULL;
+            upvalue = upvalue->next) {
             upvalue->value = this->stack + (upvalue->value - oldStack);
         }
         this->stackTop = this->stack + (this->stackTop - oldStack);
     }
 }
 
-inline ObjUpvalue* ObjFiber::captureUpvalue(CardinalInterpreter* vm, Value* local) {
+CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(CardinalInterpreter* vm, Value* local) {
     // If there are no open upvalues at all, we must need a new one.
     if (this->openUpvalues == NULL) {
         this->openUpvalues = ObjUpvalue::create(vm, local);
@@ -9138,7 +6434,7 @@ inline ObjUpvalue* ObjFiber::captureUpvalue(CardinalInterpreter* vm, Value* loca
     return createdUpvalue;
 }
 
-inline void ObjFiber::closeUpvalues(Value* last) {
+CRD_CODE void ObjFiber::closeUpvalues(Value* last) {
     while (this->openUpvalues != NULL && this->openUpvalues->value >= last) {
         ObjUpvalue* upvalue = this->openUpvalues;
         // Move the value into the upvalue itself and point the upvalue to it.
@@ -9152,9 +6448,9 @@ inline void ObjFiber::closeUpvalues(Value* last) {
 /**********************************************************
  * OBJCLASS
  **********************************************************
- */
+*/
 
-inline ObjClass* ObjClass::createSingleClass(CardinalInterpreter* vm, int numFields, ObjString* name) {
+CRD_CODE ObjClass* ObjClass::createSingleClass(CardinalInterpreter* vm, int numFields, ObjString* name) {
     ObjClass* classObj = vm->allocate<ObjClass>();
     classObj->obj.init(vm, ObjType::OBJ_CLASS, NULL);
     classObj->superclass = NULL;
@@ -9167,7 +6463,7 @@ inline ObjClass* ObjClass::createSingleClass(CardinalInterpreter* vm, int numFie
     return classObj;
 }
 
-inline void ObjClass::bindSuperclass(CardinalInterpreter* vm, ObjClass* superclass) {
+CRD_CODE void ObjClass::bindSuperclass(CardinalInterpreter* vm, ObjClass* superclass) {
     ASSERT(superclass != NULL, "Must have superclass.");
     this->superclass = superclass;
     // Include the superclass in the total number of fields.
@@ -9175,7 +6471,7 @@ inline void ObjClass::bindSuperclass(CardinalInterpreter* vm, ObjClass* supercla
         this->numFields += superclass->numFields;
     } else {
         ASSERT(superclass->numFields == 0,
-               "A foreign class cannot inherit from a class with fields.");
+            "A foreign class cannot inherit from a class with fields.");
     }
     // Inherit methods from its superclass.
     for (int i = 0; i < superclass->methods.count; i++) {
@@ -9183,7 +6479,7 @@ inline void ObjClass::bindSuperclass(CardinalInterpreter* vm, ObjClass* supercla
     }
 }
 
-inline ObjClass* ObjClass::create(CardinalInterpreter* vm, ObjClass* superclass, int numFields, ObjString* name) {
+CRD_CODE ObjClass* ObjClass::create(CardinalInterpreter* vm, ObjClass* superclass, int numFields, ObjString* name) {
     // Create the metaclass.
     Value metaclassName = ObjString::format(vm, "@ metaclass", OBJ_VAL(name));
     vm->pushRoot(AS_OBJ(metaclassName));
@@ -9206,7 +6502,7 @@ inline ObjClass* ObjClass::create(CardinalInterpreter* vm, ObjClass* superclass,
     return classObj;
 }
 
-inline void ObjClass::bindMethod(CardinalInterpreter* vm, int symbol, Method method) {
+CRD_CODE void ObjClass::bindMethod(CardinalInterpreter* vm, int symbol, Method method) {
     // Make sure the buffer is big enough to contain the symbol's index.
     if (symbol >= this->methods.count) {
         this->methods.fill(vm, Method(), symbol - this->methods.count + 1);
@@ -9217,9 +6513,9 @@ inline void ObjClass::bindMethod(CardinalInterpreter* vm, int symbol, Method met
 /**********************************************************
  * OBJFOREIGN
  **********************************************************
- */
+*/
 
-inline ObjForeign* ObjForeign::create(CardinalInterpreter* vm, ObjClass* classObj, size_t size) {
+CRD_CODE ObjForeign* ObjForeign::create(CardinalInterpreter* vm, ObjClass* classObj, size_t size) {
     ObjForeign* object = vm->allocateFlex<ObjForeign, u8>(size);
     object->obj.init(vm, ObjType::OBJ_FOREIGN, classObj);
     object->size = size;
@@ -9228,7 +6524,7 @@ inline ObjForeign* ObjForeign::create(CardinalInterpreter* vm, ObjClass* classOb
     return object;
 }
 
-inline void ObjForeign::freeForeign(CardinalInterpreter* vm) {
+CRD_CODE void ObjForeign::freeForeign(CardinalInterpreter* vm) {
     int symbol = vm->methodNames.find("<finalize>", 10);
     ASSERT(symbol != -1, "Should have defined <finalize> symbol.");
     // If there are no finalizers, don't finalize it.
@@ -9246,9 +6542,9 @@ inline void ObjForeign::freeForeign(CardinalInterpreter* vm) {
 /**********************************************************
  * OBJINSTANCE
  **********************************************************
- */
+*/
 
-inline ObjInstance* ObjInstance::create(CardinalInterpreter* vm, ObjClass* classObj) {
+CRD_CODE ObjInstance* ObjInstance::create(CardinalInterpreter* vm, ObjClass* classObj) {
     ObjInstance* instance = vm->allocateFlex<ObjInstance, Value>(classObj->numFields);
     instance->obj.init(vm, ObjType::OBJ_INSTANCE, classObj);
     // Initialize fields to null.
@@ -9259,9 +6555,9 @@ inline ObjInstance* ObjInstance::create(CardinalInterpreter* vm, ObjClass* class
 /**********************************************************
  * OBJLIST
  **********************************************************
- */
+*/
 
-inline ObjList* ObjList::create(CardinalInterpreter* vm, u32 numElements) {
+CRD_CODE ObjList* ObjList::create(CardinalInterpreter* vm, u32 numElements) {
     // Allocate this before the list object in case it triggers a GC which would
     // free the list.
     Value* elements = NULL;
@@ -9276,7 +6572,7 @@ inline ObjList* ObjList::create(CardinalInterpreter* vm, u32 numElements) {
     return list;
 }
 
-inline void ObjList::insert(CardinalInterpreter* vm, Value value, u32 index) {
+CRD_CODE void ObjList::insert(CardinalInterpreter* vm, Value value, u32 index) {
     if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
     // Add a slot at the end of the list.
     this->elements.write(vm, NULL_VAL);
@@ -9289,7 +6585,7 @@ inline void ObjList::insert(CardinalInterpreter* vm, Value value, u32 index) {
     this->elements.data[index] = value;
 }
 
-inline int ObjList::indexOf(CardinalInterpreter* vm, Value value) {
+CRD_CODE int ObjList::indexOf(CardinalInterpreter* vm, Value value) {
     int count = this->elements.count;
     for (int i = 0; i < count; i++) {
         Value item = this->elements.data[i];
@@ -9298,7 +6594,7 @@ inline int ObjList::indexOf(CardinalInterpreter* vm, Value value) {
     return -1;
 }
 
-inline Value ObjList::removeAt(CardinalInterpreter* vm, u32 index) {
+CRD_CODE Value ObjList::removeAt(CardinalInterpreter* vm, u32 index) {
     Value removed = this->elements.data[index];
     if (IS_OBJ(removed)) vm->pushRoot(AS_OBJ(removed));
     // Shift items up.
@@ -9308,8 +6604,8 @@ inline Value ObjList::removeAt(CardinalInterpreter* vm, u32 index) {
     // If we have too much excess capacity, shrink it.
     if (this->elements.capacity / ObjList::GROW_FACTOR >= this->elements.count) {
         this->elements.data = (Value*)vm->reallocate(this->elements.data,
-                                                     sizeof(Value) * this->elements.capacity,
-                                                     sizeof(Value) * (this->elements.capacity / ObjList::GROW_FACTOR));
+                                                    sizeof(Value) * this->elements.capacity,
+                                                    sizeof(Value) * (this->elements.capacity / ObjList::GROW_FACTOR));
         this->elements.capacity /= ObjList::GROW_FACTOR;
     }
     if (IS_OBJ(removed)) vm->popRoot();
@@ -9320,9 +6616,9 @@ inline Value ObjList::removeAt(CardinalInterpreter* vm, u32 index) {
 /**********************************************************
  * OBJMAP
  **********************************************************
- */
+*/
 
-inline ObjMap* ObjMap::create(CardinalInterpreter* vm) {
+CRD_CODE ObjMap* ObjMap::create(CardinalInterpreter* vm) {
     ObjMap* map = vm->allocate<ObjMap>();
     map->obj.init(vm, ObjType::OBJ_MAP, vm->mapClass);
     map->capacity = 0;
@@ -9331,7 +6627,7 @@ inline ObjMap* ObjMap::create(CardinalInterpreter* vm) {
     return map;
 }
 
-inline bool ObjMap::findEntry(Value key, MapEntry** result) {
+CRD_CODE bool ObjMap::findEntry(Value key, MapEntry** result) {
     // If there is no entry array (an empty map), we definitely won't find it.
     if (this->capacity == 0) return false;
     // Figure out where to insert it in the table. Use open addressing and
@@ -9375,7 +6671,7 @@ inline bool ObjMap::findEntry(Value key, MapEntry** result) {
     return false;
 }
 
-inline bool ObjMap::insertEntry(Value key, Value value) {
+CRD_CODE bool ObjMap::insertEntry(Value key, Value value) {
     ASSERT(this->entries != NULL, "Should ensure capacity before inserting.");
     MapEntry* entry;
     if (this->findEntry(key, &entry)) {
@@ -9389,7 +6685,7 @@ inline bool ObjMap::insertEntry(Value key, Value value) {
     }
 }
 
-inline void ObjMap::resizeMap(CardinalInterpreter* vm, u32 capacity) {
+CRD_CODE void ObjMap::resizeMap(CardinalInterpreter* vm, u32 capacity) {
     // Create the new empty hash table.
     MapEntry* entries = vm->allocateArray<MapEntry>(capacity);
     for (u32 i = 0; i < capacity; i++) {
@@ -9413,13 +6709,13 @@ inline void ObjMap::resizeMap(CardinalInterpreter* vm, u32 capacity) {
     vm->deallocate<MapEntry>(oldentries);
 }
 
-inline Value ObjMap::get(Value key) {
+CRD_CODE Value ObjMap::get(Value key) {
     MapEntry* entry;
     if (this->findEntry(key, &entry)) return entry->value;
     return UNDEFINED_VAL;
 }
 
-inline void ObjMap::set(CardinalInterpreter* vm, Value key, Value value) {
+CRD_CODE void ObjMap::set(CardinalInterpreter* vm, Value key, Value value) {
     // If the map is getting too full, make room first.
     if (this->count + 1 > this->capacity * ObjMap::MAP_LOAD_PERCENT / 100) {
         // Figure out the new hash table size.
@@ -9431,14 +6727,14 @@ inline void ObjMap::set(CardinalInterpreter* vm, Value key, Value value) {
     if (this->insertEntry(key, value)) this->count++;
 }
 
-inline void ObjMap::clear(CardinalInterpreter* vm) {
+CRD_CODE void ObjMap::clear(CardinalInterpreter* vm) {
     vm->deallocate<MapEntry>(this->entries);
     this->entries = NULL;
     this->capacity = 0;
     this->count = 0;
 }
 
-inline Value ObjMap::removeKey(CardinalInterpreter* vm, Value key) {
+CRD_CODE Value ObjMap::removeKey(CardinalInterpreter* vm, Value key) {
     MapEntry* entry;
     if (!this->findEntry(key, &entry)) return NULL_VAL;
     // Remove the entry from the map. Set this value to true, which marks it as a
@@ -9452,7 +6748,7 @@ inline Value ObjMap::removeKey(CardinalInterpreter* vm, Value key) {
     // Removed the last item, so free the array.
     if (this->count == 0) this->clear(vm);
     else if (this->capacity > ObjMap::MIN_CAPACITY &&
-               this->count < this->capacity / ObjMap::GROW_FACTOR * ObjMap::MAP_LOAD_PERCENT / 100) {
+            this->count < this->capacity / ObjMap::GROW_FACTOR * ObjMap::MAP_LOAD_PERCENT / 100) {
         u32 capacity = this->capacity / ObjMap::GROW_FACTOR;
         if (capacity < ObjMap::MIN_CAPACITY) capacity = ObjMap::MIN_CAPACITY;
         // The map is getting empty, so shrink the entry array back down.
@@ -9465,316 +6761,162 @@ inline Value ObjMap::removeKey(CardinalInterpreter* vm, Value key) {
 /**********************************************************
  * OBJRANGE
  **********************************************************
- */
+*/
 
-inline ObjRange* ObjRange::create(CardinalInterpreter* vm, double from, double to, bool isInclusive) {
+CRD_CODE ObjRange* ObjRange::create(CardinalInterpreter* vm, double from, double to, bool isInclusive) {
     ObjRange* range = vm->allocate<ObjRange>();
     range->obj.init(vm, ObjType::OBJ_RANGE, vm->rangeClass);
     range->from = from;
     range->to = to;
     range->isInclusive = isInclusive;
     return range;
-}// END FILE "value.cpp"
-// BEGIN FILE "debug.cpp"
-#include <cstdio>
+}
 
+} // namespace cardinal// END FILE "value.cpp"
+// BEGIN FILE "utils.cpp"
 
-inline void Debug::debugPrintStackTrace(CardinalInterpreter* vm) {
-    // Bail if the host doesn't enable printing errors.
-    if (vm->config.errorFn == nullptr) return;
-    ObjFiber* fiber = vm->fiber;
-    if (IS_STRING(fiber->error)) {
-        vm->config.errorFn(LangResult::RUNTIME_ERROR,
-                           nullptr, -1, AS_CSTRING(fiber->error));
+namespace Cardinal {
+
+CRD_CODE int SymbolTable::add(CardinalInterpreter* vm, const char* name, u32 length) {
+    ObjString* symbol = AS_STRING(ObjString::create(vm, name, length));
+    vm->pushRoot(&symbol->obj);
+    this->write(vm, symbol);
+    vm->popRoot();
+    return this->count - 1;
+}
+
+CRD_CODE int SymbolTable::ensure(CardinalInterpreter* vm, const char* name, u32 length) {
+    // See if the symbol is already defined.
+    int existing = this->find(name, length);
+    if (existing != -1) return existing;
+    // New symbol, so add it.
+    return this->add(vm, name, length);
+}
+
+CRD_CODE int SymbolTable::find(const char* name, u32 length) const {
+    for (int i = 0; i < this->count; i++) {
+        if (this->data[i]->equalsCString(name, length)) return i;
+    }
+    return -1;
+}
+
+CRD_CODE void SymbolTable::blacken(CardinalInterpreter* vm) {
+    for (int i = 0; i < this->count; i++) {
+        vm->gc.grayObj(vm, &this->data[i]->obj);
+    }
+    // Keep track of how much memory is still in use.
+    vm->gc.bytesAllocated += this->capacity * sizeof(*this->data);
+}
+
+CRD_CODE int UTF8Coder::encodeNumBytes(int value) {
+    ASSERT(value >= 0, "Cannot encode a negative value.");
+    if (value <= 0x7f) return 1;
+    if (value <= 0x7ff) return 2;
+    if (value <= 0xffff) return 3;
+    if (value <= 0x10ffff) return 4;
+    return 0;
+}
+
+CRD_CODE int UTF8Coder::encode(int value, u8* bytes) {
+    if (value <= 0x7f) {
+        // Single byte (i.e. fits in ASCII).
+        *bytes = value & 0x7f;
+        return 1;
+    } else if (value <= 0x7ff) {
+        // Two byte sequence: 110xxxxx 10xxxxxx.
+        *bytes = 0xc0 | ((value & 0x7c0) >> 6);
+        bytes++;
+        *bytes = 0x80 | (value & 0x3f);
+        return 2;
+    } else if (value <= 0xffff) {
+        // Three byte sequence: 1110xxxx 10xxxxxx 10xxxxxx.
+        *bytes = 0xe0 | ((value & 0xf000) >> 12);
+        bytes++;
+        *bytes = 0x80 | ((value & 0xfc0) >> 6);
+        bytes++;
+        *bytes = 0x80 | (value & 0x3f);
+        return 3;
+    } else if (value <= 0x10ffff) {
+        // Four byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx.
+        *bytes = 0xf0 | ((value & 0x1c0000) >> 18);
+        bytes++;
+        *bytes = 0x80 | ((value & 0x3f000) >> 12);
+        bytes++;
+        *bytes = 0x80 | ((value & 0xfc0) >> 6);
+        bytes++;
+        *bytes = 0x80 | (value & 0x3f);
+        return 4;
+    }
+    // Invalid Unicode value. See: http://tools.ietf.org/html/rfc3629
+    UNREACHABLE();
+    return 0;
+}
+
+CRD_CODE int UTF8Coder::decode(const u8* bytes, u32 length) {
+    // Single byte (i.e. fits in ASCII).
+    if (*bytes <= 0x7f) return *bytes;
+    int value;
+    u32 remainingBytes;
+    if ((*bytes & 0xe0) == 0xc0) {
+        // Two byte sequence: 110xxxxx 10xxxxxx.
+        value = *bytes & 0x1f;
+        remainingBytes = 1;
+    } else if ((*bytes & 0xf0) == 0xe0) {
+        // Three byte sequence: 1110xxxx	 10xxxxxx 10xxxxxx.
+        value = *bytes & 0x0f;
+        remainingBytes = 2;
+    } else if ((*bytes & 0xf8) == 0xf0) {
+        // Four byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx.
+        value = *bytes & 0x07;
+        remainingBytes = 3;
     } else {
-        vm->config.errorFn(LangResult::RUNTIME_ERROR,
-                           nullptr, -1, "[error object]");
+        // Invalid UTF-8 sequence.
+        return -1;
     }
-    for (int i = fiber->numFrames - 1; i >= 0; i--) {
-        CallFrame* frame = &fiber->frames[i];
-        ObjFn* fn = frame->closure->fn;
-        // Skip over stub functions for calling methods from the C API.
-        if (fn->module == nullptr) continue;
-        // The built-in core module has no name. We explicitly omit it from stack
-        // traces since we don't want to highlight to a user the implementation
-        // detail of what part of the core module is written in C and what is Custom.
-        if (fn->module->name == nullptr) continue;
-        // -1 because IP has advanced past the instruction that it just executed.
-        int line = fn->debug->sourceLines.data[frame->ip - fn->code.data - 1];
-        vm->config.errorFn(LangResult::ERROR_STACK_TRACE,
-                           fn->module->name->value, line,
-                           fn->debug->name);
+    // Don't read past the end of the buffer on truncated UTF-8.
+    if (remainingBytes > length - 1) return -1;
+    while (remainingBytes > 0) {
+        bytes++;
+        remainingBytes--;
+        // Remaining bytes must be of form 10xxxxxx.
+        if ((*bytes & 0xc0) != 0x80) return -1;
+        value = value << 6 | (*bytes & 0x3f);
     }
+    return value;
 }
 
-inline void Debug::dumpObject(Obj* obj) {
-  switch (obj->type) {
-    case ObjType::OBJ_CLASS:
-      printf("[class %s %p]", ((ObjClass*)obj)->name->value, obj);
-      break;
-    case ObjType::OBJ_CLOSURE: printf("[closure %p]", obj); break;
-    case ObjType::OBJ_FIBER: printf("[fiber %p]", obj); break;
-    case ObjType::OBJ_FN: printf("[fn %p]", obj); break;
-    case ObjType::OBJ_FOREIGN: printf("[foreign %p]", obj); break;
-    case ObjType::OBJ_INSTANCE: printf("[instance %p]", obj); break;
-    case ObjType::OBJ_LIST: printf("[list %p]", obj); break;
-    case ObjType::OBJ_MAP: printf("[map %p]", obj); break;
-    case ObjType::OBJ_MODULE: printf("[module %p]", obj); break;
-    case ObjType::OBJ_RANGE: printf("[range %p]", obj); break;
-    case ObjType::OBJ_STRING: printf("%s", ((ObjString*)obj)->value); break;
-    case ObjType::OBJ_UPVALUE: printf("[upvalue %p]", obj); break;
-    default: printf("[unknown object %d]", static_cast<int>(obj->type)); break;
-  }
+CRD_CODE int UTF8Coder::decodeNumBytes(u8 byte) {
+    // If the byte starts with 10xxxxx, it's the middle of a UTF-8 sequence, so
+    // don't count it at all.
+    if ((byte & 0xc0) == 0x80) return 0;
+    // The first byte's high bits tell us how many bytes are in the UTF-8
+    // sequence.
+    if ((byte & 0xf8) == 0xf0) return 4;
+    if ((byte & 0xf0) == 0xe0) return 3;
+    if ((byte & 0xe0) == 0xc0) return 2;
+    return 1;
 }
 
-inline void Debug::dumpValue(Value value) {
-#if NAN_TAGGING
-    if (IS_NUM(value)) {
-        printf("%.14g", AS_NUM(value));
-    } else if (IS_OBJ(value)) {
-        Debug::dumpObject(AS_OBJ(value));
-    } else {
-        switch (GET_TAG(value)) {
-            case TAG_FALSE:     printf("false"); break;
-            case TAG_NAN:       printf("NaN"); break;
-            case TAG_NULL:      printf("null"); break;
-            case TAG_TRUE:      printf("true"); break;
-            case TAG_UNDEFINED: UNREACHABLE();
-        }
-    }
-#else
-  switch (value.type) {
-    case VAL_FALSE:     printf("false"); break;
-    case VAL_NULL:      printf("null"); break;
-    case VAL_NUM:       printf("%.14g", AS_NUM(value)); break;
-    case VAL_TRUE:      printf("true"); break;
-    case VAL_OBJ:       Debug::dumpObject(AS_OBJ(value)); break;
-    case VAL_UNDEFINED: UNREACHABLE();
-  }
-#endif
+CRD_CODE int Utils::powerOf2Ceil(int n) {
+    n--;
+    n |= n >> 1;
+    n |= n >> 2;
+    n |= n >> 4;
+    n |= n >> 8;
+    n |= n >> 16;
+    n++;
+    return n;
 }
 
-inline int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastLine) {
-  int start = i;
-  u8* bytecode = fn->code.data;
-  Code code = (Code)bytecode[i];
-  int line = fn->debug->sourceLines.data[i];
-  if (lastLine == nullptr || *lastLine != line) {
-      printf("%4d:", line);
-      if (lastLine != nullptr) *lastLine = line;
-  } else printf("     ");
-  printf(" %04d  ", i++);
-  #define READ_BYTE() (bytecode[i++])
-  #define READ_SHORT() (i += 2, (bytecode[i - 2] << 8) | bytecode[i - 1])
-  #define BYTE_INSTRUCTION(name)                                               \
-      printf("%-16s %5d\n", name, READ_BYTE());                                \
-      break
-  switch (code) {
-    case CODE_CONSTANT: {
-      int constant = READ_SHORT();
-      printf("%-16s %5d '", "CONSTANT", constant);
-      Debug::dumpValue(fn->constants.data[constant]);
-      printf("'\n");
-      break;
-    }
-    case CODE_NULL:  printf("NULL\n"); break;
-    case CODE_FALSE: printf("FALSE\n"); break;
-    case CODE_TRUE:  printf("TRUE\n"); break;
-    case CODE_LOAD_LOCAL_0: printf("LOAD_LOCAL_0\n"); break;
-    case CODE_LOAD_LOCAL_1: printf("LOAD_LOCAL_1\n"); break;
-    case CODE_LOAD_LOCAL_2: printf("LOAD_LOCAL_2\n"); break;
-    case CODE_LOAD_LOCAL_3: printf("LOAD_LOCAL_3\n"); break;
-    case CODE_LOAD_LOCAL_4: printf("LOAD_LOCAL_4\n"); break;
-    case CODE_LOAD_LOCAL_5: printf("LOAD_LOCAL_5\n"); break;
-    case CODE_LOAD_LOCAL_6: printf("LOAD_LOCAL_6\n"); break;
-    case CODE_LOAD_LOCAL_7: printf("LOAD_LOCAL_7\n"); break;
-    case CODE_LOAD_LOCAL_8: printf("LOAD_LOCAL_8\n"); break;
-
-    case CODE_LOAD_LOCAL: BYTE_INSTRUCTION("LOAD_LOCAL");
-    case CODE_STORE_LOCAL: BYTE_INSTRUCTION("STORE_LOCAL");
-    case CODE_LOAD_UPVALUE: BYTE_INSTRUCTION("LOAD_UPVALUE");
-    case CODE_STORE_UPVALUE: BYTE_INSTRUCTION("STORE_UPVALUE");
-    case CODE_LOAD_MODULE_VAR: {
-      int slot = READ_SHORT();
-      printf("%-16s %5d '%s'\n", "LOAD_MODULE_VAR", slot,
-             fn->module->variableNames.data[slot]->value);
-      break;
-    }
-    case CODE_STORE_MODULE_VAR: {
-      int slot = READ_SHORT();
-      printf("%-16s %5d '%s'\n", "STORE_MODULE_VAR", slot,
-             fn->module->variableNames.data[slot]->value);
-      break;
-    }
-    case CODE_LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");
-    case CODE_STORE_FIELD_THIS: BYTE_INSTRUCTION("STORE_FIELD_THIS");
-    case CODE_LOAD_FIELD: BYTE_INSTRUCTION("LOAD_FIELD");
-    case CODE_STORE_FIELD: BYTE_INSTRUCTION("STORE_FIELD");
-    case CODE_POP: printf("POP\n"); break;
-    case CODE_CALL_0:
-    case CODE_CALL_1:
-    case CODE_CALL_2:
-    case CODE_CALL_3:
-    case CODE_CALL_4:
-    case CODE_CALL_5:
-    case CODE_CALL_6:
-    case CODE_CALL_7:
-    case CODE_CALL_8:
-    case CODE_CALL_9:
-    case CODE_CALL_10:
-    case CODE_CALL_11:
-    case CODE_CALL_12:
-    case CODE_CALL_13:
-    case CODE_CALL_14:
-    case CODE_CALL_15:
-    case CODE_CALL_16: {
-      int numArgs = bytecode[i - 1] - CODE_CALL_0;
-      int symbol = READ_SHORT();
-      printf("CALL_%-11d %5d '%s'\n", numArgs, symbol,
-             vm->methodNames.data[symbol]->value);
-      break;
-    }
-    case CODE_SUPER_0:
-    case CODE_SUPER_1:
-    case CODE_SUPER_2:
-    case CODE_SUPER_3:
-    case CODE_SUPER_4:
-    case CODE_SUPER_5:
-    case CODE_SUPER_6:
-    case CODE_SUPER_7:
-    case CODE_SUPER_8:
-    case CODE_SUPER_9:
-    case CODE_SUPER_10:
-    case CODE_SUPER_11:
-    case CODE_SUPER_12:
-    case CODE_SUPER_13:
-    case CODE_SUPER_14:
-    case CODE_SUPER_15:
-    case CODE_SUPER_16: {
-      int numArgs = bytecode[i - 1] - CODE_SUPER_0;
-      int symbol = READ_SHORT();
-      int superclass = READ_SHORT();
-      printf("SUPER_%-10d %5d '%s' %5d\n", numArgs, symbol,
-             vm->methodNames.data[symbol]->value, superclass);
-      break;
-    }
-    case CODE_JUMP: {
-      int offset = READ_SHORT();
-      printf("%-16s %5d to %d\n", "JUMP", offset, i + offset);
-      break;
-    }
-    case CODE_LOOP: {
-      int offset = READ_SHORT();
-      printf("%-16s %5d to %d\n", "LOOP", offset, i - offset);
-      break;
-    }
-    case CODE_JUMP_IF: {
-      int offset = READ_SHORT();
-      printf("%-16s %5d to %d\n", "JUMP_IF", offset, i + offset);
-      break;
-    }
-    case CODE_AND: {
-      int offset = READ_SHORT();
-      printf("%-16s %5d to %d\n", "AND", offset, i + offset);
-      break;
-    }
-    case CODE_OR: {
-      int offset = READ_SHORT();
-      printf("%-16s %5d to %d\n", "OR", offset, i + offset);
-      break;
-    }
-    case CODE_CLOSE_UPVALUE: printf("CLOSE_UPVALUE\n"); break;
-    case CODE_RETURN:        printf("RETURN\n"); break;
-    case CODE_CLOSURE: {
-      int constant = READ_SHORT();
-      printf("%-16s %5d ", "CLOSURE", constant);
-      Debug::dumpValue(fn->constants.data[constant]);
-      printf(" ");
-      ObjFn* loadedFn = AS_FN(fn->constants.data[constant]);
-      for (int j = 0; j < loadedFn->numUpvalues; j++) {
-        int isLocal = READ_BYTE();
-        int index = READ_BYTE();
-        if (j > 0) printf(", ");
-        printf("%s %d", isLocal ? "local" : "upvalue", index);
-      }
-      printf("\n");
-      break;
-    }
-    case CODE_CONSTRUCT:         printf("CONSTRUCT\n"); break;
-    case CODE_FOREIGN_CONSTRUCT: printf("FOREIGN_CONSTRUCT\n"); break;
-    case CODE_CLASS: {
-      int numFields = READ_BYTE();
-      printf("%-16s %5d fields\n", "CLASS", numFields);
-      break;
-    }
-    case CODE_FOREIGN_CLASS: printf("FOREIGN_CLASS\n"); break;
-    case CODE_END_CLASS: printf("END_CLASS\n"); break;
-    case CODE_METHOD_INSTANCE: {
-      int symbol = READ_SHORT();
-      printf("%-16s %5d '%s'\n", "METHOD_INSTANCE", symbol,
-             vm->methodNames.data[symbol]->value);
-      break;
-    }
-    case CODE_METHOD_STATIC: {
-      int symbol = READ_SHORT();
-      printf("%-16s %5d '%s'\n", "METHOD_STATIC", symbol,
-             vm->methodNames.data[symbol]->value);
-      break;
-    }
-    case CODE_END_MODULE:
-      printf("END_MODULE\n");
-      break;
-    case CODE_IMPORT_MODULE: {
-      int name = READ_SHORT();
-      printf("%-16s %5d '", "IMPORT_MODULE", name);
-      Debug::dumpValue(fn->constants.data[name]);
-      printf("'\n");
-      break;
-    }
-    case CODE_IMPORT_VARIABLE: {
-      int variable = READ_SHORT();
-      printf("%-16s %5d '", "IMPORT_VARIABLE", variable);
-      Debug::dumpValue(fn->constants.data[variable]);
-      printf("'\n");
-      break;
-    }
-    case CODE_END:
-      printf("END\n");
-      break;
-    default:
-      printf("UKNOWN! [%d]\n", bytecode[i - 1]);
-      break;
-  }
-  // Return how many bytes this instruction takes, or -1 if it's an END.
-  if (code == CODE_END) return -1;
-  return i - start;
-  #undef READ_BYTE
-  #undef READ_SHORT
+CRD_CODE u32 Utils::validateIndex(u32 count, i64 value) {
+    // Negative indices count from the end.
+    if (value < 0) value = count + value;
+    // Check bounds.
+    if (value >= 0 && value < count) return (u32)value;
+    return u32_max;
 }
 
-inline void Debug::dumpCode(CardinalInterpreter* vm, ObjFn* fn) {
-    printf("%s: %s\n",
-           fn->module->name == nullptr ? "<core>" : fn->module->name->value,
-           fn->debug->name);
-    int i = 0;
-    int lastLine = -1;
-    for (;;) {
-        int offset = Debug::dumpInstruction(vm, fn, i, &lastLine);
-        if (offset == -1) break;
-        i += offset;
-    }
-    printf("\n");
-}
-
-inline void Debug::dumpStack(ObjFiber* fiber) {
-    printf("(fiber %p) ", fiber);
-    for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
-        Debug::dumpValue(*slot);
-        printf(" | ");
-    }
-    printf("\n");
-}
-// END FILE "debug.cpp"
+} // namespace Cardinal// END FILE "utils.cpp"
 // BEGIN FILE "default.cpp"
 #include <cstdio>
 #include <cstdlib>
@@ -9783,10 +6925,12 @@ inline void Debug::dumpStack(ObjFiber* fiber) {
 // BEGIN FILE "default.h"
 
 
+namespace Cardinal {
+
 /**********************************************************
  * DEFAULT
  **********************************************************
- */
+*/
 
 extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
 
@@ -9797,7 +6941,7 @@ extern void defaultErrorFn(LangResult type, const char* module, int line, const 
 /**********************************************************
  * MODULELOADER
  **********************************************************
- */
+*/
 
 struct CardinalPath;
 struct CardinalSlice;
@@ -9879,18 +7023,21 @@ private:
     static void appendSlice(CardinalPath* path, CardinalSlice slice);
     static void ensureCapacity(CardinalPath* path, int capacity);
 };
-// END FILE "default.h"
+
+} // namespace Cardinal// END FILE "default.h"
+
+namespace Cardinal {
 
 /************************************************************************
  * DEFAULT
  ************************************************************************
- */
+*/
 
 // The behavior of realloc() when the size is 0 is implementation defined. It
 // may return a non-NULL pointer which must not be dereferenced but nevertheless
 // should be freed. To prevent that, we avoid calling realloc() with a zero
 // size.
-inline void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
+CRD_CODE extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
     if (newSize == 0) {
         free(ptr);
         return NULL;
@@ -9898,11 +7045,11 @@ inline void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
     return realloc(ptr, newSize);
 }
 
-inline void defaultWriter(const char* str) {
+CRD_CODE extern void defaultWriter(const char* str) {
     printf("%s", str);
 }
 
-inline void defaultErrorFn(LangResult type, const char* module, int line, const char* message) {
+CRD_CODE extern void defaultErrorFn(LangResult type, const char* module, int line, const char* message) {
     switch (type) {
         case LangResult::COMPILE_ERROR:
             fprintf(stderr, "[%s line %d] %s\n", module, line, message);
@@ -9924,7 +7071,7 @@ inline void defaultErrorFn(LangResult type, const char* module, int line, const 
 /**********************************************************
  * MODULELOADER
  **********************************************************
- */
+*/
 
 struct CardinalSlice {
     const char* start;
@@ -9946,7 +7093,7 @@ struct CardinalPath {
     static const int MAX_COMPONENTS = 2048;
 };
 
-inline void DefaultModuleLoader::ensureCapacity(CardinalPath* path, int capacity) {
+CRD_CODE void DefaultModuleLoader::ensureCapacity(CardinalPath* path, int capacity) {
     // Capacity always needs to be one greater than the actual length to have
     // room for the null byte, which is stored in the buffer, but not counted in
     // the length. A zero-character path still needs a one-character array to
@@ -9960,7 +7107,7 @@ inline void DefaultModuleLoader::ensureCapacity(CardinalPath* path, int capacity
     path->capacity = newCapacity;
 }
 
-inline void DefaultModuleLoader::appendSlice(CardinalPath* path, CardinalSlice slice) {
+CRD_CODE void DefaultModuleLoader::appendSlice(CardinalPath* path, CardinalSlice slice) {
     size_t length = slice.end - slice.start;
     DefaultModuleLoader::ensureCapacity(path, path->length + length);
     memcpy(path->chars + path->length, slice.start, length);
@@ -9968,7 +7115,7 @@ inline void DefaultModuleLoader::appendSlice(CardinalPath* path, CardinalSlice s
     path->chars[path->length] = '\0';
 }
 
-inline void DefaultModuleLoader::pathAppendString(CardinalPath* path, const char* string) {
+CRD_CODE void DefaultModuleLoader::pathAppendString(CardinalPath* path, const char* string) {
     CardinalSlice slice;
     slice.start = string;
     slice.end = string + strlen(string);
@@ -10014,7 +7161,7 @@ inline static size_t absoluteCardinalPrefixLength(const char* path) {
     return 0;
 }
 
-inline CardinalPathType DefaultModuleLoader::pathType(const char* path) {
+CRD_CODE CardinalPathType DefaultModuleLoader::pathType(const char* path) {
     if (absoluteCardinalPrefixLength(path) > 0) return CardinalPathType::PATH_TYPE_ABSOLUTE;
     // See if it must be relative.
     if ((path[0] == '.' && isCardinalSeparator(path[1])) ||
@@ -10025,7 +7172,7 @@ inline CardinalPathType DefaultModuleLoader::pathType(const char* path) {
     return CardinalPathType::PATH_TYPE_SIMPLE;
 }
 
-inline CardinalPath* DefaultModuleLoader::pathNew(const char* string) {
+CRD_CODE CardinalPath* DefaultModuleLoader::pathNew(const char* string) {
     CardinalPath* path = (CardinalPath*)malloc(sizeof(CardinalPath));
     path->chars = (char*)malloc(1);
     path->chars[0] = '\0';
@@ -10035,12 +7182,12 @@ inline CardinalPath* DefaultModuleLoader::pathNew(const char* string) {
     return path;
 }
 
-inline void DefaultModuleLoader::pathFree(CardinalPath* path) {
+CRD_CODE void DefaultModuleLoader::pathFree(CardinalPath* path) {
     if (path->chars) free(path->chars);
     free(path);
 }
 
-inline void DefaultModuleLoader::pathDirName(CardinalPath* path) {
+CRD_CODE void DefaultModuleLoader::pathDirName(CardinalPath* path) {
     // Find the last path separator.
     for (size_t i = path->length - 1; i < path->length; i--) {
         if (isCardinalSeparator(path->chars[i])) {
@@ -10054,7 +7201,7 @@ inline void DefaultModuleLoader::pathDirName(CardinalPath* path) {
     path->chars[0] = '\0';
 }
 
-inline void DefaultModuleLoader::pathRemoveExtension(CardinalPath* path) {
+CRD_CODE void DefaultModuleLoader::pathRemoveExtension(CardinalPath* path) {
     for (size_t i = path->length - 1; i < path->length; i--) {
         // If we hit a path separator before finding the extension, then the last
         // component doesn't have one.
@@ -10066,20 +7213,20 @@ inline void DefaultModuleLoader::pathRemoveExtension(CardinalPath* path) {
     }
 }
 
-inline void DefaultModuleLoader::pathAppendChar(CardinalPath* path, char c) {
+CRD_CODE void DefaultModuleLoader::pathAppendChar(CardinalPath* path, char c) {
     DefaultModuleLoader::ensureCapacity(path, path->length + 1);
     path->chars[path->length++] = c;
     path->chars[path->length] = '\0';
 }
 
-inline void DefaultModuleLoader::pathJoin(CardinalPath* path, const char* string) {
+CRD_CODE void DefaultModuleLoader::pathJoin(CardinalPath* path, const char* string) {
     if (path->length > 0 && !isCardinalSeparator(path->chars[path->length - 1])) {
         DefaultModuleLoader::pathAppendChar(path, '/');
     }
     DefaultModuleLoader::pathAppendString(path, string);
 }
 
-inline void DefaultModuleLoader::pathNormalize(CardinalPath* path) {
+CRD_CODE void DefaultModuleLoader::pathNormalize(CardinalPath* path) {
     // Split the path into components.
     CardinalSlice components[CardinalPath::MAX_COMPONENTS];
     int numComponents = 0;
@@ -10160,7 +7307,7 @@ inline void DefaultModuleLoader::pathNormalize(CardinalPath* path) {
     free(result);
 }
 
-inline char* DefaultModuleLoader::pathToString(CardinalPath* path) {
+CRD_CODE char* DefaultModuleLoader::pathToString(CardinalPath* path) {
     char* string = (char*)malloc(path->length + 1);
     memcpy(string, path->chars, path->length);
     string[path->length] = '\0';
@@ -10171,7 +7318,7 @@ inline char* DefaultModuleLoader::pathToString(CardinalPath* path) {
 // string.
 // Returns `NULL` if the path could not be found. Exits if it was found but
 // could not be read.
-inline char* DefaultModuleLoader::readFile(const char* path) {
+CRD_CODE char* DefaultModuleLoader::readFile(const char* path) {
     FILE* file = fopen(path, "rb");
     if (file == NULL) return NULL;
     // Find out how big the file is.
@@ -10190,7 +7337,7 @@ inline char* DefaultModuleLoader::readFile(const char* path) {
     return buffer;
 }
 
-inline const char* DefaultModuleLoader::resolveModule(const char* importer, const char* name) {
+CRD_CODE const char* DefaultModuleLoader::resolveModule(const char* importer, const char* name) {
     // Logical import strings are used as-is and need no resolution.
     if (DefaultModuleLoader::pathType(name) == CardinalPathType::PATH_TYPE_SIMPLE) return name;
     // Get the directory containing the importing module.
@@ -10204,7 +7351,7 @@ inline const char* DefaultModuleLoader::resolveModule(const char* importer, cons
     return resolved;
 }
 
-inline void DefaultModuleLoader::loadModule(const char* module) {
+CRD_CODE void DefaultModuleLoader::loadModule(const char* module) {
     CardinalPath* filePath = DefaultModuleLoader::pathNew(module);
     // Add a file extension.
     DefaultModuleLoader::pathAppendString(filePath, FILE_EXTENSION);
@@ -10212,152 +7359,317 @@ inline void DefaultModuleLoader::loadModule(const char* module) {
     DefaultModuleLoader::pathFree(filePath);
 }
 
-inline void DefaultModuleLoader::onComplete(const char* name) {
+CRD_CODE void DefaultModuleLoader::onComplete(const char* name) {
     if (this->source) {
         free((void*)this->source);
         this->source = nullptr;
     }
-}// END FILE "default.cpp"
-// BEGIN FILE "utils.cpp"
-
-inline int SymbolTable::add(CardinalInterpreter* vm, const char* name, u32 length) {
-    ObjString* symbol = AS_STRING(ObjString::create(vm, name, length));
-    vm->pushRoot(&symbol->obj);
-    this->write(vm, symbol);
-    vm->popRoot();
-    return this->count - 1;
 }
 
-inline int SymbolTable::ensure(CardinalInterpreter* vm, const char* name, u32 length) {
-    // See if the symbol is already defined.
-    int existing = this->find(name, length);
-    if (existing != -1) return existing;
-    // New symbol, so add it.
-    return this->add(vm, name, length);
-}
+} // namespace Cardinal// END FILE "default.cpp"
+// BEGIN FILE "debug.cpp"
+#include <cstdio>
 
-inline int SymbolTable::find(const char* name, u32 length) const {
-    for (int i = 0; i < this->count; i++) {
-        if (this->data[i]->equalsCString(name, length)) return i;
-    }
-    return -1;
-}
 
-inline void SymbolTable::blacken(CardinalInterpreter* vm) {
-    for (int i = 0; i < this->count; i++) {
-        vm->gc.grayObj(vm, &this->data[i]->obj);
-    }
-    // Keep track of how much memory is still in use.
-    vm->gc.bytesAllocated += this->capacity * sizeof(*this->data);
-}
+namespace Cardinal {
 
-inline int UTF8Coder::encodeNumBytes(int value) {
-    ASSERT(value >= 0, "Cannot encode a negative value.");
-    if (value <= 0x7f) return 1;
-    if (value <= 0x7ff) return 2;
-    if (value <= 0xffff) return 3;
-    if (value <= 0x10ffff) return 4;
-    return 0;
-}
-
-inline int UTF8Coder::encode(int value, u8* bytes) {
-    if (value <= 0x7f) {
-        // Single byte (i.e. fits in ASCII).
-        *bytes = value & 0x7f;
-        return 1;
-    } else if (value <= 0x7ff) {
-        // Two byte sequence: 110xxxxx 10xxxxxx.
-        *bytes = 0xc0 | ((value & 0x7c0) >> 6);
-        bytes++;
-        *bytes = 0x80 | (value & 0x3f);
-        return 2;
-    } else if (value <= 0xffff) {
-        // Three byte sequence: 1110xxxx 10xxxxxx 10xxxxxx.
-        *bytes = 0xe0 | ((value & 0xf000) >> 12);
-        bytes++;
-        *bytes = 0x80 | ((value & 0xfc0) >> 6);
-        bytes++;
-        *bytes = 0x80 | (value & 0x3f);
-        return 3;
-    } else if (value <= 0x10ffff) {
-        // Four byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx.
-        *bytes = 0xf0 | ((value & 0x1c0000) >> 18);
-        bytes++;
-        *bytes = 0x80 | ((value & 0x3f000) >> 12);
-        bytes++;
-        *bytes = 0x80 | ((value & 0xfc0) >> 6);
-        bytes++;
-        *bytes = 0x80 | (value & 0x3f);
-        return 4;
-    }
-    // Invalid Unicode value. See: http://tools.ietf.org/html/rfc3629
-    UNREACHABLE();
-    return 0;
-}
-
-inline int UTF8Coder::decode(const u8* bytes, u32 length) {
-    // Single byte (i.e. fits in ASCII).
-    if (*bytes <= 0x7f) return *bytes;
-    int value;
-    u32 remainingBytes;
-    if ((*bytes & 0xe0) == 0xc0) {
-        // Two byte sequence: 110xxxxx 10xxxxxx.
-        value = *bytes & 0x1f;
-        remainingBytes = 1;
-    } else if ((*bytes & 0xf0) == 0xe0) {
-        // Three byte sequence: 1110xxxx	 10xxxxxx 10xxxxxx.
-        value = *bytes & 0x0f;
-        remainingBytes = 2;
-    } else if ((*bytes & 0xf8) == 0xf0) {
-        // Four byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx.
-        value = *bytes & 0x07;
-        remainingBytes = 3;
+CRD_CODE void Debug::debugPrintStackTrace(CardinalInterpreter* vm) {
+    // Bail if the host doesn't enable printing errors.
+    if (vm->config.errorFn == nullptr) return;
+    ObjFiber* fiber = vm->fiber;
+    if (IS_STRING(fiber->error)) {
+        vm->config.errorFn(LangResult::RUNTIME_ERROR,
+                          nullptr, -1, AS_CSTRING(fiber->error));
     } else {
-        // Invalid UTF-8 sequence.
-        return -1;
+        vm->config.errorFn(LangResult::RUNTIME_ERROR,
+                          nullptr, -1, "[error object]");
     }
-    // Don't read past the end of the buffer on truncated UTF-8.
-    if (remainingBytes > length - 1) return -1;
-    while (remainingBytes > 0) {
-        bytes++;
-        remainingBytes--;
-        // Remaining bytes must be of form 10xxxxxx.
-        if ((*bytes & 0xc0) != 0x80) return -1;
-        value = value << 6 | (*bytes & 0x3f);
+    for (int i = fiber->numFrames - 1; i >= 0; i--) {
+        CallFrame* frame = &fiber->frames[i];
+        ObjFn* fn = frame->closure->fn;
+        // Skip over stub functions for calling methods from the C API.
+        if (fn->module == nullptr) continue;
+        // The built-in core module has no name. We explicitly omit it from stack
+        // traces since we don't want to highlight to a user the implementation
+        // detail of what part of the core module is written in C and what is Custom.
+        if (fn->module->name == nullptr) continue;
+        // -1 because IP has advanced past the instruction that it just executed.
+        int line = fn->debug->sourceLines.data[frame->ip - fn->code.data - 1];
+        vm->config.errorFn(LangResult::ERROR_STACK_TRACE,
+                          fn->module->name->value, line,
+                          fn->debug->name);
     }
-    return value;
 }
 
-inline int UTF8Coder::decodeNumBytes(u8 byte) {
-    // If the byte starts with 10xxxxx, it's the middle of a UTF-8 sequence, so
-    // don't count it at all.
-    if ((byte & 0xc0) == 0x80) return 0;
-    // The first byte's high bits tell us how many bytes are in the UTF-8
-    // sequence.
-    if ((byte & 0xf8) == 0xf0) return 4;
-    if ((byte & 0xf0) == 0xe0) return 3;
-    if ((byte & 0xe0) == 0xc0) return 2;
-    return 1;
+CRD_CODE void Debug::dumpObject(Obj* obj) {
+  switch (obj->type) {
+    case ObjType::OBJ_CLASS:
+      printf("[class %s %p]", ((ObjClass*)obj)->name->value, obj);
+      break;
+    case ObjType::OBJ_CLOSURE: printf("[closure %p]", obj); break;
+    case ObjType::OBJ_FIBER: printf("[fiber %p]", obj); break;
+    case ObjType::OBJ_FN: printf("[fn %p]", obj); break;
+    case ObjType::OBJ_FOREIGN: printf("[foreign %p]", obj); break;
+    case ObjType::OBJ_INSTANCE: printf("[instance %p]", obj); break;
+    case ObjType::OBJ_LIST: printf("[list %p]", obj); break;
+    case ObjType::OBJ_MAP: printf("[map %p]", obj); break;
+    case ObjType::OBJ_MODULE: printf("[module %p]", obj); break;
+    case ObjType::OBJ_RANGE: printf("[range %p]", obj); break;
+    case ObjType::OBJ_STRING: printf("%s", ((ObjString*)obj)->value); break;
+    case ObjType::OBJ_UPVALUE: printf("[upvalue %p]", obj); break;
+    default: printf("[unknown object %d]", static_cast<int>(obj->type)); break;
+  }
 }
 
-inline int Utils::powerOf2Ceil(int n) {
-    n--;
-    n |= n >> 1;
-    n |= n >> 2;
-    n |= n >> 4;
-    n |= n >> 8;
-    n |= n >> 16;
-    n++;
-    return n;
+CRD_CODE void Debug::dumpValue(Value value) {
+#if NAN_TAGGING
+    if (IS_NUM(value)) {
+        printf("%.14g", AS_NUM(value));
+    } else if (IS_OBJ(value)) {
+        Debug::dumpObject(AS_OBJ(value));
+    } else {
+        switch (GET_TAG(value)) {
+            case TAG_FALSE:     printf("false"); break;
+            case TAG_NAN:       printf("NaN"); break;
+            case TAG_NULL:      printf("null"); break;
+            case TAG_TRUE:      printf("true"); break;
+            case TAG_UNDEFINED: UNREACHABLE();
+        }
+    }
+#else
+  switch (value.type) {
+    case VAL_FALSE:     printf("false"); break;
+    case VAL_NULL:      printf("null"); break;
+    case VAL_NUM:       printf("%.14g", AS_NUM(value)); break;
+    case VAL_TRUE:      printf("true"); break;
+    case VAL_OBJ:       Debug::dumpObject(AS_OBJ(value)); break;
+    case VAL_UNDEFINED: UNREACHABLE();
+  }
+#endif
 }
 
-inline u32 Utils::validateIndex(u32 count, i64 value) {
-    // Negative indices count from the end.
-    if (value < 0) value = count + value;
-    // Check bounds.
-    if (value >= 0 && value < count) return (u32)value;
-    return u32_max;
-}// END FILE "utils.cpp"
+CRD_CODE int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastLine) {
+  int start = i;
+  u8* bytecode = fn->code.data;
+  Code code = (Code)bytecode[i];
+  int line = fn->debug->sourceLines.data[i];
+  if (lastLine == nullptr || *lastLine != line) {
+      printf("%4d:", line);
+      if (lastLine != nullptr) *lastLine = line;
+  } else printf("     ");
+  printf(" %04d  ", i++);
+  #define READ_BYTE() (bytecode[i++])
+  #define READ_SHORT() (i += 2, (bytecode[i - 2] << 8) | bytecode[i - 1])
+  #define BYTE_INSTRUCTION(name)                                               \
+      printf("%-16s %5d\n", name, READ_BYTE());                                \
+      break
+  switch (code) {
+    case CODE_CONSTANT: {
+      int constant = READ_SHORT();
+      printf("%-16s %5d '", "CONSTANT", constant);
+      Debug::dumpValue(fn->constants.data[constant]);
+      printf("'\n");
+      break;
+    }
+    case CODE_NULL:  printf("NULL\n"); break;
+    case CODE_FALSE: printf("FALSE\n"); break;
+    case CODE_TRUE:  printf("TRUE\n"); break;
+    case CODE_LOAD_LOCAL_0: printf("LOAD_LOCAL_0\n"); break;
+    case CODE_LOAD_LOCAL_1: printf("LOAD_LOCAL_1\n"); break;
+    case CODE_LOAD_LOCAL_2: printf("LOAD_LOCAL_2\n"); break;
+    case CODE_LOAD_LOCAL_3: printf("LOAD_LOCAL_3\n"); break;
+    case CODE_LOAD_LOCAL_4: printf("LOAD_LOCAL_4\n"); break;
+    case CODE_LOAD_LOCAL_5: printf("LOAD_LOCAL_5\n"); break;
+    case CODE_LOAD_LOCAL_6: printf("LOAD_LOCAL_6\n"); break;
+    case CODE_LOAD_LOCAL_7: printf("LOAD_LOCAL_7\n"); break;
+    case CODE_LOAD_LOCAL_8: printf("LOAD_LOCAL_8\n"); break;
+
+    case CODE_LOAD_LOCAL: BYTE_INSTRUCTION("LOAD_LOCAL");
+    case CODE_STORE_LOCAL: BYTE_INSTRUCTION("STORE_LOCAL");
+    case CODE_LOAD_UPVALUE: BYTE_INSTRUCTION("LOAD_UPVALUE");
+    case CODE_STORE_UPVALUE: BYTE_INSTRUCTION("STORE_UPVALUE");
+    case CODE_LOAD_MODULE_VAR: {
+      int slot = READ_SHORT();
+      printf("%-16s %5d '%s'\n", "LOAD_MODULE_VAR", slot,
+            fn->module->variableNames.data[slot]->value);
+      break;
+    }
+    case CODE_STORE_MODULE_VAR: {
+      int slot = READ_SHORT();
+      printf("%-16s %5d '%s'\n", "STORE_MODULE_VAR", slot,
+            fn->module->variableNames.data[slot]->value);
+      break;
+    }
+    case CODE_LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");
+    case CODE_STORE_FIELD_THIS: BYTE_INSTRUCTION("STORE_FIELD_THIS");
+    case CODE_LOAD_FIELD: BYTE_INSTRUCTION("LOAD_FIELD");
+    case CODE_STORE_FIELD: BYTE_INSTRUCTION("STORE_FIELD");
+    case CODE_POP: printf("POP\n"); break;
+    case CODE_CALL_0:
+    case CODE_CALL_1:
+    case CODE_CALL_2:
+    case CODE_CALL_3:
+    case CODE_CALL_4:
+    case CODE_CALL_5:
+    case CODE_CALL_6:
+    case CODE_CALL_7:
+    case CODE_CALL_8:
+    case CODE_CALL_9:
+    case CODE_CALL_10:
+    case CODE_CALL_11:
+    case CODE_CALL_12:
+    case CODE_CALL_13:
+    case CODE_CALL_14:
+    case CODE_CALL_15:
+    case CODE_CALL_16: {
+      int numArgs = bytecode[i - 1] - CODE_CALL_0;
+      int symbol = READ_SHORT();
+      printf("CALL_%-11d %5d '%s'\n", numArgs, symbol,
+            vm->methodNames.data[symbol]->value);
+      break;
+    }
+    case CODE_SUPER_0:
+    case CODE_SUPER_1:
+    case CODE_SUPER_2:
+    case CODE_SUPER_3:
+    case CODE_SUPER_4:
+    case CODE_SUPER_5:
+    case CODE_SUPER_6:
+    case CODE_SUPER_7:
+    case CODE_SUPER_8:
+    case CODE_SUPER_9:
+    case CODE_SUPER_10:
+    case CODE_SUPER_11:
+    case CODE_SUPER_12:
+    case CODE_SUPER_13:
+    case CODE_SUPER_14:
+    case CODE_SUPER_15:
+    case CODE_SUPER_16: {
+      int numArgs = bytecode[i - 1] - CODE_SUPER_0;
+      int symbol = READ_SHORT();
+      int superclass = READ_SHORT();
+      printf("SUPER_%-10d %5d '%s' %5d\n", numArgs, symbol,
+            vm->methodNames.data[symbol]->value, superclass);
+      break;
+    }
+    case CODE_JUMP: {
+      int offset = READ_SHORT();
+      printf("%-16s %5d to %d\n", "JUMP", offset, i + offset);
+      break;
+    }
+    case CODE_LOOP: {
+      int offset = READ_SHORT();
+      printf("%-16s %5d to %d\n", "LOOP", offset, i - offset);
+      break;
+    }
+    case CODE_JUMP_IF: {
+      int offset = READ_SHORT();
+      printf("%-16s %5d to %d\n", "JUMP_IF", offset, i + offset);
+      break;
+    }
+    case CODE_AND: {
+      int offset = READ_SHORT();
+      printf("%-16s %5d to %d\n", "AND", offset, i + offset);
+      break;
+    }
+    case CODE_OR: {
+      int offset = READ_SHORT();
+      printf("%-16s %5d to %d\n", "OR", offset, i + offset);
+      break;
+    }
+    case CODE_CLOSE_UPVALUE: printf("CLOSE_UPVALUE\n"); break;
+    case CODE_RETURN:        printf("RETURN\n"); break;
+    case CODE_CLOSURE: {
+      int constant = READ_SHORT();
+      printf("%-16s %5d ", "CLOSURE", constant);
+      Debug::dumpValue(fn->constants.data[constant]);
+      printf(" ");
+      ObjFn* loadedFn = AS_FN(fn->constants.data[constant]);
+      for (int j = 0; j < loadedFn->numUpvalues; j++) {
+        int isLocal = READ_BYTE();
+        int index = READ_BYTE();
+        if (j > 0) printf(", ");
+        printf("%s %d", isLocal ? "local" : "upvalue", index);
+      }
+      printf("\n");
+      break;
+    }
+    case CODE_CONSTRUCT:         printf("CONSTRUCT\n"); break;
+    case CODE_FOREIGN_CONSTRUCT: printf("FOREIGN_CONSTRUCT\n"); break;
+    case CODE_CLASS: {
+      int numFields = READ_BYTE();
+      printf("%-16s %5d fields\n", "CLASS", numFields);
+      break;
+    }
+    case CODE_FOREIGN_CLASS: printf("FOREIGN_CLASS\n"); break;
+    case CODE_END_CLASS: printf("END_CLASS\n"); break;
+    case CODE_METHOD_INSTANCE: {
+      int symbol = READ_SHORT();
+      printf("%-16s %5d '%s'\n", "METHOD_INSTANCE", symbol,
+            vm->methodNames.data[symbol]->value);
+      break;
+    }
+    case CODE_METHOD_STATIC: {
+      int symbol = READ_SHORT();
+      printf("%-16s %5d '%s'\n", "METHOD_STATIC", symbol,
+            vm->methodNames.data[symbol]->value);
+      break;
+    }
+    case CODE_END_MODULE:
+      printf("END_MODULE\n");
+      break;
+    case CODE_IMPORT_MODULE: {
+      int name = READ_SHORT();
+      printf("%-16s %5d '", "IMPORT_MODULE", name);
+      Debug::dumpValue(fn->constants.data[name]);
+      printf("'\n");
+      break;
+    }
+    case CODE_IMPORT_VARIABLE: {
+      int variable = READ_SHORT();
+      printf("%-16s %5d '", "IMPORT_VARIABLE", variable);
+      Debug::dumpValue(fn->constants.data[variable]);
+      printf("'\n");
+      break;
+    }
+    case CODE_END:
+      printf("END\n");
+      break;
+    default:
+      printf("UKNOWN! [%d]\n", bytecode[i - 1]);
+      break;
+  }
+  // Return how many bytes this instruction takes, or -1 if it's an END.
+  if (code == CODE_END) return -1;
+  return i - start;
+  #undef READ_BYTE
+  #undef READ_SHORT
+}
+
+CRD_CODE void Debug::dumpCode(CardinalInterpreter* vm, ObjFn* fn) {
+    printf("%s: %s\n",
+          fn->module->name == nullptr ? "<core>" : fn->module->name->value,
+          fn->debug->name);
+    int i = 0;
+    int lastLine = -1;
+    for (;;) {
+        int offset = Debug::dumpInstruction(vm, fn, i, &lastLine);
+        if (offset == -1) break;
+        i += offset;
+    }
+    printf("\n");
+}
+
+CRD_CODE void Debug::dumpStack(ObjFiber* fiber) {
+    printf("(fiber %p) ", fiber);
+    for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
+        Debug::dumpValue(*slot);
+        printf(" | ");
+    }
+    printf("\n");
+}
+
+} // namespace Cardinal// END FILE "debug.cpp"
 // BEGIN FILE "vm.cpp"
 #include <new>
 
@@ -10369,18 +7681,20 @@ inline u32 Utils::validateIndex(u32 count, i64 value) {
     #include <cstdio>
 #endif
 
-inline void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize) {
+namespace Cardinal {
+
+CRD_CODE extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize) {
     return vm->reallocate(memory, oldSize, newSize);
 }
 
 /**********************************************************
  * VIRTUALMACHINE
  **********************************************************
- */
+*/
 
-inline CardinalVM::CardinalVM(): CardinalVM(CardinalConfiguration()) {}
+CRD_CODE CardinalVM::CardinalVM(): CardinalVM(CardinalConfiguration()) {}
 
-inline CardinalVM::CardinalVM(CardinalConfiguration config) {
+CRD_CODE CardinalVM::CardinalVM(CardinalConfiguration config) {
     void* userData = config.userData;
     CardinalReallocateFn reallocate = config.reallocateFn ? config.reallocateFn : defaultReallocate;
     this->vm = new (reallocate(NULL, sizeof(*vm), userData)) CardinalInterpreter();
@@ -10404,7 +7718,7 @@ inline CardinalVM::CardinalVM(CardinalConfiguration config) {
     CoreFunctionality core(this->vm);
 }
 
-inline CardinalVM::~CardinalVM() {
+CRD_CODE CardinalVM::~CardinalVM() {
     ASSERT(this->vm->methodNames.count > 0, "VM appears to have already been freed.");
     // Free all of the GC objects.
     this->vm->gc.freeAll(this->vm);
@@ -10418,28 +7732,28 @@ inline CardinalVM::~CardinalVM() {
     this->vm->config.reallocateFn(this->vm, 0, this->vm->config.userData);
 }
 
-inline LangResult CardinalVM::interpret(const char* module, const char* source) {
+CRD_CODE LangResult CardinalVM::interpret(const char* module, const char* source) {
     return vm->interpret(module, source);
 }
 
-inline void CardinalVM::collectGarbage() {
+CRD_CODE void CardinalVM::collectGarbage() {
     this->vm->gc.collectGarbage(this->vm);
 }
 
-inline int CardinalVM::getVersion() {
+CRD_CODE int CardinalVM::getVersion() {
     return CardinalInterpreter::VERSION;
 }
 
-inline CardinalForeignInterface CardinalVM::getForeignInterface() {
+CRD_CODE CardinalForeignInterface CardinalVM::getForeignInterface() {
     return {this->vm};
 }
 
 /**********************************************************
  * OBJECT MANAGEMENT
  **********************************************************
- */
+*/
 
-inline CardinalHandle* CardinalInterpreter::makeHandle(Value value) {
+CRD_CODE CardinalHandle* CardinalInterpreter::makeHandle(Value value) {
     if (IS_OBJ(value)) this->pushRoot(AS_OBJ(value));
     // Make a handle for it.
     CardinalHandle* handle = this->allocate<CardinalHandle>();
@@ -10453,7 +7767,7 @@ inline CardinalHandle* CardinalInterpreter::makeHandle(Value value) {
     return handle;
 }
 
-inline ObjModule* CardinalInterpreter::makeModule(Value name) {
+CRD_CODE ObjModule* CardinalInterpreter::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
         module = ObjModule::create(this, AS_STRING(name));
@@ -10469,9 +7783,9 @@ inline ObjModule* CardinalInterpreter::makeModule(Value name) {
         ObjModule* coreModule = this->getModule(NULL_VAL);
         for (int i = 0; i < coreModule->variables.count; i++) {
             module->defineVariable(this,
-                               coreModule->variableNames.data[i]->value,
-                               coreModule->variableNames.data[i]->length,
-                               coreModule->variables.data[i], NULL);
+                            coreModule->variableNames.data[i]->value,
+                            coreModule->variableNames.data[i]->length,
+                            coreModule->variables.data[i], NULL);
         }
         // Implicitly copy the foreign methods defined in the code module
         if (coreModule->foreignCls) {
@@ -10486,23 +7800,23 @@ inline ObjModule* CardinalInterpreter::makeModule(Value name) {
     return module;
 }
 
-inline ObjModule* CardinalInterpreter::getModule(Value name) {
+CRD_CODE ObjModule* CardinalInterpreter::getModule(Value name) {
     Value moduleValue = this->modules->get(name);
     return !IS_UNDEFINED(moduleValue) ? AS_MODULE(moduleValue) : NULL;
 }
 
-inline void CardinalInterpreter::pushRoot(Obj* obj) {
+CRD_CODE void CardinalInterpreter::pushRoot(Obj* obj) {
     ASSERT(obj != NULL, "Can't root NULL.");
     ASSERT(this->numTempRoots < CardinalInterpreter::MAX_TEMP_ROOTS, "Too many temporary roots.");
     this->tempRoots[this->numTempRoots++] = obj;
 }
 
-inline void CardinalInterpreter::popRoot() {
+CRD_CODE void CardinalInterpreter::popRoot() {
     ASSERT(this->numTempRoots > 0, "No temporary roots to release.");
     this->numTempRoots--;
 }
 
-inline void* CardinalInterpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
+CRD_CODE void* CardinalInterpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
 #if DEBUG_TRACE_MEMORY
     // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
     // we need a consistent type for the format string.
@@ -10523,12 +7837,12 @@ inline void* CardinalInterpreter::reallocate(void* memory, size_t oldSize, size_
     return this->config.reallocateFn(memory, newSize, this->config.userData);
 }
 
-inline Value CardinalInterpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
+CRD_CODE Value CardinalInterpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
     // Make sure the superclass is a class.
     if (!IS_CLASS(superclassValue)) {
         return ObjString::format(this,
-                                 "Class '@' cannot inherit from a non-class object.",
-                                 name);
+                                "Class '@' cannot inherit from a non-class object.",
+                                name);
     }
     // Make sure it doesn't inherit from a sealed built-in type. Primitive methods
     // on these classes assume the instance is one of the other Obj___ types and
@@ -10545,29 +7859,29 @@ inline Value CardinalInterpreter::validateSuperclass(Value name, Value superclas
         superclass == this->nullClass ||
         superclass == this->numClass) {
         return ObjString::format(this,
-                                 "Class '@' cannot inherit from built-in class '@'.",
-                                 name, OBJ_VAL(superclass->name));
+                                "Class '@' cannot inherit from built-in class '@'.",
+                                name, OBJ_VAL(superclass->name));
     }
     if (superclass->numFields == -1) {
         return ObjString::format(this,
-                                 "Class '@' cannot inherit from foreign class '@'.",
-                                 name, OBJ_VAL(superclass->name));
+                                "Class '@' cannot inherit from foreign class '@'.",
+                                name, OBJ_VAL(superclass->name));
     }
     if (numFields == -1 && superclass->numFields > 0) {
         return ObjString::format(this,
-                                 "Foreign class '@' may not inherit from a class with fields.",
-                                 name);
+                                "Foreign class '@' may not inherit from a class with fields.",
+                                name);
     }
     if (superclass->numFields + numFields > ObjClass::MAX_FIELDS) {
         return ObjString::format(this,
-                                 "Class '@' may not have more than 255 fields, including inherited "
-                                 "ones.",
-                                 name);
+                                "Class '@' may not have more than 255 fields, including inherited "
+                                "ones.",
+                                name);
     }
     return NULL_VAL;
 }
 
-inline void CardinalInterpreter::runtimeError() {
+CRD_CODE void CardinalInterpreter::runtimeError() {
     ASSERT(this->fiber->hasError(), "Should only call this after an error.");
     ObjFiber* current = this->fiber;
     Value error = current->error;
@@ -10593,7 +7907,7 @@ inline void CardinalInterpreter::runtimeError() {
     this->fiber = nullptr;
 }
 
-inline ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature) {
+CRD_CODE ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature) {
     int signatureLength = (int)strlen(signature);
     int numParams = 0;
     if (signature[signatureLength - 1] == ')') {
@@ -10633,9 +7947,9 @@ inline ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature) 
 /**********************************************************
  * INTERPRETER
  **********************************************************
- */
+*/
 
-inline LangResult CardinalInterpreter::interpret(const char* module, const char* source) {
+CRD_CODE LangResult CardinalInterpreter::interpret(const char* module, const char* source) {
     ObjClosure* closure = this->compileSource(module, source, false, true);
     if (closure == NULL) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
@@ -10644,7 +7958,7 @@ inline LangResult CardinalInterpreter::interpret(const char* module, const char*
     return this->runInterpreter(fiber);
 }
 
-inline ObjClosure* CardinalInterpreter::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
+CRD_CODE ObjClosure* CardinalInterpreter::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
     Value nameValue = NULL_VAL;
     if (module != NULL) {
         nameValue = ObjString::create(this, module);
@@ -10655,8 +7969,8 @@ inline ObjClosure* CardinalInterpreter::compileSource(const char* module, const 
     return closure;
 }
 
-inline ObjClosure* CardinalInterpreter::compileInModule(Value name, const char* source,
-                                   bool isExpression, bool printErrors) {
+CRD_CODE ObjClosure* CardinalInterpreter::compileInModule(Value name, const char* source,
+                                bool isExpression, bool printErrors) {
     // See if the module has already been loaded.
     ObjModule* module = this->makeModule(name);
     Compiler comp(this);
@@ -10669,7 +7983,7 @@ inline ObjClosure* CardinalInterpreter::compileInModule(Value name, const char* 
     return closure;
 }
 
-inline void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
+CRD_CODE void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
     ObjString* className = classObj->name;
     if (methodType == CODE_METHOD_STATIC) classObj = classObj->obj.classObj;
     Method method;
@@ -10682,8 +7996,8 @@ inline void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModul
         }
         if (method.type != MethodType::METHOD_FOREIGN || method.as.foreign == nullptr) {
             this->fiber->error = ObjString::format(this,
-                                                 "Could not find foreign method '@' for class $ in module '$'.",
-                                                 methodValue, classObj->name->value, module->name->value);
+                                                "Could not find foreign method '@' for class $ in module '$'.",
+                                                methodValue, classObj->name->value, module->name->value);
             return;
         }
     } else {
@@ -10696,7 +8010,7 @@ inline void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModul
     classObj->bindMethod(this, symbol, method);
 }
 
-inline void CardinalInterpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
+CRD_CODE void CardinalInterpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
     // Retrieve the clsmethods alloc and finalize from the 
     //  foreign grouping and bind them to the cls 
     ObjForeignClass* cls = module->getForeignClass(this, classObj->name);
@@ -10719,7 +8033,7 @@ inline void CardinalInterpreter::bindForeignClass(ObjClass* classObj, ObjModule*
     }
 }
 
-inline void CardinalInterpreter::createClass(int numFields, ObjModule* module) {
+CRD_CODE void CardinalInterpreter::createClass(int numFields, ObjModule* module) {
     // Pull the name and superclass off the stack.
     Value name = this->fiber->stackTop[-2];
     Value superclass = this->fiber->stackTop[-1];
@@ -10729,12 +8043,12 @@ inline void CardinalInterpreter::createClass(int numFields, ObjModule* module) {
     this->fiber->error = this->validateSuperclass(name, superclass, numFields);
     if (this->fiber->hasError()) return;
     ObjClass* classObj = ObjClass::create(this, AS_CLASS(superclass), numFields,
-                                          AS_STRING(name));
+                                        AS_STRING(name));
     this->fiber->stackTop[-1] = OBJ_VAL(classObj);
     if (numFields == -1) this->bindForeignClass(classObj, module);
 }
 
-inline void CardinalInterpreter::createForeign(Value* stack) {
+CRD_CODE void CardinalInterpreter::createForeign(Value* stack) {
     ObjClass* classObj = AS_CLASS(stack[0]);
     ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
     int symbol = this->methodNames.find("<allocate>", 10);
@@ -10749,16 +8063,16 @@ inline void CardinalInterpreter::createForeign(Value* stack) {
     method->as.foreign(&handle);
 }
 
-inline Value CardinalInterpreter::resolveModule(Value name) {
+CRD_CODE Value CardinalInterpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
     ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->fn;
     ObjString* importer = fn->module->name;
     const char* resolved = this->config.moduleLoader->resolveModule(importer->value,
-                                                      AS_CSTRING(name));
+                                                    AS_CSTRING(name));
     if (resolved == nullptr) {
         this->fiber->error = ObjString::format(this,
-                                             "Could not resolve module '@' imported from '@'.",
-                                             name, OBJ_VAL(importer));
+                                            "Could not resolve module '@' imported from '@'.",
+                                            name, OBJ_VAL(importer));
         return NULL_VAL;
     }
     // If they resolved to the exact same string, we don't need to copy it.
@@ -10769,7 +8083,7 @@ inline Value CardinalInterpreter::resolveModule(Value name) {
     return name;
 }
 
-inline Value CardinalInterpreter::importModule(Value name) {
+CRD_CODE Value CardinalInterpreter::importModule(Value name) {
     name = this->resolveModule(name);
     // If the module is already loaded, we don't need to do anything.
     Value existing = this->modules->get(name);
@@ -10786,7 +8100,7 @@ inline Value CardinalInterpreter::importModule(Value name) {
     this->config.moduleLoader->onComplete(AS_CSTRING(name));
     if (moduleClosure == nullptr) {
         this->fiber->error = ObjString::format(this,
-                                             "Could not compile module '@'.", name);
+                                            "Could not compile module '@'.", name);
         this->popRoot();  // name.
         return NULL_VAL;
     }
@@ -10797,7 +8111,7 @@ inline Value CardinalInterpreter::importModule(Value name) {
 
 // The main bytecode interpreter loop. This is where the magic happens. It is
 // also, as you can imagine, highly performance critical.
-inline LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
+CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
     // Remember the current fiber so we can find it if a GC happens.
     this->fiber = fiber;
     fiber->state = FiberState::FIBER_ROOT;
@@ -11392,7 +8706,7 @@ OPCODE(END, 0, 0)
                 if (isLocal) {
                     // Make an new upvalue to close over the parent's local variable.
                     closure->upvalues[i] = fiber->captureUpvalue(this,
-                                                          frame->stackStart + index);
+                                                        frame->stackStart + index);
                 } else {
                     // Use the same upvalue as the current call frame.
                     closure->upvalues[i] = frame->closure->upvalues[index];
@@ -11486,4 +8800,2818 @@ OPCODE(END, 0, 0)
     #undef READ_BYTE
     #undef READ_SHORT
 }
-// END FILE "vm.cpp"
+
+}  // namespace Cardinal// END FILE "vm.cpp"
+// BEGIN FILE "statements.cpp"
+
+
+namespace Cardinal {
+CRD_CODE static const int byteCount[] = {
+    #define OPCODE(_, __, effect) effect,
+// BEGIN FILE "opcodes.h"
+// This defines the bytecode instructions used by the VM. It does so by invoking
+// an OPCODE() macro which is expected to be defined at the point that this is
+// included. (See: http://en.wikipedia.org/wiki/X_Macro for more.)
+//
+// The first argument is the name of the opcode. The second is its "stack
+// effect" -- the amount that the op code changes the size of the stack. A
+// stack effect of 1 means it pushes a value and the stack grows one larger.
+// -2 means it pops two values, etc.
+//
+// Note that the order of instructions here affects the order of the dispatch
+// table in the VM's interpreter loop. That in turn affects caching which
+// affects overall performance. Take care to run benchmarks if you change the
+// order here.
+
+// Load the constant at index [arg].
+OPCODE(CONSTANT, 1, 2)
+
+// Push null onto the stack.
+OPCODE(NULL, 1, 0)
+
+// Push false onto the stack.
+OPCODE(FALSE, 1, 0)
+
+// Push true onto the stack.
+OPCODE(TRUE, 1, 0)
+
+// Pushes the value in the given local slot.
+OPCODE(LOAD_LOCAL_0, 1, 0)
+OPCODE(LOAD_LOCAL_1, 1, 0)
+OPCODE(LOAD_LOCAL_2, 1, 0)
+OPCODE(LOAD_LOCAL_3, 1, 0)
+OPCODE(LOAD_LOCAL_4, 1, 0)
+OPCODE(LOAD_LOCAL_5, 1, 0)
+OPCODE(LOAD_LOCAL_6, 1, 0)
+OPCODE(LOAD_LOCAL_7, 1, 0)
+OPCODE(LOAD_LOCAL_8, 1, 0)
+
+// Note: The compiler assumes the following _STORE instructions always
+// immediately follow their corresponding _LOAD ones.
+
+// Pushes the value in local slot [arg].
+OPCODE(LOAD_LOCAL, 1, 1)
+
+// Stores the top of stack in local slot [arg]. Does not pop it.
+OPCODE(STORE_LOCAL, 0, 1)
+
+// Pushes the value in upvalue [arg].
+OPCODE(LOAD_UPVALUE, 1, 1)
+
+// Stores the top of stack in upvalue [arg]. Does not pop it.
+OPCODE(STORE_UPVALUE, 0, 1)
+
+// Pushes the value of the top-level variable in slot [arg].
+OPCODE(LOAD_MODULE_VAR, 1, 2)
+
+// Stores the top of stack in top-level variable slot [arg]. Does not pop it.
+OPCODE(STORE_MODULE_VAR, 0, 2)
+
+// Pushes the value of the field in slot [arg] of the receiver of the current
+// function. This is used for regular field accesses on "this" directly in
+// methods. This instruction is faster than the more general CODE_LOAD_FIELD
+// instruction.
+OPCODE(LOAD_FIELD_THIS, 1, 1)
+
+// Stores the top of the stack in field slot [arg] in the receiver of the
+// current value. Does not pop the value. This instruction is faster than the
+// more general CODE_LOAD_FIELD instruction.
+OPCODE(STORE_FIELD_THIS, 0, 1)
+
+// Pops an instance and pushes the value of the field in slot [arg] of it.
+OPCODE(LOAD_FIELD, 0, 1)
+
+// Pops an instance and stores the subsequent top of stack in field slot
+// [arg] in it. Does not pop the value.
+OPCODE(STORE_FIELD, -1, 1)
+
+// Pop and discard the top of stack.
+OPCODE(POP, -1, 0)
+
+// Invoke the method with symbol [arg]. The number indicates the number of
+// arguments (not including the receiver).
+OPCODE(CALL_0, 0, 2)
+OPCODE(CALL_1, -1, 2)
+OPCODE(CALL_2, -2, 2)
+OPCODE(CALL_3, -3, 2)
+OPCODE(CALL_4, -4, 2)
+OPCODE(CALL_5, -5, 2)
+OPCODE(CALL_6, -6, 2)
+OPCODE(CALL_7, -7, 2)
+OPCODE(CALL_8, -8, 2)
+OPCODE(CALL_9, -9, 2)
+OPCODE(CALL_10, -10, 2)
+OPCODE(CALL_11, -11, 2)
+OPCODE(CALL_12, -12, 2)
+OPCODE(CALL_13, -13, 2)
+OPCODE(CALL_14, -14, 2)
+OPCODE(CALL_15, -15, 2)
+OPCODE(CALL_16, -16, 2)
+
+// Invoke a superclass method with symbol [arg]. The number indicates the
+// number of arguments (not including the receiver).
+OPCODE(SUPER_0, 0, 4)
+OPCODE(SUPER_1, -1, 4)
+OPCODE(SUPER_2, -2, 4)
+OPCODE(SUPER_3, -3, 4)
+OPCODE(SUPER_4, -4, 4)
+OPCODE(SUPER_5, -5, 4)
+OPCODE(SUPER_6, -6, 4)
+OPCODE(SUPER_7, -7, 4)
+OPCODE(SUPER_8, -8, 4)
+OPCODE(SUPER_9, -9, 4)
+OPCODE(SUPER_10, -10, 4)
+OPCODE(SUPER_11, -11, 4)
+OPCODE(SUPER_12, -12, 4)
+OPCODE(SUPER_13, -13, 4)
+OPCODE(SUPER_14, -14, 4)
+OPCODE(SUPER_15, -15, 4)
+OPCODE(SUPER_16, -16, 4)
+
+// Jump the instruction pointer [arg] forward.
+OPCODE(JUMP, 0, 2)
+
+// Jump the instruction pointer [arg] backward.
+OPCODE(LOOP, 0, 2)
+
+// Pop and if not truthy then jump the instruction pointer [arg] forward.
+OPCODE(JUMP_IF, -1, 2)
+
+// If the top of the stack is false, jump [arg] forward. Otherwise, pop and
+// continue.
+OPCODE(AND, -1, 2)
+
+// If the top of the stack is non-false, jump [arg] forward. Otherwise, pop
+// and continue.
+OPCODE(OR, -1, 2)
+
+// Close the upvalue for the local on the top of the stack, then pop it.
+OPCODE(CLOSE_UPVALUE, -1, 0)
+
+// Exit from the current function and return the value on the top of the
+// stack.
+OPCODE(RETURN, 0, 0)
+
+// Creates a closure for the function stored at [arg] in the constant table.
+// Following the function argument is a number of arguments, two for each
+// upvalue. The first is true if the variable being captured is a local (as
+// opposed to an upvalue), and the second is the index of the local or
+// upvalue being captured.
+//
+// Pushes the created closure.
+OPCODE(CLOSURE, 1, -1)
+
+// Creates a new instance of a class.
+// Assumes the class object is in slot zero, and replaces it with the new
+// uninitialized instance of that class. This opcode is only emitted by the
+// compiler-generated constructor metaclass methods.
+OPCODE(CONSTRUCT, 0, 0)
+
+// Creates a new instance of a foreign class.
+// Assumes the class object is in slot zero, and replaces it with the new
+// uninitialized instance of that class. This opcode is only emitted by the
+// compiler-generated constructor metaclass methods.
+OPCODE(FOREIGN_CONSTRUCT, 0, 0)
+
+// Creates a class. Top of stack is the superclass. Below that is a string for
+// the name of the class. Byte [arg] is the number of fields in the class.
+OPCODE(CLASS, -1, 1)
+
+// Ends a class. 
+// Atm the stack contains the class and the ClassAttributes (or null).
+OPCODE(END_CLASS, -2, 0)
+
+// Creates a foreign class. Top of stack is the superclass. Below that is a
+// string for the name of the class.
+OPCODE(FOREIGN_CLASS, -1, 0)
+
+// Define a method for symbol [arg]. The class receiving the method is popped
+// off the stack, then the function defining the body is popped.
+//
+// If a foreign method is being defined, the "function" will be a string
+// identifying the foreign method. Otherwise, it will be a function or
+// closure.
+OPCODE(METHOD_INSTANCE, -2, 2)
+
+// Define a method for symbol [arg]. The class whose metaclass will receive
+// the method is popped off the stack, then the function defining the body is
+// popped.
+// If a foreign method is being defined, the "function" will be a string
+// identifying the foreign method. Otherwise, it will be a function or
+// closure.
+OPCODE(METHOD_STATIC, -2, 2)
+
+// This is executed at the end of the module's body. Pushes NULL onto the stack
+// as the "return value" of the import statement and stores the module as the
+// most recently imported one.
+OPCODE(END_MODULE, 1, 0)
+
+// Import a module whose name is the string stored at [arg] in the constant
+// table.
+// Pushes null onto the stack so that the fiber for the imported module can
+// replace that with a dummy value when it returns. (Fibers always return a
+// value when resuming a caller.)
+OPCODE(IMPORT_MODULE, 1, 2)
+
+// Import a variable from the most recently imported module. The name of the
+// variable to import is at [arg] in the constant table. Pushes the loaded
+// variable's value.
+OPCODE(IMPORT_VARIABLE, 1, 2)
+
+// This pseudo-instruction indicates the end of the bytecode. It should
+// always be preceded by a `CODE_RETURN`, so is never actually executed.
+OPCODE(END, 0, 0)
+// END FILE "opcodes.h"
+    #undef OPCODE
+};
+
+// Returns the number of bytes for the arguments to the instruction 
+// at [ip] in [fn]'s bytecode.
+CRD_CODE extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
+    int byteCnt = byteCount[bytecode.data[ip]];
+    if (byteCnt < 0) {
+        int constant = (bytecode.data[ip + 1] << 8) | bytecode.data[ip + 2];
+        ObjFn* loadedFn = AS_FN(constants.data[constant]);
+        // There are two bytes for the constant, then two for each upvalue.
+        byteCnt = 2 + (loadedFn->numUpvalues * 2);
+    }
+    return byteCnt;
+};
+
+/************************************************************************
+ * EXPRESSIONS
+ ************************************************************************
+*/
+
+CRD_CODE void infix_operator(GrammarRule* rule, bool canAssign) {
+    // An infix operator cannot end an expression.
+    rule->parser->ignoreNewlines();
+    // Compile the right-hand side.
+    rule->comp->parsePrecedence((Precedence)(rule->precedence + 1));
+    // Call the operator method on the left-hand side.
+    Signature signature = { rule->name, (int)strlen(rule->name), SIG_METHOD, 1, rule->comp };
+    signature.call(CODE_CALL_0);
+}
+
+CRD_CODE void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
+    // An infix operator cannot end an expression.
+    rule->parser->ignoreNewlines();
+    // Compile the right-hand side.
+    rule->comp->parsePrecedence((Precedence)(PREC_UNARY + 1));
+    // Call the operator method on the left-hand side.
+    rule->comp->emit.callMethod(0, rule->name, 1);
+}
+
+CRD_CODE void signature_mixed(GrammarRule* rule, Signature* sign) {
+    sign->type = SIG_GETTER;
+    // If there is a parameter, it's an infix operator, otherwise it's unary.
+    if (rule->parser->match(TOKEN_LEFT_PAREN)) {
+        // Add the RHS parameter.
+        sign->type = SIG_METHOD;
+        sign->arity = 1;
+        // Parse the parameter name.
+        rule->comp->declareNamedVariable();
+        rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
+    }
+}
+
+CRD_CODE void signature_infix(GrammarRule* rule, Signature* sign) {
+    // Add the RHS parameter.
+    sign->type = SIG_METHOD;
+    sign->arity = 1;
+    // Parse the parameter name.
+    rule->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after operator name.");
+    rule->comp->declareNamedVariable();
+    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
+}
+
+CRD_CODE void signature_unary(GrammarRule* rule, Signature* sign) {
+    // Do nothing. The name is already complete.
+    sign->type = SIG_GETTER;
+}
+
+CRD_CODE void prefix_constant(GrammarRule* rule, bool canAssign, Code code) {
+    Token* prev = rule->parser->previous;
+    if (prev->type == TOKEN_NUMBER || prev->type == TOKEN_STRING) rule->comp->emit.emitConstant(prev->value);
+    else rule->comp->emit.emitOp(code);
+}
+
+CRD_CODE void infix_logical(GrammarRule* rule, bool canAssign, Code code) {
+    rule->parser->ignoreNewlines();
+    int jump = rule->comp->emit.emitJump(code);
+    rule->comp->parsePrecedence(rule->precedence);
+    rule->comp->emit.patchJump(jump);
+}
+
+CRD_CODE void infix_conditional(GrammarRule* rule, bool canAssign) {
+    // Ignore newline after '?'.
+    rule->parser->ignoreNewlines();
+    // Jump to the else branch if the condition is false.
+    int ifJump = rule->comp->emit.emitJump(CODE_JUMP_IF);
+    // Compile the then branch.
+    rule->comp->parsePrecedence(PREC_CONDITIONAL);
+    rule->parser->consume(TOKEN_COLON, "Expect ':' after then branch of conditional operator.");
+    rule->parser->ignoreNewlines();
+    // Jump over the else branch when the if branch is taken.
+    int elseJump = rule->comp->emit.emitJump(CODE_JUMP);
+    // Compile the else branch.
+    rule->comp->emit.patchJump(ifJump);
+    rule->comp->parsePrecedence(PREC_ASSIGNMENT);
+    // Patch the jump over the else.
+    rule->comp->emit.patchJump(elseJump);
+}
+
+CRD_CODE void infix_call(GrammarRule* rule, bool canAssign) {
+    rule->parser->ignoreNewlines();
+    rule->parser->consume(TOKEN_NAME, "Expect method name after '.'.");
+    Signature::namedCall(rule->comp, canAssign, CODE_CALL_0);
+}
+
+// A parenthesized expression.
+CRD_CODE void prefix_grouping(GrammarRule* rule, bool canAssign) {
+    rule->comp->expression();
+    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
+}
+
+CRD_CODE void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
+    // Instantiate a new list.
+    rule->comp->loadCoreVariable(isList ? "List" : "Map");
+    rule->comp->emit.callMethod(0, "new()", 5);
+    // Compile the list elements. Each one compiles to a ".add()" call.
+    do {
+        rule->parser->ignoreNewlines();
+        // Stop if we hit the end of the list.
+        TokenType type = isList ? TOKEN_RIGHT_BRACKET : TOKEN_RIGHT_BRACE;
+        if (rule->parser->peek() == type) break;
+        if (!isList) {
+            // The key.
+            rule->comp->parsePrecedence(PREC_UNARY);
+            rule->parser->consume(TOKEN_COLON, "Expect ':' after map key.");
+            rule->parser->ignoreNewlines();
+        }
+        // The element or value
+        rule->comp->expression();
+        const char* addCore = isList ? "addCore_(_)" : "addCore_(_,_)";
+        int coreLen = isList ? 11 : 13;
+        rule->comp->emit.callMethod(isList ? 1 : 2, addCore, coreLen);
+    } while (rule->parser->match(TOKEN_COMMA));
+
+    // Allow newlines before the closing ']'.
+    rule->parser->ignoreNewlines();
+    TokenType type = isList ? TOKEN_RIGHT_BRACKET : TOKEN_RIGHT_BRACE;
+    const char* mess = isList ? "Expect ']' after list elements." : "Expect '}' after map entries.";
+    rule->parser->consume(type, mess);
+}
+
+// Subscript or "array indexing" operator like `foo[bar]`.
+CRD_CODE void infix_listmap(GrammarRule* rule, bool canAssign) {
+    Signature signature = { "", 0, SIG_SUBSCRIPT, 0, rule->comp };
+    // Parse the argument list.
+    signature.finishArgOrParamList(true);
+    rule->parser->consume(TOKEN_RIGHT_BRACKET, "Expect ']' after arguments.");
+    rule->parser->allowLineBeforeDot();
+    if (canAssign && rule->parser->match(TOKEN_EQ)) {
+        signature.type = SIG_SUBSCRIPT_SETTER;
+        // Compile the assigned value.
+        signature.validateNumParameters(++signature.arity);
+        rule->comp->expression();
+    }
+    signature.call(CODE_CALL_0);
+}
+
+CRD_CODE void signature_listmap(GrammarRule* rule, Signature* sign) {
+    sign->type = SIG_SUBSCRIPT;
+    // The signature currently has "[" as its name since that was the token that
+    // matched it. Clear that out.
+    sign->length = 0;
+    // Parse the parameters inside the subscript.
+    sign->finishArgOrParamList(false);
+    rule->parser->consume(TOKEN_RIGHT_BRACKET, "Expect ']' after parameters.");
+    sign->maybeSetter();
+}
+
+CRD_CODE void signature_constructor(GrammarRule* rule, Signature* sign) {
+    rule->parser->consume(TOKEN_NAME, "Expect constructor name after 'construct'.");
+    // Capture the name.
+    *sign = Signature(rule->comp, SIG_INITIALIZER);
+    if (rule->parser->match( TOKEN_EQ)) rule->parser->parseError("A constructor cannot be a setter.");
+    if (!rule->parser->match(TOKEN_LEFT_PAREN)) rule->parser->parseError("A constructor cannot be a getter.");
+    else if (rule->parser->match(TOKEN_RIGHT_PAREN)) return;
+    else {
+        sign->finishArgOrParamList(false);
+        rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
+    }
+}
+
+CRD_CODE void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSuper) {
+    Compiler* enclosingClassComp = rule->comp->getEnclosingClassCompiler();
+    if (enclosingClassComp == nullptr) rule->parser->parseError(isSuper ? "Cannot use 'super' outside of a method." :  "Cannot use 'this' outside of a method.");
+    rule->comp->loadThis();
+    // See if it's a named super call, or an unnamed one.
+    if (isSuper && rule->parser->match(TOKEN_DOT)) {
+        // Compile the superclass call.
+        rule->parser->consume(TOKEN_NAME, "Expect method name after 'super.'.");
+        Signature::namedCall(rule->comp, canAssign, CODE_SUPER_0);
+    } else if (isSuper && enclosingClassComp != nullptr) {
+        // No explicit name, so use the name of the enclosing method. Make sure we
+        // check that enclosingClass isn't nullptr first. We've already reported the
+        // error, but we don't want to crash here.
+        enclosingClassComp->enclosingClass->signature->methodCall(CODE_SUPER_0);
+    }
+}
+
+CRD_CODE void prefix_field(GrammarRule* rule, bool canAssign) {
+    // Initialize it with a fake value so we can keep parsing and minimize the
+    // number of cascaded errors.
+    int field = ObjClass::MAX_FIELDS;
+    Compiler* test = rule->comp->getEnclosingClassCompiler();
+    ClassInfo* enclosingClass = nullptr;
+    if (test != nullptr) enclosingClass = test->enclosingClass;
+    if (enclosingClass == nullptr) rule->parser->parseError("Cannot reference a field outside of a class definition.");
+    else if (enclosingClass->isForeign) rule->parser->parseError("Cannot define fields in a foreign class.");
+    else if (enclosingClass->inStatic) rule->parser->parseError("Cannot use an instance field in a static method.");
+    else {
+        // Look up the field, or implicitly define it.
+        field = enclosingClass->fields.ensure(rule->comp->obj, rule->parser->previous->start, rule->parser->previous->length);
+
+        if (field >= ObjClass::MAX_FIELDS) rule->parser->parseError("A class can only have %d fields.", ObjClass::MAX_FIELDS);
+    }
+    // If there's an "=" after a field name, it's an assignment.
+    bool isLoad = true;
+    if (canAssign && rule->parser->match(TOKEN_EQ)) {
+        // Compile the right-hand side.
+        rule->comp->expression();
+        isLoad = false;
+    }
+    // If we're directly inside a method, use a more optimal instruction.
+    if (rule->comp->parent != nullptr && rule->comp->parent->enclosingClass == enclosingClass) {
+        rule->comp->emit.emitByteArg(isLoad ? CODE_LOAD_FIELD_THIS : CODE_STORE_FIELD_THIS, field);
+    }
+    else {
+        rule->comp->loadThis();
+        rule->comp->emit.emitByteArg(isLoad ? CODE_LOAD_FIELD : CODE_STORE_FIELD, field);
+    }
+
+    rule->parser->allowLineBeforeDot();
+}
+
+CRD_CODE void prefix_staticfield(GrammarRule* rule, bool canAssign) {
+    Compiler* classCompiler = rule->comp->getEnclosingClassCompiler();
+    if (classCompiler == nullptr) {
+        rule->parser->parseError("Cannot use a static field outside of a class definition.");
+        return;
+    }
+    // Look up the name in the scope chain.
+    Token token = *rule->parser->previous;
+    // If this is the first time we've seen this static field, implicitly
+    // define it as a variable in the scope surrounding the class definition.
+    if (classCompiler->resolveLocal(token.start, token.length) == -1) {
+        int symbol = classCompiler->declareVariable(nullptr);
+        // Implicitly initialize it to null.
+        classCompiler->emit.emitOp(CODE_NULL);
+        classCompiler->defineVariable(symbol);
+    }
+    // It definitely exists now, so resolve it properly. This is different from
+    // the above resolveLocal() call because we may have already closed over it
+    // as an upvalue.
+    Variable variable = Variable::resolveName(rule->comp, token.start, token.length);
+    variable.bareName(canAssign);
+}
+
+// Compiles a variable name or method call with an implicit receiver.
+CRD_CODE void prefix_name(GrammarRule* rule, bool canAssign) {
+    // Look for the name in the scope chain up to the nearest enclosing method.
+    Token token = *rule->parser->previous;
+    Variable variable(rule->comp, token.start, token.length);
+    if (variable.index != -1) {
+        variable.bareName(canAssign);
+        return;
+    }
+    // If we're inside a method and the name is lowercase, treat it as a method
+    // on this.
+    Compiler* test = rule->comp->getEnclosingClassCompiler();
+    if (Utils::isLocalName(token.start) && test != nullptr && test->enclosingClass != nullptr) {
+        rule->comp->loadThis();
+        Signature::namedCall(rule->comp, canAssign, CODE_CALL_0);
+        return;
+    }
+    // Otherwise, look for a module-level variable with the name.
+    variable.scope = SCOPE_MODULE;
+    variable.index = rule->comp->module->variableNames.find(token.start, token.length);
+    if (variable.index == -1) {
+        // Implicitly define a module-level variable in
+        // the hopes that we get a real definition later.
+        variable.index = rule->comp->module->declareVariable(rule->comp->obj, token.start, token.length, token.line);
+        if (variable.index == -2) rule->parser->parseError("Too many module variables defined.");
+    }
+    variable.bareName(canAssign);
+}
+
+// Compiles a method signature for a named method or setter.
+CRD_CODE void signature_name(GrammarRule* rule, Signature* signature) {
+    signature->type = SIG_GETTER;
+    // If it's a setter, it can't also have a parameter list.
+    if (signature->maybeSetter()) return;
+    // The parameter list is optional.
+    if (!rule->parser->match(TOKEN_LEFT_PAREN)) return;
+    signature->type = SIG_METHOD;
+    // Allow new line before an empty argument list
+    rule->parser->ignoreNewlines();
+    // Allow an empty parameter list.
+    if (rule->parser->match(TOKEN_RIGHT_PAREN)) return;
+    signature->finishArgOrParamList(false);
+    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
+}
+
+// A string literal that contains interpolated expressions.
+// Interpolation is syntactic sugar for calling ".join()" on a list. So the
+// string:
+//     "a %(b + c) d"
+// is compiled roughly like:
+//     ["a ", b + c, " d"].join()
+CRD_CODE static void stringInterpolation(GrammarRule* rule, bool canAssign) {
+    // Instantiate a new list.
+    rule->comp->loadCoreVariable("List");
+    rule->comp->emit.callMethod(0, "new()", 5);
+    do {
+        // The opening string part.
+        rule->comp->emit.emitConstant(rule->parser->previous->value);
+        rule->comp->emit.callMethod(1, "addCore_(_)", 11);
+        // The interpolated expression.
+        rule->parser->ignoreNewlines();
+        rule->comp->expression();
+        rule->comp->emit.callMethod(1, "addCore_(_)", 11);
+        rule->parser->ignoreNewlines();
+    } while (rule->parser->match(TOKEN_INTERPOLATION));
+    // The trailing string part.
+    rule->parser->consume(TOKEN_STRING, "Expect end of string interpolation.");
+    rule->comp->emit.emitConstant(rule->parser->previous->value);
+    rule->comp->emit.callMethod(1, "addCore_(_)", 11);
+    // The list of interpolated parts.
+    rule->comp->emit.callMethod(0, "join()", 6);
+}
+
+CRD_CODE void GrammarRule::init(Compiler* comp) { 
+    this->comp = comp; 
+    this->parser = comp->parser;
+}
+
+CRD_CODE static GrammarRule makePrefix(GrammarFn prefix) {
+    return GrammarRule(prefix, nullptr, nullptr, PREC_NONE, nullptr);
+}
+
+CRD_CODE static GrammarRule makeInfix(Precedence prec, GrammarFn infix) {
+    return GrammarRule(nullptr, infix, nullptr, prec, nullptr);
+}
+
+CRD_CODE static GrammarRule makeInfixOperator(Precedence prec, const char* name) {
+    return GrammarRule(nullptr, infix_operator, signature_infix, prec, name);
+}
+
+CRD_CODE static GrammarRule makePrefixOperator(const char* name) {
+    return GrammarRule(prefix_unaryOp, nullptr, signature_unary, PREC_NONE, name);
+}
+
+CRD_CODE static GrammarRule makeOperator(const char* name) {
+    return GrammarRule(prefix_unaryOp, infix_operator, signature_mixed, PREC_TERM, name);
+}
+
+CRD_CODE GrammarRule GrammarRule::rules[] = {
+        /* TOKEN_LEFT_PAREN    */ makePrefix(prefix_grouping),
+        /* TOKEN_RIGHT_PAREN   */ GrammarRule(),
+        /* TOKEN_LEFT_BRACKET  */ GrammarRule(
+            [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, true); }, 
+                infix_listmap, signature_listmap, PREC_CALL, nullptr),
+        /* TOKEN_RIGHT_BRACKET */ GrammarRule(),
+        /* TOKEN_LEFT_BRACE    */ makePrefix(
+            [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, false); }
+        ),
+        /* TOKEN_RIGHT_BRACE   */ GrammarRule(),
+        /* TOKEN_COLON         */ GrammarRule(),
+        /* TOKEN_DOT           */ makeInfix(PREC_CALL, infix_call),
+        /* TOKEN_DOTDOT        */ makeInfixOperator(PREC_RANGE, ".."),
+        /* TOKEN_DOTDOTDOT     */ makeInfixOperator(PREC_RANGE, "..."),
+        /* TOKEN_COMMA         */ GrammarRule(),
+        /* TOKEN_STAR          */ makeInfixOperator(PREC_FACTOR, "*"),
+        /* TOKEN_SLASH         */ makeInfixOperator(PREC_FACTOR, "/"),
+        /* TOKEN_PERCENT       */ makeInfixOperator(PREC_FACTOR, "%"),
+        /* TOKEN_HASH          */ GrammarRule(),
+        /* TOKEN_PLUS          */ makeInfixOperator(PREC_TERM, "+"),
+        /* TOKEN_MINUS         */ makeOperator("-"),
+        /* TOKEN_LTLT          */ makeInfixOperator(PREC_BITWISE_SHIFT, "<<"),
+        /* TOKEN_GTGT          */ makeInfixOperator(PREC_BITWISE_SHIFT, ">>"),
+        /* TOKEN_PIPE          */ makeInfixOperator(PREC_BITWISE_OR, "|"),
+        /* TOKEN_PIPEPIPE      */ makeInfix(PREC_LOGICAL_OR, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, CODE_OR); }),
+        /* TOKEN_CARET         */ makeInfixOperator(PREC_BITWISE_XOR, "^"),
+        /* TOKEN_AMP           */ makeInfixOperator(PREC_BITWISE_AND, "&"),
+        /* TOKEN_AMPAMP        */ makeInfix(PREC_LOGICAL_AND, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, CODE_AND); }),
+        /* TOKEN_BANG          */ makePrefixOperator("!"),
+        /* TOKEN_TILDE         */ makePrefixOperator("~"),
+        /* TOKEN_QUESTION      */ makeInfix(PREC_ASSIGNMENT, infix_conditional),
+        /* TOKEN_EQ            */ GrammarRule(),
+        /* TOKEN_LT            */ makeInfixOperator(PREC_COMPARISON, "<"),
+        /* TOKEN_GT            */ makeInfixOperator(PREC_COMPARISON, ">"),
+        /* TOKEN_LTEQ          */ makeInfixOperator(PREC_COMPARISON, "<="),
+        /* TOKEN_GTEQ          */ makeInfixOperator(PREC_COMPARISON, ">="),
+        /* TOKEN_EQEQ          */ makeInfixOperator(PREC_EQUALITY, "=="),
+        /* TOKEN_BANGEQ        */ makeInfixOperator(PREC_EQUALITY, "!="),
+        /* TOKEN_BREAK         */ GrammarRule(),
+        /* TOKEN_CONTINUE      */ GrammarRule(),
+        /* TOKEN_CLASS         */ GrammarRule(),
+        /* TOKEN_CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, PREC_NONE, nullptr),
+        /* TOKEN_ELSE          */ GrammarRule(),
+        /* TOKEN_FALSE         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_FALSE); }),
+        /* TOKEN_FOR           */ GrammarRule(),
+        /* TOKEN_FOREIGN       */ GrammarRule(),
+        /* TOKEN_IF            */ GrammarRule(),
+        /* TOKEN_IMPORT        */ GrammarRule(),
+        /* TOKEN_AS            */ GrammarRule(),
+        /* TOKEN_IN            */ GrammarRule(),
+        /* TOKEN_IS            */ makeInfixOperator(PREC_IS, "is"),
+        /* TOKEN_NULL          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_NULL); }),
+        /* TOKEN_RETURN        */ GrammarRule(),
+        /* TOKEN_STATIC        */ GrammarRule(),
+        /* TOKEN_SUPER         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, true); }),
+        /* TOKEN_THIS          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, false); }),
+        /* TOKEN_TRUE          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_TRUE); }),
+        /* TOKEN_VAR           */ GrammarRule(),
+        /* TOKEN_WHILE         */ GrammarRule(),
+        /* TOKEN_FIELD         */ makePrefix(prefix_field),
+        /* TOKEN_STATIC_FIELD  */ makePrefix(prefix_staticfield),
+        /* TOKEN_NAME          */ GrammarRule(prefix_name, nullptr, signature_name, PREC_NONE, nullptr),
+        /* TOKEN_NUMBER        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_CONSTANT); }),
+        /* TOKEN_STRING        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, CODE_CONSTANT); }),
+        /* TOKEN_INTERPOLATION */ makePrefix(stringInterpolation),
+        /* TOKEN_LINE          */ GrammarRule(),
+        /* TOKEN_ERROR         */ GrammarRule(),
+        /* TOKEN_EOF           */ GrammarRule()};
+
+/************************************************************************
+ * STATEMENTS & DEFINITIONS
+ ************************************************************************
+*/
+
+CRD_CODE Statement::Statement(Compiler* compiler) {
+    this->compiler = compiler;
+}
+
+CRD_CODE void IfStatement::compile() {
+    // Compile the condition.
+    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'if'.");
+    this->compiler->expression();
+    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after if condition.");
+    // Jump to the else branch if the condition is false.
+    int ifJump = this->compiler->emit.emitJump(CODE_JUMP_IF);
+    // Compile the then branch.
+    this->compiler->statement();
+    // Compile the else branch if there is one.
+    if (this->compiler->parser->match(TOKEN_ELSE)) {
+        // Jump over the else branch when the if branch is taken.
+        int elseJump = this->compiler->emit.emitJump(CODE_JUMP);
+        this->compiler->emit.patchJump(ifJump);
+        this->compiler->statement();
+        // Patch the jump over the else.
+        this->compiler->emit.patchJump(elseJump);
+    }
+    else this->compiler->emit.patchJump(ifJump);
+}
+
+CRD_CODE Loop::Loop(Compiler* compiler): Statement(compiler) {
+    this->emit = &compiler->emit;
+}
+
+CRD_CODE void Loop::startLoop() {
+    this->enclosing = compiler->loop;
+    this->start = compiler->emit.fn->code.count - 1;
+    this->scopeDepth = compiler->scopeDepth;
+    compiler->loop = this;
+}
+
+CRD_CODE void Loop::testExitLoop() {
+    this->exitJump = this->emit->emitJump(CODE_JUMP_IF);
+}
+
+CRD_CODE void Loop::loopBody() {
+    this->body = this->emit->fn->code.count;
+    this->compiler->statement();
+}
+
+CRD_CODE void Loop::endLoop() {
+    // We don't check for overflow here since the forward jump over the loop body
+    // will report an error for the same problem.
+    int loopOffset = this->emit->fn->code.count - this->start + 2;
+    this->emit->emitShortArg(CODE_LOOP, loopOffset);
+    this->emit->patchJump(this->exitJump);
+    // Find any break placeholder instructions (which will be CODE_END in the
+    // bytecode) and replace them with real jumps.
+    int i = this->body;
+    while (i < this->emit->fn->code.count) {
+        if (this->emit->fn->code.data[i] == CODE_END) {
+            this->emit->fn->code.data[i] = CODE_JUMP;
+            this->emit->patchJump(i + 1);
+            i += 3;
+        }
+        else {
+            // Skip this instruction and its arguments.
+            i += 1 + getByteCountForArguments(this->emit->fn->code, this->emit->fn->constants, i);
+        }
+    }
+    this->compiler->loop = this->enclosing;
+}
+
+CRD_CODE void WhileStatement::compile() {
+    this->startLoop();
+    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
+    this->compiler->expression();
+    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after while condition.");
+    this->testExitLoop();
+    this->loopBody();
+    this->endLoop();
+}
+
+CRD_CODE void ForStatement::compile() {
+    // Create a scope for the hidden local variables used for the iterator.
+    this->compiler->pushScope();
+    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'for'.");
+    this->compiler->parser->consume(TOKEN_NAME, "Expect for loop variable name.");
+    // Remember the name of the loop variable.
+    const char* name = this->compiler->parser->previous->start;
+    int nameLength = this->compiler->parser->previous->length;
+    this->compiler->parser->consume(TOKEN_IN, "Expect 'in' after loop variable.");
+    this->compiler->parser->ignoreNewlines();
+    // Evaluate the sequence expression and store it in a hidden local variable.
+    // The space in the variable name ensures it won't collide with a user-defined
+    // variable.
+    this->compiler->expression();
+    // Verify that there is space to hidden local variables.
+    // Note that we expect only two addLocal calls next to each other in the
+    // following code.
+    if (compiler->numLocals + 2 > Compiler::MAX_LOCALS) {
+        this->compiler->parser->parseError("Cannot declare more than %d variables in one scope. (Not enough space for for-loops internal variables)", Compiler::MAX_LOCALS);
+        return;
+    }
+    int seqSlot = this->compiler->addLocal("seq ", 4);
+    // Create another hidden local for the iterator object.
+    this->compiler->emit.emitOp(CODE_NULL);
+    int iterSlot = this->compiler->addLocal("iter ", 5);
+    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after loop expression.");
+    this->startLoop();
+    // Advance the iterator by calling the ".iterate" method on the sequence.
+    this->compiler->emit.loadLocal(seqSlot);
+    this->compiler->emit.loadLocal(iterSlot);
+    // Update and test the iterator.
+    this->compiler->emit.callMethod(1, "iterate(_)", 10);
+    this->compiler->emit.emitByteArg(CODE_STORE_LOCAL, iterSlot);
+    this->testExitLoop();
+    // Get the current value in the sequence by calling ".iteratorValue".
+    this->compiler->emit.loadLocal(seqSlot);
+    this->compiler->emit.loadLocal(iterSlot);
+    this->compiler->emit.callMethod(1, "iteratorValue(_)", 16);
+    // Bind the loop variable in its own scope. This ensures we get a fresh
+    // variable each iteration so that closures for it don't all see the same one.
+    this->compiler->pushScope();
+    this->compiler->addLocal(name, nameLength);
+    this->loopBody();
+    // Loop variable.
+    this->compiler->popScope();
+    this->endLoop();
+    // Hidden variables.
+    this->compiler->popScope();
+}
+
+CRD_CODE void VariableDefinition::compile() {
+    // Grab its name, but don't declare it yet. A (local) variable shouldn't be
+    // in scope in its own initializer.
+    this->compiler->parser->consume(TOKEN_NAME, "Expect variable name.");
+    Token nameToken = *this->compiler->parser->previous;
+    // Compile the initializer.
+    if (this->compiler->parser->match(TOKEN_EQ)) {
+        this->compiler->parser->ignoreNewlines();
+        this->compiler->expression();
+    }
+    else {
+        // Default initialize it to null.
+        this->compiler->emit.emitOp(CODE_NULL);
+    }
+    // Now put it in scope.
+    int symbol = this->compiler->declareVariable(&nameToken);
+    this->compiler->defineVariable(symbol);
+}
+
+CRD_CODE void ImportDefinition::compile() {
+    this->compiler->parser->ignoreNewlines();
+    this->compiler->parser->consume(TOKEN_STRING, "Expect a string after 'import'.");
+    int moduleConstant = this->compiler->emit.addConstant(this->compiler->parser->previous->value);
+    // Load the module.
+    this->compiler->emit.emitShortArg(CODE_IMPORT_MODULE, moduleConstant);
+    // Discard the unused result value from calling the module body's closure.
+    this->compiler->emit.emitOp(CODE_POP);
+    // The for clause is optional.
+    if (!this->compiler->parser->match(TOKEN_FOR)) return;
+    // Compile the comma-separated list of variables to import.
+    do {
+        this->compiler->parser->ignoreNewlines();
+        this->compiler->parser->consume(TOKEN_NAME, "Expect variable name.");
+        // We need to hold onto the source variable,
+        // in order to reference it in the import later
+        Token* sourceVariableToken = this->compiler->parser->previous;
+        // Define a string constant for the original variable name.
+        Value obj = ObjString::create(this->compiler->obj, sourceVariableToken->start, sourceVariableToken->length);
+        int sourceVariableConstant = this->compiler->emit.addConstant(obj);
+        // Store the symbol we care about for the variable
+        int slot = -1;
+        if (this->compiler->parser->match(TOKEN_AS)) {
+            // import "module" for Source as Dest
+            // Use 'Dest' as the name by declaring a new variable for it.
+            // This parses a name after the 'as' and defines it.
+            slot = this->compiler->declareNamedVariable();
+        } else {
+            // import "module" for Source
+            // Uses 'Source' as the name directly
+            slot = this->compiler->declareVariable(sourceVariableToken);
+        }
+        // Load the variable from the other module.
+        this->compiler->emit.emitShortArg(CODE_IMPORT_VARIABLE, sourceVariableConstant);
+        // Store the result in the variable here.
+        this->compiler->defineVariable(slot);
+    } while (this->compiler->parser->match(TOKEN_COMMA));
+}
+
+CRD_CODE void ClassDefinition::compile() {
+    // Create a variable to store the class in.
+    Variable classVariable(this->compiler);
+    classVariable.scope = this->compiler->scopeDepth == -1 ? SCOPE_MODULE : SCOPE_LOCAL;
+    classVariable.index = this->compiler->declareNamedVariable();
+    // Create shared class name value
+    Value obj = ObjString::create(this->compiler->obj, this->compiler->parser->previous->start, this->compiler->parser->previous->length);
+    // Make a string constant for the name.
+    this->compiler->emit.emitConstant(obj);
+    // Load the superclass (if there is one).
+    // Implicitly inherit from Object.
+    if (this->compiler->parser->match(TOKEN_IS)) {
+        this->compiler->parsePrecedence(PREC_CALL);
+    } else this->compiler->loadCoreVariable("Object");
+    // Store a placeholder for the number of fields argument. We don't know the
+    // count until we've compiled all the methods to see which fields are used.
+    int numFieldsInstruction = -1;
+    if (this->isForeign) {
+        this->compiler->emit.emitOp(CODE_FOREIGN_CLASS);
+    } else {
+        numFieldsInstruction =this->compiler->emit.emitByteArg(CODE_CLASS, 255);
+    }
+    // Store it in its name.
+    this->compiler->defineVariable(classVariable.index);
+    // Push a local variable scope. Static fields in a class body are hoisted out
+    // into local variables declared in this scope. Methods that use them will
+    // have upvalues referencing them.
+    this->compiler->pushScope();
+    ClassInfo classInfo(this->compiler->obj);
+    classInfo.isForeign = isForeign;
+    classInfo.name = AS_STRING(obj);
+    // Allocate attribute maps if necessary.
+    // A method will allocate the methods one if needed
+    // Copy any existing attributes into the class
+    // We use count instead of numAttributes to distinguish between compiletime 
+    // attributes and runtime attributes
+    classInfo.classAttributes = this->compiler->attributes->count > 0
+                                    ? ObjMap::create(this->compiler->obj)
+                                    : NULL;
+    this->compiler->copyAttributes(classInfo.classAttributes);
+    // Set up a symbol table for the class's fields. We'll initially compile
+    // them to slots starting at zero. When the method is bound to the class, the
+    // bytecode will be adjusted by [bindMethod] to take inherited fields
+    // into account.
+    classInfo.fields.init();
+    // Set up symbol buffers to track duplicate static and instance methods.
+    classInfo.methods.init();
+    classInfo.staticMethods.init();
+    compiler->enclosingClass = &classInfo;
+    // Compile the method definitions.
+    this->compiler->parser->consume(TOKEN_LEFT_BRACE, "Expect '{' after class declaration.");
+    this->compiler->parser->matchLine();
+    while (!this->compiler->parser->match(TOKEN_RIGHT_BRACE)) {
+        if (!this->method(classVariable)) break;
+        // Don't require a newline after the last definition.
+        if (this->compiler->parser->match(TOKEN_RIGHT_BRACE)) break;
+        this->compiler->parser->consumeLine("Expect newline after definition in class.");
+    }
+    // If any attributes are present,
+    // instantiate a ClassAttributes instance for the class
+    // and send it over to CODE_END_CLASS
+    bool hasAttr = classInfo.classAttributes != nullptr || classInfo.methodAttributes != nullptr;
+    if (hasAttr) {
+        classInfo.emitClassAttributes(this->compiler, &this->compiler->emit);
+        classVariable.loadVariable();
+        // At the moment, we don't have other uses for CODE_END_CLASS,
+        // so we put it inside this condition. Later, we can always
+        // emit it and use it as needed.
+        this->compiler->emit.emitOp(CODE_END_CLASS);
+    }
+    // Update the class with the number of fields.
+    if (!this->isForeign) this->compiler->emit.fn->code.data[numFieldsInstruction] = (u8) classInfo.fields.count;
+    // Clear symbol tables for tracking field and method names.
+    classInfo.fields.clear(this->compiler->obj);
+    classInfo.methods.clear(this->compiler->obj);
+    classInfo.staticMethods.clear(this->compiler->obj);
+    compiler->enclosingClass = nullptr;
+    this->compiler->popScope();
+}
+
+CRD_CODE void ClassDefinition::createConstructor(Signature* signature, int initializerSymbol) {
+    Compiler methodCompiler(this->compiler->obj, true, this->compiler, this->compiler->parser);
+    methodCompiler.init();
+    // Allocate the instance.
+    methodCompiler.emit.emitOp(this->compiler->enclosingClass->isForeign ? CODE_FOREIGN_CONSTRUCT : CODE_CONSTRUCT);
+    // Run its initializer.
+    methodCompiler.emit.emitShortArg((Code)(CODE_CALL_0 + signature->arity), initializerSymbol);
+    // Return the instance.
+    methodCompiler.emit.emitOp(CODE_RETURN);
+    methodCompiler.finalizeCompilation("", 0);
+}
+
+CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int methodSymbol) {
+    // Load the class. We have to do this for each method because we can't
+    // keep the class on top of the stack. If there are static fields, they
+    // will be locals above the initial variable slot for the class on the
+    // stack. To skip past those, we just load the class each time right before
+    // defining a method.
+    classVariable.loadVariable();
+    // Define the method.
+    Code instruction = isStatic ? CODE_METHOD_STATIC : CODE_METHOD_INSTANCE;
+    this->compiler->emit.emitShortArg(instruction, methodSymbol);
+}
+
+CRD_CODE int ClassDefinition::declareMethod(Signature* signature, const char* name, int length) {
+    int symbol = signature->signatureSymbol();
+    // See if the class has already declared method with this signature.
+    ClassInfo* classInfo = compiler->enclosingClass;
+    Buffer<int>* methods = classInfo->inStatic
+                               ? &classInfo->staticMethods
+                               : &classInfo->methods;
+    for (int i = 0; i < methods->count; i++) {
+        if (methods->data[i] == symbol) {
+            const char* staticPrefix = classInfo->inStatic ? "static " : "";
+            this->compiler->parser->parseError("Class %s already defines a %smethod '%s'.",
+                  &compiler->enclosingClass->name->value, staticPrefix, name);
+            break;
+        }
+    }
+    methods->write(this->compiler->obj, symbol);
+    return symbol;
+}
+
+CRD_CODE bool ClassDefinition::method(Variable classVariable) {
+    // Parse any attributes before the method and store them
+    if (this->compiler->parser->matchAttribute(this->compiler)) {
+        return this->method(classVariable);
+    }
+    bool isForeignMethod = this->compiler->parser->match(TOKEN_FOREIGN);
+    bool isStatic = this->compiler->parser->match(TOKEN_STATIC);
+    compiler->enclosingClass->inStatic = isStatic;
+    GrammarRule* signatureFn = this->compiler->getRule(this->compiler->parser->current->type);
+    this->compiler->parser->nextToken();
+    if (signatureFn->method == nullptr) {
+        this->compiler->parser->parseError("Expect method definition.");
+        return false;
+    }
+    // Build the method signature.
+    Compiler methodCompiler(this->compiler->obj, true, this->compiler, this->compiler->parser);
+    Signature signature(&methodCompiler, SIG_GETTER);
+    this->compiler->enclosingClass->signature = &signature;
+    methodCompiler.init();
+    // Compile the method signature.
+    signatureFn->init(&methodCompiler);
+    signatureFn->method(signatureFn, &signature);
+    methodCompiler.isInitializer = signature.type == SIG_INITIALIZER;
+    if (isStatic && signature.type == SIG_INITIALIZER) {
+        this->compiler->parser->parseError("A constructor cannot be static.");
+    }
+    // Include the full signature in debug messages in stack traces.
+    char fullSignature[Signature::MAX_METHOD_SIGNATURE];
+    int length;
+    signature.signatureToString(fullSignature, &length);
+    // Copy any attributes the compiler collected into the enclosing class
+    this->compiler->copyMethodAttributes(isForeignMethod, isStatic, fullSignature, length, this->compiler->enclosingClass);
+    // Check for duplicate methods. Doesn't matter that it's already been
+    // defined, error will discard bytecode anyway.
+    // Check if the method table already contains this symbol
+    int methodSymbol = this->declareMethod(&signature, fullSignature, length);
+    if (isForeignMethod) {
+        // Define a constant for the signature.
+        this->compiler->emit.emitConstant(ObjString::create(this->compiler->obj,
+                                                 fullSignature, length));
+        // We don't need the function we started compiling in the parameter list
+        // any more.
+        methodCompiler.obj->compiler = methodCompiler.parent;
+    } else {
+        this->compiler->parser->consume(TOKEN_LEFT_BRACE, "Expect '{' to begin method body.");
+        methodCompiler.finishBody();
+        methodCompiler.finalizeCompilation(fullSignature, length);
+    }
+    // Define the method. For a constructor, this defines the instance
+    // initializer method.
+    this->defineMethod(classVariable, isStatic, methodSymbol);
+    if (signature.type == SIG_INITIALIZER) {
+        // Also define a matching constructor method on the metaclass.
+        signature.type = SIG_METHOD;
+        int constructorSymbol = signature.signatureSymbol();
+        this->createConstructor(&signature, methodSymbol);
+        this->defineMethod(classVariable, true, constructorSymbol);
+    }
+    return true;
+}
+} // namespace magpie// END FILE "statements.cpp"
+// BEGIN FILE "compiler.cpp"
+
+#if DEBUG_DUMP_COMPILED_CODE
+#endif
+
+namespace Cardinal {
+CRD_CODE Compiler::Compiler(CardinalInterpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser), parent(parent)  {
+    if (isMethod) this->locals[0] = Local{"this", 4, -1, false};
+    else this->locals[0] = Local{nullptr, 0, -1, false};
+    if (parent == nullptr) this->scopeDepth = -1;
+    else this->scopeDepth = 0;
+    this->obj = obj;
+}
+
+CRD_CODE void Compiler::init() {
+    this->module = this->parent->module;
+    this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
+    this->emit.init(this->parser, this->obj);
+    this->attributes = ObjMap::create(this->obj);
+}
+
+CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
+    // Skip the UTF-8 BOM if there is one.
+    if (strncmp(source, "\xEF\xBB\xBF", 3) == 0) source += 3;
+    Parser p(this->obj, module, source, printErrors);
+    this->obj->compiler = this;
+    this->parser = &p;
+    this->module = module;
+    this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
+    this->emit.init(this->parser, this->obj);
+    this->attributes = ObjMap::create(this->obj);
+    // Read the first token into next
+    this->parser->nextToken();
+    // Copy next -> current
+    this->parser->nextToken();
+    int numExistingVariables = module->variables.count;
+    this->parser->ignoreNewlines();
+    if (isExpression) {
+        this->expression();
+        this->parser->consume(TOKEN_EOF, "Expect end of expression.");
+    }
+    else {
+        while (!this->parser->match(TOKEN_EOF)) {
+            this->definition();
+            // If there is no newline, it must be the end of file on the same line.
+            if (!this->parser->matchLine()) {
+                this->parser->consume(TOKEN_EOF, "Expect end of file.");
+                break;
+            }
+        }
+        this->emit.emitOp(CODE_END_MODULE);
+    }
+    this->emit.emitOp(CODE_RETURN);
+    // See if there are any implicitly declared module-level variables that never
+    // got an explicit definition. They will have values that are numbers
+    // indicating the line where the variable was first used.
+    for (int i = numExistingVariables; i < this->module->variables.count; i++) {
+        if (IS_NUM(this->module->variables.data[i])) {
+            // Synthesize a token for the original use site.
+            this->parser->previous->type = TOKEN_NAME;
+            this->parser->previous->start = this->module->variableNames.data[i]->value;
+            this->parser->previous->length = this->module->variableNames.data[i]->length;
+            this->parser->previous->line = (int) AS_NUM(this->module->variables.data[i]);
+            this->parser->parseError("Variable is used but not defined.");
+        }
+    }
+    return finalizeCompilation("(script)", 8);
+}
+
+CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length) {
+  // If we hit an error, don't finish the function since it's borked anyway.
+    if (this->parser->hasError()) {
+        this->obj->compiler = this->parent;
+        return nullptr;
+    }
+    // Mark the end of the bytecode. Since it may contain multiple early returns,
+    // we can't rely on CODE_RETURN to tell us we're at the end.
+    this->emit.emitOp(CODE_END);
+    this->emit.fn->bindName(this->obj, debugName, length);
+    // In the function that contains this one, load the resulting function object.
+    if (this->parent != nullptr) {
+        int constant = this->parent->emit.addConstant(OBJ_VAL(this->emit.fn));
+        // Wrap the function in a closure. We do this even if it has no upvalues so
+        // that the VM can uniformly assume all called objects are closures. This
+        // makes creating a function a little slower, but makes invoking them
+        // faster. Given that functions are invoked more often than they are
+        // created, this is a win.
+        this->parent->emit.emitShortArg(CODE_CLOSURE, constant);
+        // Emit arguments for each upvalue to know whether to capture a local or
+        // an upvalue.
+        for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
+            this->parent->emit.emitByte(this->upvalues[i].isLocal ? 1 : 0);
+            this->parent->emit.emitByte(this->upvalues[i].index);
+        }
+    }
+    this->obj->compiler = this->parent;
+    #if DEBUG_DUMP_COMPILED_CODE
+        Debug::dumpCode(this->obj, this->emit.fn);
+    #endif
+    return this->emit.fn;
+}
+
+CRD_CODE void Compiler::expression() {
+    this->parsePrecedence(PREC_LOWEST);
+}
+
+CRD_CODE void Compiler::definition() {
+    if(this->parser->matchAttribute(this)) {
+        this->definition();
+        return;
+    }
+    if (this->parser->match(TOKEN_CLASS)) {
+        ClassDefinition clsdef(this, false);
+        clsdef.compile();
+        return;
+    } else if (this->parser->match(TOKEN_FOREIGN)) {
+        this->parser->consume(TOKEN_CLASS, "Expect 'class' after 'foreign'.");
+        ClassDefinition clsdef(this, true);
+        clsdef.compile();
+        return;
+    }
+    this->disallowAttributes();
+    if (this->parser->match(TOKEN_IMPORT)) {
+        ImportDefinition importdef(this);
+        importdef.compile();
+    } else if (this->parser->match(TOKEN_VAR)) {
+        VariableDefinition vardef(this);
+        vardef.compile();
+    } else this->statement();
+}
+
+CRD_CODE void Compiler::statement() {
+    if (this->parser->match(TOKEN_BREAK)) {
+        if (this->loop == nullptr) {
+            this->parser->parseError("Cannot use 'break' outside of a loop.");
+            return;
+        }
+        // Since we will be jumping out of the scope, make sure any locals in it
+        // are discarded first.
+        this->discardLocals(this->loop->scopeDepth + 1);
+        // Emit a placeholder instruction for the jump to the end of the body. When
+        // we're done compiling the loop body and know where the end is, we'll
+        // replace these with `CODE_JUMP` instructions with appropriate offsets.
+        // We use `CODE_END` here because that can't occur in the middle of
+        // bytecode.
+        this->emit.emitJump(CODE_END);
+    }
+    else if (this->parser->match(TOKEN_CONTINUE)) {
+        if (this->loop == nullptr) {
+            this->parser->parseError("Cannot use 'continue' outside of a loop.");
+            return;
+        }
+        // Since we will be jumping out of the scope, make sure any locals in it
+        // are discarded first.
+        this->discardLocals(this->loop->scopeDepth + 1);
+        // emit a jump back to the top of the loop
+        int loopOffset = this->emit.fn->code.count - this->loop->start + 2;
+        this->emit.emitShortArg(CODE_LOOP, loopOffset);
+    }
+    else if (this->parser->match(TOKEN_FOR)) {
+        ForStatement forstat(this);
+        forstat.compile();
+    }
+    else if (this->parser->match(TOKEN_IF)) {
+        IfStatement ifstat(this);
+        ifstat.compile();
+    }
+    else if (this->parser->match(TOKEN_RETURN)) {
+        // Compile the return value.
+        if (this->parser->peek() == TOKEN_LINE) {
+            // If there's no expression after return, initializers should 
+            // return 'this' and regular methods should return null
+            Code result = this->isInitializer ? CODE_LOAD_LOCAL_0 : CODE_NULL;
+            this->emit.emitOp(result);
+        }
+        else {
+            if (this->isInitializer) {
+                this->parser->parseError("A constructor cannot return a value.");
+            }
+            this->expression();
+        }
+
+        this->emit.emitOp(CODE_RETURN);
+    }
+    else if (this->parser->match(TOKEN_WHILE)) {
+        WhileStatement whilestat(this);
+        whilestat.compile();
+    }
+    else if (this->parser->match(TOKEN_LEFT_BRACE)) {
+        // Block statement.
+        this->pushScope();
+        if (this->finishBlock()) {
+            // Block was an expression, so discard it.
+            this->emit.emitOp(CODE_POP);
+        }
+        this->popScope();
+    }
+    else {
+        // Expression statement.
+        this->expression();
+        this->emit.emitOp(CODE_POP);
+    }
+}
+
+CRD_CODE void Compiler::parsePrecedence(Precedence precedence) {
+    this->parser->nextToken();
+    GrammarRule* rule = this->getRule(this->parser->previous->type);
+    if (rule->prefix == nullptr) {
+        this->parser->parseError("Expected expression.");
+        return;
+    }
+    // Track if the precendence of the surrounding expression is low enough to
+    // allow an assignment inside this one. We can't compile an assignment like
+    // a normal expression because it requires us to handle the LHS specially --
+    // it needs to be an lvalue, not an rvalue. So, for each of the kinds of
+    // expressions that are valid lvalues -- names, subscripts, fields, etc. --
+    // we pass in whether or not it appears in a context loose enough to allow
+    // "=". If so, it will parse the "=" itself and handle it appropriately.
+    bool canAssign = precedence <= PREC_CONDITIONAL;
+    rule->init(this);
+    rule->prefix(rule, canAssign);
+    while (precedence <= this->getRule(this->parser->current->type)->precedence) {
+        this->parser->nextToken();
+        rule = this->getRule(this->parser->previous->type);
+        rule->init(this);
+        rule->infix(rule, canAssign);
+    }
+}
+
+CRD_CODE GrammarRule* Compiler::getRule(TokenType type) {
+    return &GrammarRule::rules[type];
+}
+
+CRD_CODE bool Compiler::finishBlock() {
+    // Empty blocks do nothing.
+    if (this->parser->match(TOKEN_RIGHT_BRACE)) return false;
+    // If there's no line after the "{", it's a single-expression body.
+    if (!this->parser->matchLine()) {
+        this->expression();
+        this->parser->consume(TOKEN_RIGHT_BRACE, "Expect '}' at end of block.");
+        return true;
+    }
+    // Empty blocks (with just a newline inside) do nothing.
+    if (this->parser->match(TOKEN_RIGHT_BRACE)) return false;
+    // Compile the definition list.
+    do {
+        this->definition();
+        this->parser->consumeLine("Expect newline after statement.");
+    } while (this->parser->peek() != TOKEN_RIGHT_BRACE && this->parser->peek() != TOKEN_EOF);
+
+    this->parser->consume(TOKEN_RIGHT_BRACE, "Expect '}' at end of block.");
+    return false;
+}
+
+CRD_CODE void Compiler::finishBody() {
+    bool isExpressionBody = this->finishBlock();
+    if (this->isInitializer) {
+        // If the initializer body evaluates to a value, discard it.
+        if (isExpressionBody) this->emit.emitOp(CODE_POP);
+        // The receiver is always stored in the first local slot.
+        this->emit.emitOp(CODE_LOAD_LOCAL_0);
+    } else if (!isExpressionBody) {
+        // Implicitly return null in statement bodies.
+        this->emit.emitOp(CODE_NULL);
+    }
+    this->emit.emitOp(CODE_RETURN);
+}
+
+CRD_CODE int Compiler::addLocal(const char* name, int length) {
+    Local* local = &this->locals[this->numLocals];
+    local->name = name;
+    local->length = length;
+    local->depth = this->scopeDepth;
+    local->isUpvalue = false;
+    return this->numLocals++;
+}
+
+CRD_CODE int Compiler::declareVariable(Token* token) {
+    if (token == nullptr) token = this->parser->previous;
+    if (token->length > Compiler::MAX_VARIABLE_NAME) this->parser->parseError("Variable name cannot be longer than %d characters.",
+              Compiler::MAX_VARIABLE_NAME);
+    // Top-level module scope.
+    if (this->scopeDepth == -1) {
+        int line = -1;
+        int symbol = this->module->defineVariable(this->obj, token->start, token->length, NULL_VAL, &line);
+        if (symbol == -1) this->parser->parseError("Module variable is already defined.");
+        else if (symbol == -2) this->parser->parseError("Too many module variables defined.");
+        else if (symbol == -3) this->parser->parseError("Variable '%.*s' referenced before this definition (first use at line %d).",
+                  token->length, token->start, line);
+        return symbol;
+    }
+    // See if there is already a variable with this name declared in the current
+    // scope. (Outer scopes are OK: those get shadowed.)
+    for (int i = this->numLocals - 1; i >= 0; i--) {
+        Local* local = &this->locals[i];
+        // Once we escape this scope and hit an outer one, we can stop.
+        if (local->depth < this->scopeDepth) break;
+        if (local->length == token->length &&
+            memcmp(local->name, token->start, token->length) == 0) {
+            this->parser->parseError("Variable is already declared in this scope.");
+            return i;
+        }
+    }
+    if (this->numLocals == Compiler::MAX_LOCALS) {
+        this->parser->parseError("Cannot declare more than %d variables in one scope.",
+              Compiler::MAX_LOCALS);
+        return -1;
+    }
+    return this->addLocal(token->start, token->length);
+}
+
+CRD_CODE int Compiler::declareNamedVariable() {
+    this->parser->consume(TOKEN_NAME, "Expect variable name.");
+    return declareVariable(nullptr);
+}
+
+CRD_CODE void Compiler::defineVariable(int symbol) {
+    // Store the variable. If it's a local, the result of the initializer is
+    // in the correct slot on the stack already so we're done.
+    if (this->scopeDepth >= 0) return;
+    // It's a module-level variable, so store the value in the module slot and
+    // then discard the temporary for the initializer.
+    this->emit.emitShortArg(CODE_STORE_MODULE_VAR, symbol);
+    this->emit.emitOp(CODE_POP);
+}
+
+CRD_CODE void Compiler::pushScope() {
+    this->scopeDepth++;
+}
+
+CRD_CODE void Compiler::loadCoreVariable(const char* name) {
+    int symbol = this->module->variableNames.find(name, strlen(name));
+    ASSERT(symbol != -1, "Should have already defined core name.");
+    this->emit.emitShortArg(CODE_LOAD_MODULE_VAR, symbol);
+}
+
+CRD_CODE Compiler* Compiler::getEnclosingClassCompiler() {
+    Compiler* comp = this;
+    while (comp != nullptr) {
+        if (comp->enclosingClass != nullptr) return comp;
+        comp = comp->parent;
+    }
+    return nullptr;
+}
+
+CRD_CODE void Compiler::loadThis() {
+    Variable var(this, "this", 4);
+    var.loadVariable();
+}
+
+CRD_CODE int Compiler::resolveLocal(const char* name, int length) {
+    // Look it up in the local scopes. Look in reverse order so that the most
+    // nested variable is found first and shadows outer ones.
+    for (int i = this->numLocals - 1; i >= 0; i--) {
+        if (this->locals[i].length == length &&
+            memcmp(name, this->locals[i].name, length) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+CRD_CODE int Compiler::findUpvalue(const char* name, int length) {
+    // If we are at the top level, we didn't find it.
+    if (this->parent == nullptr) return -1;
+    // If we hit the method boundary (and the name isn't a static field), then
+    // stop looking for it. We'll instead treat it as a self send.
+    if (name[0] != '_' && this->parent->enclosingClass != nullptr) return -1;
+    // See if it's a local variable in the immediately enclosing function.
+    int local = this->parent->resolveLocal(name, length);
+    if (local != -1) {
+        // Mark the local as an upvalue so we know to close it when it goes out of
+        // scope.
+        this->parent->locals[local].isUpvalue = true;
+        return this->addUpvalue(true, local);
+    }
+    // See if it's an upvalue in the immediately enclosing function. In other
+    // words, if it's a local variable in a non-immediately enclosing function.
+    // This "flattens" closures automatically: it adds upvalues to all of the
+    // intermediate functions to get from the function where a local is declared
+    // all the way into the possibly deeply nested function that is closing over
+    // it.
+    int upvalue = this->parent->findUpvalue(name, length);
+    if (upvalue != -1) return this->addUpvalue(false, upvalue);
+    // If we got here, we walked all the way up the parent chain and couldn't
+    // find it.
+    return -1;
+}
+
+CRD_CODE void Compiler::popScope() {
+    int popped = this->discardLocals(this->scopeDepth);
+    this->numLocals -= popped;
+    this->emit.popSlots(popped);
+    this->scopeDepth--;
+}
+
+CRD_CODE int Compiler::addUpvalue(bool isLocal, int index) {
+    // Look for an existing one.
+    for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
+        CompilerUpvalue* upvalue = &this->upvalues[i];
+        if (upvalue->index == index && upvalue->isLocal == isLocal) return i;
+    }
+    // If we got here, it's a new upvalue.
+    this->upvalues[this->emit.fn->numUpvalues].isLocal = isLocal;
+    this->upvalues[this->emit.fn->numUpvalues].index = index;
+    return this->emit.fn->numUpvalues++;
+}
+
+CRD_CODE int Compiler::discardLocals(int depth) {
+    ASSERT(this->scopeDepth > -1, "Cannot exit top-level scope.");
+    int local = this->numLocals - 1;
+    while (local >= 0 && this->locals[local].depth >= depth) {
+        // If the local was closed over, make sure the upvalue gets closed when it
+        // goes out of scope on the stack. We use emitByte() and not emitOp() here
+        // because we don't want to track that stack effect of these pops since the
+        // variables are still in scope after the break.
+        if (this->locals[local].isUpvalue) this->emit.emitByte(CODE_CLOSE_UPVALUE);
+        else this->emit.emitByte(CODE_POP);
+        local--;
+    }
+    return this->numLocals - local - 1;
+}
+
+CRD_CODE void Compiler::disallowAttributes() {
+    if (this->numAttributes > 0) {
+        this->parser->parseError("Attributes can only specified before a class or a method");
+        this->attributes->clear(this->obj);
+        this->numAttributes = 0;
+    }
+}
+
+CRD_CODE void Compiler::addToAttributeGroup(Value group, Value key, Value value) {
+    CardinalInterpreter* vm = this->obj;
+    if (IS_OBJ(group)) vm->pushRoot(AS_OBJ(group));
+    if (IS_OBJ(key)) vm->pushRoot(AS_OBJ(key));
+    if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
+    Value groupMapValue = this->attributes->get(group);
+    if (IS_UNDEFINED(groupMapValue)) {
+        groupMapValue = OBJ_VAL(ObjMap::create(vm));
+        this->attributes->set(vm, group, groupMapValue);
+    }
+    // we store them as a map per so we can maintain duplicate keys
+    // group = { key:[value, ...], }
+    ObjMap* groupMap = AS_MAP(groupMapValue);
+    // var keyItems = group[key]
+    // if(!keyItems) keyItems = group[key] = []
+    Value keyItemsValue = groupMap->get(key);
+    if (IS_UNDEFINED(keyItemsValue)) {
+        keyItemsValue = OBJ_VAL(ObjList::create(vm, 0));
+        groupMap->set(vm, key, keyItemsValue);
+    }
+    // keyItems.add(value)
+    ObjList* keyItems = AS_LIST(keyItemsValue);
+    keyItems->elements.write(vm, value);
+    if (IS_OBJ(group)) vm->popRoot();
+    if (IS_OBJ(key)) vm->popRoot();
+    if (IS_OBJ(value)) vm->popRoot();
+}
+
+CRD_CODE void Compiler::copyMethodAttributes(bool isForeign, bool isStatic, const char* fullSignature, i32 length, ClassInfo* encl) {
+    this->numAttributes = 0;
+    if(this->attributes->count == 0) return;
+    ObjMap* methodAttr = ObjMap::create(this->obj);
+    this->obj->pushRoot((Obj*)methodAttr);
+    this->copyAttributes(methodAttr);
+    // Include 'foreign static ' in front as needed
+    i32 fullLength = length;
+    if (isForeign) fullLength += 8;
+    if (isStatic) fullLength += 7;
+    char fullSignatureWithPrefix[Signature::MAX_METHOD_SIGNATURE + 8 + 7];
+    const char* foreignPrefix = isForeign ? "foreign " : "";
+    const char* staticPrefix = isStatic ? "static " : "";
+    sprintf(fullSignatureWithPrefix, "%s%s%.*s", foreignPrefix, staticPrefix,
+            length, fullSignature);
+    fullSignatureWithPrefix[fullLength] = '\0';
+    if (encl->methodAttributes == nullptr) {
+        encl->methodAttributes = ObjMap::create(this->obj);
+    }
+    // Store the method attributes in the class map
+    Value key = ObjString::create(this->obj, fullSignatureWithPrefix, fullLength);
+    encl->methodAttributes->set(this->obj, key, OBJ_VAL(methodAttr));
+    this->obj->popRoot();
+}
+
+CRD_CODE void Compiler::copyAttributes(ObjMap* into) {
+    this->numAttributes = 0;
+    if(this->attributes->count == 0) return;
+    if (into == nullptr) return;
+    // Note we copy the actual values as is since we'll take ownership
+    // and clear the original map
+    for (u32 attrIdx = 0; attrIdx < this->attributes->capacity; attrIdx++) {
+        const MapEntry* attrEntry = &this->attributes->entries[attrIdx];
+        if (IS_UNDEFINED(attrEntry->key)) continue;
+        into->set(this->obj, attrEntry->key, attrEntry->value);
+    }
+    this->attributes->clear(this->obj);
+}
+
+CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
+    int ip = 0;
+    int constant = 0;
+    for (;;) {
+        Code instruction = (Code)fn->code.data[ip];
+        switch (instruction) {
+            case CODE_LOAD_FIELD:
+            case CODE_STORE_FIELD:
+            case CODE_LOAD_FIELD_THIS:
+            case CODE_STORE_FIELD_THIS:
+                // Shift this class's fields down past the inherited ones. We don't
+                // check for overflow here because we'll see if the number of fields
+                // overflows when the subclass is created.
+                fn->code.data[ip + 1] += classObj->superclass->numFields;
+                break;
+            case CODE_SUPER_0:
+            case CODE_SUPER_1:
+            case CODE_SUPER_2:
+            case CODE_SUPER_3:
+            case CODE_SUPER_4:
+            case CODE_SUPER_5:
+            case CODE_SUPER_6:
+            case CODE_SUPER_7:
+            case CODE_SUPER_8:
+            case CODE_SUPER_9:
+            case CODE_SUPER_10:
+            case CODE_SUPER_11:
+            case CODE_SUPER_12:
+            case CODE_SUPER_13:
+            case CODE_SUPER_14:
+            case CODE_SUPER_15:
+            case CODE_SUPER_16:
+                // Fill in the constant slot with a reference to the superclass.
+                constant = (fn->code.data[ip + 3] << 8) | fn->code.data[ip + 4];
+                fn->constants.data[constant] = OBJ_VAL(classObj->superclass);
+                break;
+            case CODE_CLOSURE:
+                // Bind the nested closure too.
+                constant = (fn->code.data[ip + 1] << 8) | fn->code.data[ip + 2];
+                Compiler::bindMethodCode(classObj, AS_FN(fn->constants.data[constant]));
+                break;
+            case CODE_END:
+                return;
+            default:
+                // Other instructions are unaffected, so just skip over them.
+                break;
+        }
+        ip += 1 + getByteCountForArguments(fn->code, fn->constants, ip);
+    }
+}
+} // namespace Cardinal// END FILE "compiler.cpp"
+// BEGIN FILE "codegen.cpp"
+
+
+namespace Cardinal {
+// The stack effect of each opcode. The index in the array is the opcode, and
+// the value is the stack effect of that instruction.
+static const int stackEffects[] = {
+    #define OPCODE(_, effect, __) effect,
+// BEGIN FILE "opcodes.h"
+// This defines the bytecode instructions used by the VM. It does so by invoking
+// an OPCODE() macro which is expected to be defined at the point that this is
+// included. (See: http://en.wikipedia.org/wiki/X_Macro for more.)
+//
+// The first argument is the name of the opcode. The second is its "stack
+// effect" -- the amount that the op code changes the size of the stack. A
+// stack effect of 1 means it pushes a value and the stack grows one larger.
+// -2 means it pops two values, etc.
+//
+// Note that the order of instructions here affects the order of the dispatch
+// table in the VM's interpreter loop. That in turn affects caching which
+// affects overall performance. Take care to run benchmarks if you change the
+// order here.
+
+// Load the constant at index [arg].
+OPCODE(CONSTANT, 1, 2)
+
+// Push null onto the stack.
+OPCODE(NULL, 1, 0)
+
+// Push false onto the stack.
+OPCODE(FALSE, 1, 0)
+
+// Push true onto the stack.
+OPCODE(TRUE, 1, 0)
+
+// Pushes the value in the given local slot.
+OPCODE(LOAD_LOCAL_0, 1, 0)
+OPCODE(LOAD_LOCAL_1, 1, 0)
+OPCODE(LOAD_LOCAL_2, 1, 0)
+OPCODE(LOAD_LOCAL_3, 1, 0)
+OPCODE(LOAD_LOCAL_4, 1, 0)
+OPCODE(LOAD_LOCAL_5, 1, 0)
+OPCODE(LOAD_LOCAL_6, 1, 0)
+OPCODE(LOAD_LOCAL_7, 1, 0)
+OPCODE(LOAD_LOCAL_8, 1, 0)
+
+// Note: The compiler assumes the following _STORE instructions always
+// immediately follow their corresponding _LOAD ones.
+
+// Pushes the value in local slot [arg].
+OPCODE(LOAD_LOCAL, 1, 1)
+
+// Stores the top of stack in local slot [arg]. Does not pop it.
+OPCODE(STORE_LOCAL, 0, 1)
+
+// Pushes the value in upvalue [arg].
+OPCODE(LOAD_UPVALUE, 1, 1)
+
+// Stores the top of stack in upvalue [arg]. Does not pop it.
+OPCODE(STORE_UPVALUE, 0, 1)
+
+// Pushes the value of the top-level variable in slot [arg].
+OPCODE(LOAD_MODULE_VAR, 1, 2)
+
+// Stores the top of stack in top-level variable slot [arg]. Does not pop it.
+OPCODE(STORE_MODULE_VAR, 0, 2)
+
+// Pushes the value of the field in slot [arg] of the receiver of the current
+// function. This is used for regular field accesses on "this" directly in
+// methods. This instruction is faster than the more general CODE_LOAD_FIELD
+// instruction.
+OPCODE(LOAD_FIELD_THIS, 1, 1)
+
+// Stores the top of the stack in field slot [arg] in the receiver of the
+// current value. Does not pop the value. This instruction is faster than the
+// more general CODE_LOAD_FIELD instruction.
+OPCODE(STORE_FIELD_THIS, 0, 1)
+
+// Pops an instance and pushes the value of the field in slot [arg] of it.
+OPCODE(LOAD_FIELD, 0, 1)
+
+// Pops an instance and stores the subsequent top of stack in field slot
+// [arg] in it. Does not pop the value.
+OPCODE(STORE_FIELD, -1, 1)
+
+// Pop and discard the top of stack.
+OPCODE(POP, -1, 0)
+
+// Invoke the method with symbol [arg]. The number indicates the number of
+// arguments (not including the receiver).
+OPCODE(CALL_0, 0, 2)
+OPCODE(CALL_1, -1, 2)
+OPCODE(CALL_2, -2, 2)
+OPCODE(CALL_3, -3, 2)
+OPCODE(CALL_4, -4, 2)
+OPCODE(CALL_5, -5, 2)
+OPCODE(CALL_6, -6, 2)
+OPCODE(CALL_7, -7, 2)
+OPCODE(CALL_8, -8, 2)
+OPCODE(CALL_9, -9, 2)
+OPCODE(CALL_10, -10, 2)
+OPCODE(CALL_11, -11, 2)
+OPCODE(CALL_12, -12, 2)
+OPCODE(CALL_13, -13, 2)
+OPCODE(CALL_14, -14, 2)
+OPCODE(CALL_15, -15, 2)
+OPCODE(CALL_16, -16, 2)
+
+// Invoke a superclass method with symbol [arg]. The number indicates the
+// number of arguments (not including the receiver).
+OPCODE(SUPER_0, 0, 4)
+OPCODE(SUPER_1, -1, 4)
+OPCODE(SUPER_2, -2, 4)
+OPCODE(SUPER_3, -3, 4)
+OPCODE(SUPER_4, -4, 4)
+OPCODE(SUPER_5, -5, 4)
+OPCODE(SUPER_6, -6, 4)
+OPCODE(SUPER_7, -7, 4)
+OPCODE(SUPER_8, -8, 4)
+OPCODE(SUPER_9, -9, 4)
+OPCODE(SUPER_10, -10, 4)
+OPCODE(SUPER_11, -11, 4)
+OPCODE(SUPER_12, -12, 4)
+OPCODE(SUPER_13, -13, 4)
+OPCODE(SUPER_14, -14, 4)
+OPCODE(SUPER_15, -15, 4)
+OPCODE(SUPER_16, -16, 4)
+
+// Jump the instruction pointer [arg] forward.
+OPCODE(JUMP, 0, 2)
+
+// Jump the instruction pointer [arg] backward.
+OPCODE(LOOP, 0, 2)
+
+// Pop and if not truthy then jump the instruction pointer [arg] forward.
+OPCODE(JUMP_IF, -1, 2)
+
+// If the top of the stack is false, jump [arg] forward. Otherwise, pop and
+// continue.
+OPCODE(AND, -1, 2)
+
+// If the top of the stack is non-false, jump [arg] forward. Otherwise, pop
+// and continue.
+OPCODE(OR, -1, 2)
+
+// Close the upvalue for the local on the top of the stack, then pop it.
+OPCODE(CLOSE_UPVALUE, -1, 0)
+
+// Exit from the current function and return the value on the top of the
+// stack.
+OPCODE(RETURN, 0, 0)
+
+// Creates a closure for the function stored at [arg] in the constant table.
+// Following the function argument is a number of arguments, two for each
+// upvalue. The first is true if the variable being captured is a local (as
+// opposed to an upvalue), and the second is the index of the local or
+// upvalue being captured.
+//
+// Pushes the created closure.
+OPCODE(CLOSURE, 1, -1)
+
+// Creates a new instance of a class.
+// Assumes the class object is in slot zero, and replaces it with the new
+// uninitialized instance of that class. This opcode is only emitted by the
+// compiler-generated constructor metaclass methods.
+OPCODE(CONSTRUCT, 0, 0)
+
+// Creates a new instance of a foreign class.
+// Assumes the class object is in slot zero, and replaces it with the new
+// uninitialized instance of that class. This opcode is only emitted by the
+// compiler-generated constructor metaclass methods.
+OPCODE(FOREIGN_CONSTRUCT, 0, 0)
+
+// Creates a class. Top of stack is the superclass. Below that is a string for
+// the name of the class. Byte [arg] is the number of fields in the class.
+OPCODE(CLASS, -1, 1)
+
+// Ends a class. 
+// Atm the stack contains the class and the ClassAttributes (or null).
+OPCODE(END_CLASS, -2, 0)
+
+// Creates a foreign class. Top of stack is the superclass. Below that is a
+// string for the name of the class.
+OPCODE(FOREIGN_CLASS, -1, 0)
+
+// Define a method for symbol [arg]. The class receiving the method is popped
+// off the stack, then the function defining the body is popped.
+//
+// If a foreign method is being defined, the "function" will be a string
+// identifying the foreign method. Otherwise, it will be a function or
+// closure.
+OPCODE(METHOD_INSTANCE, -2, 2)
+
+// Define a method for symbol [arg]. The class whose metaclass will receive
+// the method is popped off the stack, then the function defining the body is
+// popped.
+// If a foreign method is being defined, the "function" will be a string
+// identifying the foreign method. Otherwise, it will be a function or
+// closure.
+OPCODE(METHOD_STATIC, -2, 2)
+
+// This is executed at the end of the module's body. Pushes NULL onto the stack
+// as the "return value" of the import statement and stores the module as the
+// most recently imported one.
+OPCODE(END_MODULE, 1, 0)
+
+// Import a module whose name is the string stored at [arg] in the constant
+// table.
+// Pushes null onto the stack so that the fiber for the imported module can
+// replace that with a dummy value when it returns. (Fibers always return a
+// value when resuming a caller.)
+OPCODE(IMPORT_MODULE, 1, 2)
+
+// Import a variable from the most recently imported module. The name of the
+// variable to import is at [arg] in the constant table. Pushes the loaded
+// variable's value.
+OPCODE(IMPORT_VARIABLE, 1, 2)
+
+// This pseudo-instruction indicates the end of the bytecode. It should
+// always be preceded by a `CODE_RETURN`, so is never actually executed.
+OPCODE(END, 0, 0)
+// END FILE "opcodes.h"
+    #undef OPCODE
+};
+
+CRD_CODE CodeGenerator::CodeGenerator() {}
+
+CRD_CODE void CodeGenerator::init(Parser* parser, CardinalInterpreter* obj) {
+    this->parser = parser;
+    this->obj = obj;
+}
+
+CRD_CODE void CodeGenerator::setFunction(ObjFn* fn) {
+    this->fn = fn;
+}
+
+// Emits one single-byte argument. Returns its index.
+CRD_CODE int CodeGenerator::emitByte(int byte) {
+    this->fn->code.write(this->obj, (u8)byte);
+    this->fn->debug->sourceLines.write(this->obj, this->parser->getLine());
+    return this->fn->code.count - 1;
+}
+
+// Emits one bytecode instruction.
+CRD_CODE void CodeGenerator::emitOp(Code instruction) {
+    this->emitByte(instruction);
+    // Keep track of the stack's high water mark.
+    this->numSlots += stackEffects[instruction];
+    if (this->numSlots > this->fn->maxSlots) this->fn->maxSlots = this->numSlots;
+}
+
+// Emits one 16-bit argument, which will be written big endian.
+CRD_CODE void CodeGenerator::emitShort(int arg) {
+    this->emitByte((arg >> 8) & 0xff);
+    this->emitByte(arg & 0xff);
+}
+
+// Emits one bytecode instruction followed by a 8-bit argument. Returns the
+// index of the argument in the bytecode.
+CRD_CODE int CodeGenerator::emitByteArg(Code instruction, int arg) {
+    this->emitOp(instruction);
+    return this->emitByte(arg);
+}
+
+// Emits one bytecode instruction followed by a 16-bit argument, which will be
+// written big endian.
+CRD_CODE void CodeGenerator::emitShortArg(Code instruction, int arg) {
+    this->emitOp(instruction);
+    this->emitShort(arg);
+}
+
+// Emits [instruction] followed by a placeholder for a jump offset. The
+// placeholder can be patched by calling [jumpPatch]. Returns the index of the
+// placeholder.
+CRD_CODE int CodeGenerator::emitJump(Code instruction) {
+    this->emitOp(instruction);
+    this->emitByte(0xff);
+    return this->emitByte(0xff) - 1;
+}
+
+CRD_CODE void CodeGenerator::patchJump(int offset) {
+    // -2 to adjust for the bytecode for the jump offset itself.
+    int jump = this->fn->code.count - offset - 2;
+    if (jump > CodeGenerator::MAX_JUMP) this->parser->parseError("Too much code to jump over.");
+
+    this->fn->code.data[offset] = (jump >> 8) & 0xff;
+    this->fn->code.data[offset + 1] = jump & 0xff;
+}
+
+CRD_CODE void CodeGenerator::callMethod(int numArgs, const char* name, int length) {
+    int symbol = this->obj->methodNames.ensure(this->obj, name, length);
+    this->emitShortArg((Code)(CODE_CALL_0 + numArgs), symbol);
+}
+
+// Creates a new constant for the current value and emits the bytecode to load
+// it from the constant table.
+CRD_CODE void CodeGenerator::emitConstant(Value value) {
+    int constant = this->addConstant(value);
+    // Compile the code to load the constant.
+    this->emitShortArg(CODE_CONSTANT, constant);
+}
+
+// Adds [constant] to the constant pool and returns its index.
+CRD_CODE int CodeGenerator::addConstant(Value constant) {
+    if (this->parser->hasError()) return -1;
+    // See if we already have a constant for the value. If so, reuse it.
+    if (this->constants != nullptr) {
+        Value existing = this->constants->get(constant);
+        if (IS_NUM(existing)) return (int)AS_NUM(existing);
+    }
+    // It's a new constant.
+    if (this->fn->constants.count < CodeGenerator::MAX_CONSTANTS) {
+        if (IS_OBJ(constant)) this->obj->pushRoot(AS_OBJ(constant));
+        this->fn->constants.write(this->obj, constant);
+        if (IS_OBJ(constant)) this->obj->popRoot();
+
+        if (this->constants == NULL) {
+            this->constants = ObjMap::create(this->obj);
+        }
+        this->constants->set(this->obj, constant, NUM_VAL(this->fn->constants.count - 1));
+    }
+    else this->parser->parseError("A function may only contain %d unique constants.",
+              CodeGenerator::MAX_CONSTANTS);
+
+    return this->fn->constants.count - 1;
+}
+
+CRD_CODE void CodeGenerator::loadLocal(int slot) {
+    if (slot <= 8) this->emitOp((Code)(CODE_LOAD_LOCAL_0 + slot));
+    else this->emitByteArg(CODE_LOAD_LOCAL, slot);
+}
+
+CRD_CODE void CodeGenerator::popSlots(int popped) {
+    this->numSlots -= popped;
+}
+}  // namespace Cardinal// END FILE "codegen.cpp"
+// BEGIN FILE "variables.cpp"
+
+
+namespace Cardinal {
+CRD_CODE Signature::Signature(Compiler* comp, SignatureType type) {
+    // Get the token for the method name.
+    Token* token = comp->parser->previous;
+    this->name = token->start;
+    this->length = token->length;
+    this->type = type;
+    this->arity = 0;
+    this->comp = comp;
+    if (this->length > Signature::MAX_METHOD_NAME) {
+        comp->parser->parseError("Method names cannot be longer than %d characters.",
+              Signature::MAX_METHOD_NAME);
+        this->length = Signature::MAX_METHOD_NAME;
+    }
+}
+
+// Appends characters to [name] (and updates [length]) for [numParams] "_"
+// surrounded by [leftBracket] and [rightBracket].
+CRD_CODE void Signature::signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length,
+                                   int numParams, char leftBracket, char rightBracket) {
+    name[(*length)++] = leftBracket;
+    // This function may be called with too many parameters. When that happens,
+    // a compile error has already been reported, but we need to make sure we
+    // don't overflow the string too, hence the MAX_PARAMETERS check.
+    for (int i = 0; i < numParams && i < MAX_PARAMETERS; i++) {
+        if (i > 0) name[(*length)++] = ',';
+        name[(*length)++] = '_';
+    }
+    name[(*length)++] = rightBracket;
+}
+
+// Fills [name] with the stringified version of [signature] and updates
+// [length] to the resulting length.
+CRD_CODE void Signature::signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length) {
+    *length = 0;
+    // Build the full name from the signature.
+    memcpy(name + *length, this->name, this->length);
+    *length += this->length;
+    switch (this->type) {
+    case SIG_METHOD:
+        this->signatureParameterList(name, length, this->arity, '(', ')');
+        break;
+    case SIG_GETTER:
+        // The signature is just the name.
+        break;
+    case SIG_SETTER:
+        name[(*length)++] = '=';
+        this->signatureParameterList(name, length, 1, '(', ')');
+        break;
+    case SIG_SUBSCRIPT:
+        this->signatureParameterList(name, length, this->arity, '[', ']');
+        break;
+    case SIG_SUBSCRIPT_SETTER:
+        this->signatureParameterList(name, length, this->arity - 1, '[', ']');
+        name[(*length)++] = '=';
+        this->signatureParameterList(name, length, 1, '(', ')');
+        break;
+    case SIG_INITIALIZER:
+        memcpy(name, "init ", 5);
+        memcpy(name + 5, this->name, this->length);
+        *length = 5 + this->length;
+        this->signatureParameterList(name, length, this->arity, '(', ')');
+        break;
+    }
+}
+
+// Gets the symbol for a method with [signature].
+CRD_CODE int Signature::signatureSymbol() {
+    // Build the full name from the signature.
+    char name[Signature::MAX_METHOD_SIGNATURE];
+    int length;
+    this->signatureToString(name, &length);
+    return this->comp->obj->methodNames.ensure(this->comp->obj, name, length);
+}
+
+CRD_CODE void Signature::call(Code instruction) {
+    int symbol = this->signatureSymbol();
+    this->comp->emit.emitShortArg((Code)(instruction + this->arity), symbol);
+    // Super calls need to be statically bound to the class's superclass. This
+    // ensures we call the right method even when a method containing a super
+    // call is inherited by another subclass.
+    // We bind it at class definition time by storing a reference to the
+    // superclass in a constant. So, here, we create a slot in the constant
+    // table and store NULL in it. When the method is bound, we'll look up the
+    // superclass then and store it in the constant slot.
+    if (instruction == CODE_SUPER_0) this->comp->emit.emitShort(this->comp->emit.addConstant(NULL_VAL));
+}
+
+// Compiles an (optional) argument list for a method call with [methodSignature]
+// and then calls it.
+CRD_CODE void Signature::methodCall(Code instruction) {
+    // Make a new signature that contains the updated arity and type based on
+    // the arguments we find.
+    Signature called = { this->name, this->length, SIG_GETTER, 0, this->comp };
+    // Parse the argument list, if any.
+    if (this->comp->parser->match(TOKEN_LEFT_PAREN)) {
+        called.type = SIG_METHOD;
+        // Allow new line before an empty argument list
+        this->comp->parser->ignoreNewlines();
+        // Allow empty an argument list.
+        if (this->comp->parser->peek() != TOKEN_RIGHT_PAREN) called.finishArgOrParamList(true);
+        this->comp->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after arguments.");
+    }
+    // Parse the block argument, if any.
+    if (this->comp->parser->match(TOKEN_LEFT_BRACE)) {
+        // Include the block argument in the arity.
+        called.type = SIG_METHOD;
+        called.arity++;
+        Compiler fnCompiler(this->comp->obj, false, this->comp, this->comp->parser);
+        fnCompiler.init();
+        // Make a dummy signature to track the arity.
+        Signature fnSignature = { "", 0, SIG_METHOD, 0, &fnCompiler };
+        // Parse the parameter list, if any.
+        if (this->comp->parser->match(TOKEN_PIPE)) {
+            fnSignature.finishArgOrParamList(false);
+            this->comp->parser->consume(TOKEN_PIPE, "Expect '|' after function parameters.");
+        }
+        fnCompiler.emit.fn->arity = fnSignature.arity;
+        fnCompiler.finishBody(); 
+        // Name the function based on the method its passed to.
+        char blockName[Signature::MAX_METHOD_SIGNATURE + 15];
+        int blockLength;
+        this->signatureToString(blockName, &blockLength);
+        memmove(blockName + blockLength, " block argument", 16);
+        fnCompiler.finalizeCompilation(blockName, blockLength + 15);
+    }
+    // If this is a super() call for an initializer, make sure we got an actual
+    // argument list.
+    if (this->type == SIG_INITIALIZER) {
+        if (called.type != SIG_METHOD) this->comp->parser->parseError("A superclass constructor must have an argument list.");
+        called.type = SIG_INITIALIZER;
+    }
+    called.call(instruction);
+}
+
+// Parses a comma-separated list of arguments. Modifies [signature] to include
+// the arity of the argument list.
+CRD_CODE void Signature::finishArgOrParamList(bool isArgList) {
+    do {
+        this->comp->parser->ignoreNewlines();
+        this->validateNumParameters(++this->arity);
+        if (isArgList) this->comp->expression();
+        else this->comp->declareNamedVariable();
+    } while (this->comp->parser->match(TOKEN_COMMA));
+    // Allow a newline before the closing delimiter.
+    if (isArgList) this->comp->parser->ignoreNewlines();
+}
+
+// The VM can only handle a certain number of parameters, so check that we
+// haven't exceeded that and give a usable error.
+CRD_CODE void Signature::validateNumParameters(int numArgs) {
+    // Only show an error at exactly max + 1 so that we can keep parsing the
+    // parameters and minimize cascaded errors.
+    if (numArgs == Signature::MAX_PARAMETERS + 1) this->comp->parser->parseError("Methods cannot have more than %d parameters.", Signature::MAX_PARAMETERS);
+}
+
+// Compiles an optional setter parameter in a method [signature].
+//
+// Returns `true` if it was a setter.
+CRD_CODE bool Signature::maybeSetter() {
+    // See if it's a setter.
+    if (!this->comp->parser->match(TOKEN_EQ)) return false;
+    // It's a setter.
+    if (this->type == SIG_SUBSCRIPT) this->type = SIG_SUBSCRIPT_SETTER;
+    else this->type = SIG_SETTER;
+    // Parse the value parameter.
+    this->comp->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after '='.");
+    this->comp->declareNamedVariable();
+    this->comp->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
+    this->arity++;
+    return true;
+}
+
+// Compiles a call whose name is the previously consumed token. This includes
+// getters, method calls with arguments, and setter calls.
+CRD_CODE void Signature::namedCall(Compiler* comp, bool canAssign, Code instruction) {
+    // Get the token for the method name.
+    Signature signature(comp, SIG_GETTER);
+    if (canAssign && comp->parser->match(TOKEN_EQ)) {
+        comp->parser->ignoreNewlines();
+        // Build the setter signature.
+        signature.type = SIG_SETTER;
+        signature.arity = 1;
+        // Compile the assigned value.
+        comp->expression();
+        signature.call(instruction);
+    }
+    else {
+        signature.methodCall(instruction);
+        comp->parser->allowLineBeforeDot();
+    }
+}
+
+CRD_CODE Variable::Variable(Compiler* comp, const char* name, int length) {
+    this->comp = comp;
+    this->scope = SCOPE_LOCAL;
+    this->index = comp->resolveLocal(name, length);
+    if (this->index != -1) return;
+    // Tt's not a local, so guess that it's an upvalue.
+    this->scope = SCOPE_UPVALUE;
+    this->index = comp->findUpvalue(name, length);
+}
+
+CRD_CODE void Variable::loadVariable() {
+    switch (this->scope) {
+    case SCOPE_LOCAL:
+        this->comp->emit.loadLocal(this->index);
+        break;
+    case SCOPE_UPVALUE:
+        this->comp->emit.emitByteArg(CODE_LOAD_UPVALUE, this->index);
+        break;
+    case SCOPE_MODULE:
+        this->comp->emit.emitShortArg(CODE_LOAD_MODULE_VAR, this->index);
+        break;
+    default:
+        break;
+    }
+}
+
+// Compiles a read or assignment to [variable].
+CRD_CODE void Variable::bareName(bool canAssign) {
+    // If there's an "=" after a bare name, it's a variable assignment.
+    if (canAssign && this->comp->parser->match(TOKEN_EQ)) {
+        // Compile the right-hand side.
+        this->comp->expression();
+        // Emit the store instruction.
+        switch (this->scope) {
+            case SCOPE_LOCAL:
+                this->comp->emit.emitByteArg(CODE_STORE_LOCAL, this->index);
+                break;
+            case SCOPE_UPVALUE:
+                this->comp->emit.emitByteArg(CODE_STORE_UPVALUE, this->index);
+                break;
+            case SCOPE_MODULE:
+                this->comp->emit.emitShortArg(CODE_STORE_MODULE_VAR, this->index);
+                break;
+            default:
+                break;
+        }
+        return;
+    }
+    // Emit the load instruction.
+    this->loadVariable();
+    this->comp->parser->allowLineBeforeDot();
+}
+
+CRD_CODE Variable Variable::resolveName(Compiler* comp, const char* name, int length) {
+    Variable variable(comp, name, length);
+    if (variable.index != -1) return variable;
+    variable.scope = SCOPE_MODULE;
+    variable.index = comp->module->variableNames.find(name, length);
+    return variable;
+}
+
+// Emit the final ClassAttributes that exists at runtime
+CRD_CODE void ClassInfo::emitClassAttributes(Compiler* compiler, CodeGenerator* emit) {
+    compiler->loadCoreVariable("ClassAttributes");
+    (this->classAttributes != nullptr) ? this->emitAttributes(compiler, emit, this->classAttributes) : emit->emitOp(CODE_NULL);
+    (this->methodAttributes != nullptr) ? this->emitAttributeMethods(compiler, emit, this->methodAttributes) : emit->emitOp(CODE_NULL);
+    emit->callMethod(2, "new(_,_)", 8);
+}
+
+// Methods are stored as method <-> attributes, so we have to have
+// an indirection to resolve for methods
+CRD_CODE void ClassInfo::emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
+    // Instantiate a new map for the attributes
+    compiler->loadCoreVariable("Map");
+    emit->callMethod(0, "new()", 5);
+    for (u32 methodIdx = 0; methodIdx < attributes->capacity; methodIdx++) {
+        const MapEntry* methodEntry = &attributes->entries[methodIdx];
+        if (IS_UNDEFINED(methodEntry->key)) continue;
+        emit->emitConstant(methodEntry->key);
+        ObjMap* attributeMap = AS_MAP(methodEntry->value);
+        this->emitAttributes(compiler, emit, attributeMap);
+        emit->callMethod(2, "addCore_(_,_)", 13);
+    }
+}
+
+// Emit the attributes in the give map onto the stack
+CRD_CODE void ClassInfo::emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
+    // Instantiate a new map for the attributes
+    compiler->loadCoreVariable("Map");
+    emit->callMethod(0, "new()", 5);
+    // The attributes are stored as group = { key:[value, value, ...] }
+    // so our first level is the group map
+    for (u32 groupIdx = 0; groupIdx < attributes->capacity; groupIdx++) {
+        const MapEntry* groupEntry = &attributes->entries[groupIdx];
+        if (IS_UNDEFINED(groupEntry->key)) continue;
+        // group key
+        emit->emitConstant(groupEntry->key);
+        // group value is gonna be a map
+        compiler->loadCoreVariable("Map");
+        emit->callMethod(0, "new()", 5);
+        ObjMap* groupItems = AS_MAP(groupEntry->value);
+        for (u32 itemIdx = 0; itemIdx < groupItems->capacity; itemIdx++) {
+            const MapEntry* itemEntry = &groupItems->entries[itemIdx];
+            if (IS_UNDEFINED(itemEntry->key)) continue;
+            emit->emitConstant(itemEntry->key);
+            // Attribute key value, key = []
+            compiler->loadCoreVariable("List");
+            emit->callMethod(0, "new()", 5);
+            // Add the items to the key list
+            ObjList* items = AS_LIST(itemEntry->value);
+            for (int itemIdx = 0; itemIdx < items->elements.count; ++itemIdx) {
+                emit->emitConstant(items->elements.data[itemIdx]);
+                emit->callMethod(1, "addCore_(_)", 11);
+            }
+            // Add the list to the map
+            emit->callMethod(2, "addCore_(_,_)", 13);
+        }
+        // Add the key/value to the map
+        emit->callMethod(2, "addCore_(_,_)", 13);
+    }
+}
+} // namespace Cardinal// END FILE "variables.cpp"
+// BEGIN FILE "parser.cpp"
+
+
+#include <cerrno>
+#include <cstdlib>
+
+namespace Cardinal {
+// Returns true if [c] is a valid (non-initial) identifier character.
+static bool isName(char c) {
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+// Returns true if [c] is a digit.
+static bool isDigit(char c) {
+    return c >= '0' && c <= '9';
+}
+
+/************************************************************************
+ * LEXING
+ ************************************************************************
+*/
+
+// The table of reserved words and their associated token types.
+CRD_CODE const Keyword Lexer::keywords[] = {
+    {"break", 5, TOKEN_BREAK},
+    {"continue", 8, TOKEN_CONTINUE},
+    {"class", 5, TOKEN_CLASS},
+    {"construct", 9, TOKEN_CONSTRUCT},
+    {"else", 4, TOKEN_ELSE},
+    {"false", 5, TOKEN_FALSE},
+    {"for", 3, TOKEN_FOR},
+    {"foreign", 7, TOKEN_FOREIGN},
+    {"if", 2, TOKEN_IF},
+    {"import", 6, TOKEN_IMPORT},
+    {"as", 2, TOKEN_AS},
+    {"in", 2, TOKEN_IN},
+    {"is", 2, TOKEN_IS},
+    {"null", 4, TOKEN_NULL},
+    {"return", 6, TOKEN_RETURN},
+    {"static", 6, TOKEN_STATIC},
+    {"super", 5, TOKEN_SUPER},
+    {"this", 4, TOKEN_THIS},
+    {"true", 4, TOKEN_TRUE},
+    {"var", 3, TOKEN_VAR},
+    {"while", 5, TOKEN_WHILE},
+    {NULL, 0, TOKEN_EOF}  // Sentinel to mark the end of the array.
+};
+
+CRD_CODE Lexer::Lexer(CardinalInterpreter* manager, ObjModule* module, const char* source, bool printErrors): module(module), source(source), tokenStart(source), currentChar(source), vm(manager), printErrors(printErrors) {
+    for(int i=0; i<Lexer::MAX_INTERPOLATION_NESTING; i++) 
+        this->parens[i] = 0;
+};
+
+CRD_CODE char Lexer::nextChar(bool peek, int next) {
+    if (*this->currentChar == '\0') return '\0';
+    char c = *(this->currentChar + next);
+    if (!peek) {
+        this->currentChar++;
+        if (c == '\n') this->currentLine++;
+    }
+    return c;
+}
+
+CRD_CODE bool Lexer::matchChar(char c) {
+    return (this->nextChar(true) == c) ? bool(this->nextChar()) : false;
+}
+
+CRD_CODE void Lexer::makeToken(TokenType type) {
+    this->next.type = type;
+    this->next.start = this->tokenStart;
+    this->next.length = (int)(this->currentChar - this->tokenStart);
+    this->next.line = this->currentLine;
+    // Make line tokens appear on the line containing the "\n".
+    if (this->next.type == TOKEN_LINE) this->next.line--;
+}
+
+CRD_CODE void Lexer::twoCharToken(char c, TokenType two, TokenType one) {
+    this->makeToken(this->matchChar(c) ? two : one);
+}
+
+CRD_CODE void Lexer::skipBlockComment() {
+    int nesting = 1;
+    while (nesting > 0) {
+        if (this->nextChar(true) == '\0') {
+            this->lexError("Unterminated block comment.");
+            return;
+        }
+        if (this->nextChar(true)== '/' && this->nextChar(true, 1) == '*') {
+            this->nextChar();
+            this->nextChar();
+            nesting++;
+            continue;
+        }
+        if (this->nextChar(true) == '*' && this->nextChar(true, 1) == '/') {
+            this->nextChar();
+            this->nextChar();
+            nesting--;
+            continue;
+        }
+        // Regular comment character.
+        this->nextChar();
+    }
+}
+
+CRD_CODE int Lexer::readHexDigit() {
+    char c = this->nextChar();
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    // Don't consume it if it isn't expected. Keeps us from reading past the end
+    // of an unterminated string.
+    this->currentChar--;
+    return -1;
+}
+
+CRD_CODE void Lexer::makeNumber(bool isHex) {
+    errno = 0;
+    if (isHex) {
+        this->next.value = NUM_VAL((double)strtoll(this->tokenStart, NULL, 16));
+    } else {
+        this->next.value = NUM_VAL(strtod(this->tokenStart, NULL));
+    }
+    if (errno == ERANGE) {
+        this->lexError("Number literal was too large (%d).", sizeof(long int));
+        this->next.value = NUM_VAL(0);
+    }
+    // We don't check that the entire token is consumed after calling strtoll()
+    // or strtod() because we've already scanned it ourselves and know it's valid.
+    this->makeToken(TOKEN_NUMBER);
+}
+
+CRD_CODE void Lexer::readHexNumber() {
+    // Skip past the `x` used to denote a hexadecimal literal.
+    this->nextChar();
+    // Iterate over all the valid hexadecimal digits found.
+    while (this->readHexDigit() != -1) continue;
+    this->makeNumber(true);
+}
+
+CRD_CODE void Lexer::readNumber() {
+    while (isDigit(this->nextChar(true))) this->nextChar();
+    // See if it has a floating point. Make sure there is a digit after the "."
+    // so we don't get confused by method calls on number literals.
+    if (this->nextChar(true) == '.' && isDigit(this->nextChar(true, 1))) {
+        this->nextChar();
+        while (isDigit(this->nextChar(true))) this->nextChar();
+    }
+    // See if the number is in scientific notation.
+    if (this->matchChar('e') || this->matchChar('E')) {
+        // Allow a single positive/negative exponent symbol.
+        if(!this->matchChar('+')) this->matchChar('-');
+        if (!isDigit(this->nextChar(true))) this->lexError("Unterminated scientific notation.");
+        while (isDigit(this->nextChar(true))) this->nextChar();
+    }
+    this->makeNumber(false);
+}
+
+CRD_CODE void Lexer::readName(TokenType type, char firstChar) {
+    Buffer<u8> string;
+    string.init();
+    string.write(this->vm, firstChar);
+    while (isName(this->nextChar(true)) || isDigit(this->nextChar(true))) {
+        string.write(this->vm, this->nextChar());
+    }
+    // Update the type if it's a keyword.
+    size_t length = this->currentChar - this->tokenStart;
+    for (int i = 0; keywords[i].identifier != NULL; i++) {
+        if (length == keywords[i].length &&
+            memcmp(this->tokenStart, keywords[i].identifier, length) == 0) {
+            type = keywords[i].tokenType;
+            break;
+        }
+    }
+    this->next.value = ObjString::create(this->vm, (char*)string.data, string.count);
+    string.clear(this->vm);
+    this->makeToken(type);
+}
+
+CRD_CODE int Lexer::readHexEscape(int digits, const char* description) {
+    int value = 0;
+    for (int i = 0; i < digits; i++) {
+        if (this->nextChar(true) == '"' || this->nextChar(true) == '\0') {
+            this->lexError("Incomplete %s escape sequence.", description);
+
+            // Don't consume it if it isn't expected. Keeps us from reading past the
+            // end of an unterminated string.
+            this->currentChar--;
+            break;
+        }
+        int digit = this->readHexDigit();
+        if (digit == -1) {
+            this->lexError("Invalid %s escape sequence.", description);
+            break;
+        }
+        value = (value * 16) | digit;
+    }
+    return value;
+}
+
+CRD_CODE void Lexer::readUnicodeEscape(Buffer<u8>* string, int length) {
+    int value = this->readHexEscape(length, "Unicode");
+    // Grow the buffer enough for the encoded result.
+    int numBytes = UTF8Coder::encodeNumBytes(value);
+    if (numBytes != 0) {
+        string->fill(this->vm, 0, numBytes);
+        UTF8Coder::encode(value, string->data + string->count - numBytes);
+    }
+}
+
+CRD_CODE void Lexer::readRawString() {
+    Buffer<u8> string;
+    string.init();
+    TokenType type = TOKEN_STRING;
+    // consume the second and third "
+    this->nextChar();
+    this->nextChar();
+    int skipStart = 0;
+    int firstNewline = -1;
+    int skipEnd = -1;
+    int lastNewline = -1;
+    for (;;) {
+        char c = this->nextChar();
+        char c1 = this->nextChar(true);
+        char c2 = this->nextChar(true, 1);
+        if (c == '\r') continue;
+        if (c == '\n') {
+            lastNewline = string.count;
+            skipEnd = lastNewline;
+            firstNewline = firstNewline == -1 ? string.count : firstNewline;
+        }
+        if (c == '"' && c1 == '"' && c2 == '"') break;
+        bool isWhitespace = c == ' ' || c == '\t';
+        skipEnd = c == '\n' || isWhitespace ? skipEnd : -1;
+        // If we haven't seen a newline or other character yet,
+        // and still seeing whitespace, count the characters
+        // as skippable till we know otherwise
+        bool skippable = skipStart != -1 && isWhitespace && firstNewline == -1;
+        skipStart = skippable ? string.count + 1 : skipStart;
+        // We've counted leading whitespace till we hit something else,
+        // but it's not a newline, so we reset skipStart since we need these characters
+        if (firstNewline == -1 && !isWhitespace && c != '\n') skipStart = -1;
+        if (c == '\0' || c1 == '\0' || c2 == '\0') {
+            this->lexError("Unterminated raw string.");
+            // Don't consume it if it isn't expected. Keeps us from reading past the
+            // end of an unterminated string.
+            this->currentChar--;
+            break;
+        }
+        string.write(this->vm, c);
+    }
+    // consume the second and third "
+    this->nextChar();
+    this->nextChar();
+    int offset = 0;
+    int count = string.count;
+    if (firstNewline != -1 && skipStart == firstNewline) offset = firstNewline + 1;
+    if (lastNewline != -1 && skipEnd == lastNewline) count = lastNewline;
+    count -= (offset > count) ? count : offset;
+    this->next.value = ObjString::create(this->vm,
+                                           ((char*)string.data) + offset, count);
+    string.clear(this->vm);
+    this->makeToken(type);
+}
+
+// Finishes lexing a string literal.
+CRD_CODE void Lexer::readString() {
+    Buffer<u8> string;
+    TokenType type = TOKEN_STRING;
+    string.init();
+    for (;;) {
+        char c = this->nextChar();
+        if (c == '"') break;
+        if (c == '\r') continue;
+        if (c == '\0') {
+            this->lexError("Unterminated string.");
+            // Don't consume it if it isn't expected. Keeps us from reading past the
+            // end of an unterminated string.
+            this->currentChar--;
+            break;
+        }
+        if (c == '%') {
+            if (this->numParens < Lexer::MAX_INTERPOLATION_NESTING) {
+                if (this->nextChar() != '(') this->lexError("Expect '(' after '%%'.");
+                this->parens[this->numParens++] = 1;
+                type = TOKEN_INTERPOLATION;
+                break;
+            }
+            this->lexError("Interpolation may only nest %d levels deep.",
+                     Lexer::MAX_INTERPOLATION_NESTING);
+        }
+        if (c == '\\') {
+            switch (this->nextChar()) {
+                case '"': string.write(this->vm, '"'); break;
+                case '\\': string.write(this->vm, '\\'); break;
+                case '%': string.write(this->vm, '%'); break;
+                case '0': string.write(this->vm, '\0'); break;
+                case 'a': string.write(this->vm, '\a'); break;
+                case 'b': string.write(this->vm, '\b'); break;
+                case 'e': string.write(this->vm, '\33'); break;
+                case 'f': string.write(this->vm, '\f'); break;
+                case 'n': string.write(this->vm, '\n'); break;
+                case 'r': string.write(this->vm, '\r'); break;
+                case 't': string.write(this->vm, '\t'); break;
+                case 'v': string.write(this->vm, '\v'); break;
+                case 'u':
+                    this->readUnicodeEscape(&string, 4);
+                    break;
+                case 'U':
+                    this->readUnicodeEscape(&string, 8);
+                    break;
+                case 'x':
+                    string.write(this->vm,
+                                 (u8)this->readHexEscape(2, "byte"));
+                    break;
+                default:
+                    this->lexError("Invalid escape character '%c'.", *(this->currentChar - 1));
+                    break;
+            }
+        } else {
+            string.write(this->vm, c);
+        }
+    }
+    this->next.value = ObjString::create(this->vm, (char*)string.data, string.count);
+    string.clear(this->vm);
+    this->makeToken(type);
+}
+
+CRD_CODE void Lexer::nextToken() {
+    this->previous = this->current;
+    this->current = this->next;
+    // If we are out of tokens, don't try to tokenize any more. We *do* still
+    // copy the TOKEN_EOF to previous so that code that expects it to be consumed
+    // will still work.
+    if (this->next.type == TOKEN_EOF) return;
+    if (this->current.type == TOKEN_EOF) return;
+    while (this->nextChar(true) != '\0') {
+        this->tokenStart = this->currentChar;
+        char c = this->nextChar();
+        switch (c) {
+            case '(':
+                // If we are inside an interpolated expression, count the unmatched "(".
+                if (this->numParens > 0) this->parens[this->numParens - 1]++;
+                this->makeToken(TOKEN_LEFT_PAREN);
+                return;
+            case ')':
+                // If we are inside an interpolated expression, count the ")".
+                if (this->numParens > 0 &&
+                    --this->parens[this->numParens - 1] == 0) {
+                    // This is the final ")", so the interpolation expression has ended.
+                    // This ")" now begins the next section of the template string.
+                    this->numParens--;
+                    this->readString();
+                    return;
+                }
+                this->makeToken(TOKEN_RIGHT_PAREN);
+                return;
+            case '[': this->makeToken(TOKEN_LEFT_BRACKET); return;
+            case ']': this->makeToken(TOKEN_RIGHT_BRACKET); return;
+            case '{': this->makeToken(TOKEN_LEFT_BRACE); return;
+            case '}': this->makeToken(TOKEN_RIGHT_BRACE); return;
+            case ':': this->makeToken(TOKEN_COLON); return;
+            case ',': this->makeToken(TOKEN_COMMA); return;
+            case '*': this->makeToken(TOKEN_STAR); return;
+            case '%': this->makeToken(TOKEN_PERCENT); return;
+            case '#': {
+                // Ignore shebang on the first line.
+                if (this->currentLine == 1 && this->nextChar(true) == '!' && this->nextChar(true, 1) == '/') {
+                    while (this->nextChar(true) != '\n' && this->nextChar(true) != '\0') this->nextChar();
+                    break;
+                }
+                // Otherwise we treat it as a token
+                this->makeToken(TOKEN_HASH);
+                return;
+            }
+            case '^': this->makeToken(TOKEN_CARET); return;
+            case '+': this->makeToken(TOKEN_PLUS); return;
+            case '-': this->makeToken(TOKEN_MINUS); return;
+            case '~': this->makeToken(TOKEN_TILDE); return;
+            case '?': this->makeToken(TOKEN_QUESTION); return;
+            case '|':
+                this->twoCharToken('|', TOKEN_PIPEPIPE, TOKEN_PIPE);
+                return;
+            case '&':
+                this->twoCharToken('&', TOKEN_AMPAMP, TOKEN_AMP);
+                return;
+            case '=':
+                this->twoCharToken('=', TOKEN_EQEQ, TOKEN_EQ);
+                return;
+            case '!':
+                this->twoCharToken('=', TOKEN_BANGEQ, TOKEN_BANG);
+                return;
+            case '.':
+                if (this->matchChar('.')) {
+                    this->twoCharToken('.', TOKEN_DOTDOTDOT, TOKEN_DOTDOT);
+                    return;
+                }
+                this->makeToken(TOKEN_DOT);
+                return;
+            case '/':
+                if (this->matchChar('/')) {
+                    while (this->nextChar(true) != '\n' && this->nextChar(true) != '\0') this->nextChar();
+                    break;
+                }
+                if (this->matchChar('*')) {
+                    this->skipBlockComment();
+                    break;
+                }
+                this->makeToken(TOKEN_SLASH);
+                return;
+            case '<':
+                if (this->matchChar('<')) this->makeToken(TOKEN_LTLT);
+                else this->twoCharToken('=', TOKEN_LTEQ, TOKEN_LT);
+                return;
+
+            case '>':
+                if (this->matchChar('>')) this->makeToken(TOKEN_GTGT);
+                else this->twoCharToken('=', TOKEN_GTEQ, TOKEN_GT);
+                return;
+            case '\n': this->makeToken(TOKEN_LINE); return;
+            case ' ':
+            case '\r':
+            case '\t':
+                // Skip forward until we run out of whitespace.
+                while (this->nextChar(true) == ' ' ||
+                       this->nextChar(true) == '\r' ||
+                       this->nextChar(true) == '\t') {
+                    this->nextChar();
+                }
+                break;
+            case '"': {
+                if (this->nextChar(true) == '"' && this->nextChar(true, 1) == '"') {
+                    this->readRawString();
+                    return;
+                }
+                this->readString();
+                return;
+            }
+            case '_':
+                this->readName(this->nextChar(true) == '_' ? TOKEN_STATIC_FIELD : TOKEN_FIELD, c);
+                return;
+            case '0':
+                if (this->nextChar(true) == 'x') {
+                    this->readHexNumber();
+                    return;
+                }
+                this->readNumber();
+                return;
+            default:
+                if (isName(c)) this->readName(TOKEN_NAME, c);
+                else if (isDigit(c)) this->readNumber();
+                else {
+                    if (c >= 32 && c <= 126) {
+                        this->lexError("Invalid character '%c'.", c);
+                    } else {
+                        // Don't show non-ASCII values since we didn't UTF-8 decode the
+                        // bytes. Since there are no non-ASCII byte values that are
+                        // meaningful code units, the lexer works on raw bytes,
+                        // even though the source code and console output are UTF-8.
+                        this->lexError("Invalid byte 0x%x.", (u8)c);
+                    }
+                    this->next.type = TOKEN_ERROR;
+                    this->next.length = 0;
+                }
+                return;
+        }
+    }
+    // If we get here, we're out of source, so just make EOF tokens.
+    this->tokenStart = this->currentChar;
+    this->makeToken(TOKEN_EOF);
+}
+
+/************************************************************************
+ * PARSING
+ ************************************************************************
+*/
+
+CRD_CODE Parser::Parser(CardinalInterpreter* vm, ObjModule* module, const char* source, bool printErrors): lexer(vm, module, source, printErrors) {
+    this->current = &lexer.current;
+    this->previous = &lexer.previous;
+    this->next = &lexer.next;
+}
+
+CRD_CODE void Parser::nextToken() {
+    this->lexer.nextToken();
+}
+
+CRD_CODE TokenType Parser::peek() {
+    return this->lexer.current.type;
+}
+
+CRD_CODE TokenType Parser::peekNext() {
+    return this->lexer.next.type;
+}
+
+CRD_CODE bool Parser::match(TokenType expected) {
+    if (this->peek() != expected) return false;
+    this->nextToken();
+    return true;
+}
+
+CRD_CODE void Parser::consume(TokenType expected, const char* errorMessage) {
+    this->nextToken();
+    if (this->lexer.previous.type != expected) {
+        this->parseError(errorMessage);
+        // If the next token is the one we want, assume the current one is just a
+        // spurious error and discard it to minimize the number of cascaded errors.
+        if (this->lexer.current.type == expected) this->nextToken();
+    }
+}
+
+CRD_CODE bool Parser::matchLine() {
+    if (!this->match(TOKEN_LINE)) return false;
+    while (this->match(TOKEN_LINE));
+    return true;
+}
+
+CRD_CODE void Parser::ignoreNewlines() {
+    this->matchLine();
+}
+
+CRD_CODE void Parser::consumeLine(const char* errorMessage) {
+    this->consume(TOKEN_LINE, errorMessage);
+    this->ignoreNewlines();
+}
+
+CRD_CODE void Parser::allowLineBeforeDot() {
+    if (this->peek() == TOKEN_LINE && this->peekNext() == TOKEN_DOT) {
+        this->nextToken();
+    }
+}
+
+CRD_CODE Value Parser::consumeLiteral(const char* message) {
+    if(this->match(TOKEN_FALSE))  return FALSE_VAL;
+    if(this->match(TOKEN_TRUE))   return TRUE_VAL;
+    if(this->match(TOKEN_NUMBER)) return this->previous->value;
+    if(this->match(TOKEN_STRING)) return this->previous->value;
+    if(this->match(TOKEN_NAME))   return this->previous->value;
+    this->parseError(message);
+    this->nextToken();
+    return NULL_VAL;
+}
+
+CRD_CODE bool Parser::matchAttribute(Compiler* comp) {
+    if(this->match(TOKEN_HASH)) {
+        comp->numAttributes++;
+        bool runtimeAccess = this->match(TOKEN_BANG);
+        if(this->match(TOKEN_NAME)) {
+            Value group = this->previous->value;
+            TokenType ahead = this->peek();
+            if(ahead == TOKEN_EQ || ahead == TOKEN_LINE) {
+                Value key = group;
+                Value value = NULL_VAL;
+                if(this->match(TOKEN_EQ)) value = this->consumeLiteral("Expect a Bool, Num, String or Identifier literal for an attribute value.");
+                if(runtimeAccess) comp->addToAttributeGroup(NULL_VAL, key, value);
+            } else if(this->match(TOKEN_LEFT_PAREN)) {
+                this->ignoreNewlines();
+                if(this->match(TOKEN_RIGHT_PAREN)) this->parseError("Expected attributes in group, group cannot be empty.");
+                else {
+                    while(this->peek() != TOKEN_RIGHT_PAREN) {
+                        this->consume(TOKEN_NAME, "Expect name for attribute key.");
+                        Value key = this->previous->value;
+                        Value value = NULL_VAL;
+                        if(this->match(TOKEN_EQ)) {
+                            value = this->consumeLiteral("Expect a Bool, Num, String or Identifier literal for an attribute value.");
+                        }
+                        if(runtimeAccess) comp->addToAttributeGroup(group, key, value);
+                        this->ignoreNewlines();
+                        if(!this->match(TOKEN_COMMA)) break;
+                        this->ignoreNewlines();
+                    }
+                    this->ignoreNewlines();
+                    this->consume(TOKEN_RIGHT_PAREN, "Expected ')' after grouped attributes.");
+                }
+            }
+            else this->parseError("Expect an equal, newline or grouping after an attribute key.");
+        }
+        else this->parseError("Expect an attribute definition after #.");
+        this->consumeLine("Expect newline after attribute.");
+        return true;
+    }
+    return false;
+}
+
+CRD_CODE int Parser::getLine() {
+    return this->lexer.previous.line;
+}
+
+CRD_CODE bool Parser::hasError() {
+    return this->lexer.hasError;
+}
+} // namespace Cardinal// END FILE "parser.cpp"

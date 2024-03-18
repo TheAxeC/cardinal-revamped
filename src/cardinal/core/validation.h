@@ -2,6 +2,7 @@
 
 #include "vm/vm.h"
 
+namespace Cardinal {
 class Validation {
 public:
     static u32 validateIndexValue(PrimitiveInterface* vm, u32 count, double value, const char* argName);
@@ -53,3 +54,4 @@ public:
     static u32 calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length,
                     int* step);
 };
+} // namespace Cardinal

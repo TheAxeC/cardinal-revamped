@@ -2,6 +2,7 @@
 
 #include "vm/vm.h"
 
+namespace Cardinal {
 class Parser;
 
 class CodeGenerator {
@@ -70,3 +71,4 @@ private:
     // instruction pointer.
     static const int MAX_JUMP = (1 << 16);
 };
+} // namespace Cardinal

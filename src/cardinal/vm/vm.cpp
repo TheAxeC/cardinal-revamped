@@ -15,18 +15,20 @@
     #include "utils/debug.h"
 #endif
 
-inline void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize) {
+namespace Cardinal {
+
+CRD_CODE extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize) {
     return vm->reallocate(memory, oldSize, newSize);
 }
 
 /**********************************************************
  * VIRTUALMACHINE
  **********************************************************
- */
+*/
 
-CardinalVM::CardinalVM(): CardinalVM(CardinalConfiguration()) {}
+CRD_CODE CardinalVM::CardinalVM(): CardinalVM(CardinalConfiguration()) {}
 
-CardinalVM::CardinalVM(CardinalConfiguration config) {
+CRD_CODE CardinalVM::CardinalVM(CardinalConfiguration config) {
     void* userData = config.userData;
     CardinalReallocateFn reallocate = config.reallocateFn ? config.reallocateFn : defaultReallocate;
     this->vm = new (reallocate(NULL, sizeof(*vm), userData)) CardinalInterpreter();
@@ -50,7 +52,7 @@ CardinalVM::CardinalVM(CardinalConfiguration config) {
     CoreFunctionality core(this->vm);
 }
 
-CardinalVM::~CardinalVM() {
+CRD_CODE CardinalVM::~CardinalVM() {
     ASSERT(this->vm->methodNames.count > 0, "VM appears to have already been freed.");
     // Free all of the GC objects.
     this->vm->gc.freeAll(this->vm);
@@ -64,28 +66,28 @@ CardinalVM::~CardinalVM() {
     this->vm->config.reallocateFn(this->vm, 0, this->vm->config.userData);
 }
 
-LangResult CardinalVM::interpret(const char* module, const char* source) {
+CRD_CODE LangResult CardinalVM::interpret(const char* module, const char* source) {
     return vm->interpret(module, source);
 }
 
-void CardinalVM::collectGarbage() {
+CRD_CODE void CardinalVM::collectGarbage() {
     this->vm->gc.collectGarbage(this->vm);
 }
 
-int CardinalVM::getVersion() {
+CRD_CODE int CardinalVM::getVersion() {
     return CardinalInterpreter::VERSION;
 }
 
-CardinalForeignInterface CardinalVM::getForeignInterface() {
+CRD_CODE CardinalForeignInterface CardinalVM::getForeignInterface() {
     return {this->vm};
 }
 
 /**********************************************************
  * OBJECT MANAGEMENT
  **********************************************************
- */
+*/
 
-CardinalHandle* CardinalInterpreter::makeHandle(Value value) {
+CRD_CODE CardinalHandle* CardinalInterpreter::makeHandle(Value value) {
     if (IS_OBJ(value)) this->pushRoot(AS_OBJ(value));
     // Make a handle for it.
     CardinalHandle* handle = this->allocate<CardinalHandle>();
@@ -99,7 +101,7 @@ CardinalHandle* CardinalInterpreter::makeHandle(Value value) {
     return handle;
 }
 
-ObjModule* CardinalInterpreter::makeModule(Value name) {
+CRD_CODE ObjModule* CardinalInterpreter::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
         module = ObjModule::create(this, AS_STRING(name));
@@ -115,9 +117,9 @@ ObjModule* CardinalInterpreter::makeModule(Value name) {
         ObjModule* coreModule = this->getModule(NULL_VAL);
         for (int i = 0; i < coreModule->variables.count; i++) {
             module->defineVariable(this,
-                               coreModule->variableNames.data[i]->value,
-                               coreModule->variableNames.data[i]->length,
-                               coreModule->variables.data[i], NULL);
+                            coreModule->variableNames.data[i]->value,
+                            coreModule->variableNames.data[i]->length,
+                            coreModule->variables.data[i], NULL);
         }
         // Implicitly copy the foreign methods defined in the code module
         if (coreModule->foreignCls) {
@@ -132,23 +134,23 @@ ObjModule* CardinalInterpreter::makeModule(Value name) {
     return module;
 }
 
-ObjModule* CardinalInterpreter::getModule(Value name) {
+CRD_CODE ObjModule* CardinalInterpreter::getModule(Value name) {
     Value moduleValue = this->modules->get(name);
     return !IS_UNDEFINED(moduleValue) ? AS_MODULE(moduleValue) : NULL;
 }
 
-void CardinalInterpreter::pushRoot(Obj* obj) {
+CRD_CODE void CardinalInterpreter::pushRoot(Obj* obj) {
     ASSERT(obj != NULL, "Can't root NULL.");
     ASSERT(this->numTempRoots < CardinalInterpreter::MAX_TEMP_ROOTS, "Too many temporary roots.");
     this->tempRoots[this->numTempRoots++] = obj;
 }
 
-void CardinalInterpreter::popRoot() {
+CRD_CODE void CardinalInterpreter::popRoot() {
     ASSERT(this->numTempRoots > 0, "No temporary roots to release.");
     this->numTempRoots--;
 }
 
-void* CardinalInterpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
+CRD_CODE void* CardinalInterpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
 #if DEBUG_TRACE_MEMORY
     // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
     // we need a consistent type for the format string.
@@ -169,12 +171,12 @@ void* CardinalInterpreter::reallocate(void* memory, size_t oldSize, size_t newSi
     return this->config.reallocateFn(memory, newSize, this->config.userData);
 }
 
-Value CardinalInterpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
+CRD_CODE Value CardinalInterpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
     // Make sure the superclass is a class.
     if (!IS_CLASS(superclassValue)) {
         return ObjString::format(this,
-                                 "Class '@' cannot inherit from a non-class object.",
-                                 name);
+                                "Class '@' cannot inherit from a non-class object.",
+                                name);
     }
     // Make sure it doesn't inherit from a sealed built-in type. Primitive methods
     // on these classes assume the instance is one of the other Obj___ types and
@@ -191,29 +193,29 @@ Value CardinalInterpreter::validateSuperclass(Value name, Value superclassValue,
         superclass == this->nullClass ||
         superclass == this->numClass) {
         return ObjString::format(this,
-                                 "Class '@' cannot inherit from built-in class '@'.",
-                                 name, OBJ_VAL(superclass->name));
+                                "Class '@' cannot inherit from built-in class '@'.",
+                                name, OBJ_VAL(superclass->name));
     }
     if (superclass->numFields == -1) {
         return ObjString::format(this,
-                                 "Class '@' cannot inherit from foreign class '@'.",
-                                 name, OBJ_VAL(superclass->name));
+                                "Class '@' cannot inherit from foreign class '@'.",
+                                name, OBJ_VAL(superclass->name));
     }
     if (numFields == -1 && superclass->numFields > 0) {
         return ObjString::format(this,
-                                 "Foreign class '@' may not inherit from a class with fields.",
-                                 name);
+                                "Foreign class '@' may not inherit from a class with fields.",
+                                name);
     }
     if (superclass->numFields + numFields > ObjClass::MAX_FIELDS) {
         return ObjString::format(this,
-                                 "Class '@' may not have more than 255 fields, including inherited "
-                                 "ones.",
-                                 name);
+                                "Class '@' may not have more than 255 fields, including inherited "
+                                "ones.",
+                                name);
     }
     return NULL_VAL;
 }
 
-void CardinalInterpreter::runtimeError() {
+CRD_CODE void CardinalInterpreter::runtimeError() {
     ASSERT(this->fiber->hasError(), "Should only call this after an error.");
     ObjFiber* current = this->fiber;
     Value error = current->error;
@@ -239,7 +241,7 @@ void CardinalInterpreter::runtimeError() {
     this->fiber = nullptr;
 }
 
-ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature) {
+CRD_CODE ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature) {
     int signatureLength = (int)strlen(signature);
     int numParams = 0;
     if (signature[signatureLength - 1] == ')') {
@@ -279,9 +281,9 @@ ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature) {
 /**********************************************************
  * INTERPRETER
  **********************************************************
- */
+*/
 
-LangResult CardinalInterpreter::interpret(const char* module, const char* source) {
+CRD_CODE LangResult CardinalInterpreter::interpret(const char* module, const char* source) {
     ObjClosure* closure = this->compileSource(module, source, false, true);
     if (closure == NULL) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
@@ -290,7 +292,7 @@ LangResult CardinalInterpreter::interpret(const char* module, const char* source
     return this->runInterpreter(fiber);
 }
 
-ObjClosure* CardinalInterpreter::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
+CRD_CODE ObjClosure* CardinalInterpreter::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
     Value nameValue = NULL_VAL;
     if (module != NULL) {
         nameValue = ObjString::create(this, module);
@@ -301,8 +303,8 @@ ObjClosure* CardinalInterpreter::compileSource(const char* module, const char* s
     return closure;
 }
 
-ObjClosure* CardinalInterpreter::compileInModule(Value name, const char* source,
-                                   bool isExpression, bool printErrors) {
+CRD_CODE ObjClosure* CardinalInterpreter::compileInModule(Value name, const char* source,
+                                bool isExpression, bool printErrors) {
     // See if the module has already been loaded.
     ObjModule* module = this->makeModule(name);
     Compiler comp(this);
@@ -315,7 +317,7 @@ ObjClosure* CardinalInterpreter::compileInModule(Value name, const char* source,
     return closure;
 }
 
-void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
+CRD_CODE void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
     ObjString* className = classObj->name;
     if (methodType == CODE_METHOD_STATIC) classObj = classObj->obj.classObj;
     Method method;
@@ -328,8 +330,8 @@ void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModule* modu
         }
         if (method.type != MethodType::METHOD_FOREIGN || method.as.foreign == nullptr) {
             this->fiber->error = ObjString::format(this,
-                                                 "Could not find foreign method '@' for class $ in module '$'.",
-                                                 methodValue, classObj->name->value, module->name->value);
+                                                "Could not find foreign method '@' for class $ in module '$'.",
+                                                methodValue, classObj->name->value, module->name->value);
             return;
         }
     } else {
@@ -342,7 +344,7 @@ void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModule* modu
     classObj->bindMethod(this, symbol, method);
 }
 
-void CardinalInterpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
+CRD_CODE void CardinalInterpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
     // Retrieve the clsmethods alloc and finalize from the 
     //  foreign grouping and bind them to the cls 
     ObjForeignClass* cls = module->getForeignClass(this, classObj->name);
@@ -365,7 +367,7 @@ void CardinalInterpreter::bindForeignClass(ObjClass* classObj, ObjModule* module
     }
 }
 
-void CardinalInterpreter::createClass(int numFields, ObjModule* module) {
+CRD_CODE void CardinalInterpreter::createClass(int numFields, ObjModule* module) {
     // Pull the name and superclass off the stack.
     Value name = this->fiber->stackTop[-2];
     Value superclass = this->fiber->stackTop[-1];
@@ -375,12 +377,12 @@ void CardinalInterpreter::createClass(int numFields, ObjModule* module) {
     this->fiber->error = this->validateSuperclass(name, superclass, numFields);
     if (this->fiber->hasError()) return;
     ObjClass* classObj = ObjClass::create(this, AS_CLASS(superclass), numFields,
-                                          AS_STRING(name));
+                                        AS_STRING(name));
     this->fiber->stackTop[-1] = OBJ_VAL(classObj);
     if (numFields == -1) this->bindForeignClass(classObj, module);
 }
 
-void CardinalInterpreter::createForeign(Value* stack) {
+CRD_CODE void CardinalInterpreter::createForeign(Value* stack) {
     ObjClass* classObj = AS_CLASS(stack[0]);
     ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
     int symbol = this->methodNames.find("<allocate>", 10);
@@ -395,16 +397,16 @@ void CardinalInterpreter::createForeign(Value* stack) {
     method->as.foreign(&handle);
 }
 
-Value CardinalInterpreter::resolveModule(Value name) {
+CRD_CODE Value CardinalInterpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
     ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->fn;
     ObjString* importer = fn->module->name;
     const char* resolved = this->config.moduleLoader->resolveModule(importer->value,
-                                                      AS_CSTRING(name));
+                                                    AS_CSTRING(name));
     if (resolved == nullptr) {
         this->fiber->error = ObjString::format(this,
-                                             "Could not resolve module '@' imported from '@'.",
-                                             name, OBJ_VAL(importer));
+                                            "Could not resolve module '@' imported from '@'.",
+                                            name, OBJ_VAL(importer));
         return NULL_VAL;
     }
     // If they resolved to the exact same string, we don't need to copy it.
@@ -415,7 +417,7 @@ Value CardinalInterpreter::resolveModule(Value name) {
     return name;
 }
 
-Value CardinalInterpreter::importModule(Value name) {
+CRD_CODE Value CardinalInterpreter::importModule(Value name) {
     name = this->resolveModule(name);
     // If the module is already loaded, we don't need to do anything.
     Value existing = this->modules->get(name);
@@ -432,7 +434,7 @@ Value CardinalInterpreter::importModule(Value name) {
     this->config.moduleLoader->onComplete(AS_CSTRING(name));
     if (moduleClosure == nullptr) {
         this->fiber->error = ObjString::format(this,
-                                             "Could not compile module '@'.", name);
+                                            "Could not compile module '@'.", name);
         this->popRoot();  // name.
         return NULL_VAL;
     }
@@ -443,7 +445,7 @@ Value CardinalInterpreter::importModule(Value name) {
 
 // The main bytecode interpreter loop. This is where the magic happens. It is
 // also, as you can imagine, highly performance critical.
-LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
+CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
     // Remember the current fiber so we can find it if a GC happens.
     this->fiber = fiber;
     fiber->state = FiberState::FIBER_ROOT;
@@ -825,7 +827,7 @@ LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
                 if (isLocal) {
                     // Make an new upvalue to close over the parent's local variable.
                     closure->upvalues[i] = fiber->captureUpvalue(this,
-                                                          frame->stackStart + index);
+                                                        frame->stackStart + index);
                 } else {
                     // Use the same upvalue as the current call frame.
                     closure->upvalues[i] = frame->closure->upvalues[index];
@@ -919,3 +921,4 @@ LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
     #undef READ_BYTE
     #undef READ_SHORT
 }
+}  // namespace Cardinal

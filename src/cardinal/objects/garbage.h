@@ -1,7 +1,7 @@
 #pragma once
-
 #include "value.h"
 
+namespace Cardinal {
 struct CardinalInterpreter;
 
 struct GarbageCollector {
@@ -86,3 +86,4 @@ private:
     void blackenClass(CardinalInterpreter* vm, ObjClass* classObj);
     void blackenForeignClass(CardinalInterpreter* vm, ObjForeignClass* classObj);
 };
+} // namespace Cardinal

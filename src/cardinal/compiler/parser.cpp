@@ -5,6 +5,7 @@
 #include <cerrno>
 #include <cstdlib>
 
+namespace Cardinal {
 // Returns true if [c] is a valid (non-initial) identifier character.
 static bool isName(char c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
@@ -21,7 +22,7 @@ static bool isDigit(char c) {
 */
 
 // The table of reserved words and their associated token types.
-const Keyword Lexer::keywords[] = {
+CRD_CODE const Keyword Lexer::keywords[] = {
     {"break", 5, TOKEN_BREAK},
     {"continue", 8, TOKEN_CONTINUE},
     {"class", 5, TOKEN_CLASS},
@@ -46,12 +47,12 @@ const Keyword Lexer::keywords[] = {
     {NULL, 0, TOKEN_EOF}  // Sentinel to mark the end of the array.
 };
 
-Lexer::Lexer(CardinalInterpreter* manager, ObjModule* module, const char* source, bool printErrors): module(module), source(source), tokenStart(source), currentChar(source), vm(manager), printErrors(printErrors) {
+CRD_CODE Lexer::Lexer(CardinalInterpreter* manager, ObjModule* module, const char* source, bool printErrors): module(module), source(source), tokenStart(source), currentChar(source), vm(manager), printErrors(printErrors) {
     for(int i=0; i<Lexer::MAX_INTERPOLATION_NESTING; i++) 
         this->parens[i] = 0;
 };
 
-char Lexer::nextChar(bool peek, int next) {
+CRD_CODE char Lexer::nextChar(bool peek, int next) {
     if (*this->currentChar == '\0') return '\0';
     char c = *(this->currentChar + next);
     if (!peek) {
@@ -61,11 +62,11 @@ char Lexer::nextChar(bool peek, int next) {
     return c;
 }
 
-bool Lexer::matchChar(char c) {
+CRD_CODE bool Lexer::matchChar(char c) {
     return (this->nextChar(true) == c) ? bool(this->nextChar()) : false;
 }
 
-void Lexer::makeToken(TokenType type) {
+CRD_CODE void Lexer::makeToken(TokenType type) {
     this->next.type = type;
     this->next.start = this->tokenStart;
     this->next.length = (int)(this->currentChar - this->tokenStart);
@@ -74,11 +75,11 @@ void Lexer::makeToken(TokenType type) {
     if (this->next.type == TOKEN_LINE) this->next.line--;
 }
 
-void Lexer::twoCharToken(char c, TokenType two, TokenType one) {
+CRD_CODE void Lexer::twoCharToken(char c, TokenType two, TokenType one) {
     this->makeToken(this->matchChar(c) ? two : one);
 }
 
-void Lexer::skipBlockComment() {
+CRD_CODE void Lexer::skipBlockComment() {
     int nesting = 1;
     while (nesting > 0) {
         if (this->nextChar(true) == '\0') {
@@ -102,7 +103,7 @@ void Lexer::skipBlockComment() {
     }
 }
 
-int Lexer::readHexDigit() {
+CRD_CODE int Lexer::readHexDigit() {
     char c = this->nextChar();
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -113,7 +114,7 @@ int Lexer::readHexDigit() {
     return -1;
 }
 
-void Lexer::makeNumber(bool isHex) {
+CRD_CODE void Lexer::makeNumber(bool isHex) {
     errno = 0;
     if (isHex) {
         this->next.value = NUM_VAL((double)strtoll(this->tokenStart, NULL, 16));
@@ -129,7 +130,7 @@ void Lexer::makeNumber(bool isHex) {
     this->makeToken(TOKEN_NUMBER);
 }
 
-void Lexer::readHexNumber() {
+CRD_CODE void Lexer::readHexNumber() {
     // Skip past the `x` used to denote a hexadecimal literal.
     this->nextChar();
     // Iterate over all the valid hexadecimal digits found.
@@ -137,7 +138,7 @@ void Lexer::readHexNumber() {
     this->makeNumber(true);
 }
 
-void Lexer::readNumber() {
+CRD_CODE void Lexer::readNumber() {
     while (isDigit(this->nextChar(true))) this->nextChar();
     // See if it has a floating point. Make sure there is a digit after the "."
     // so we don't get confused by method calls on number literals.
@@ -155,7 +156,7 @@ void Lexer::readNumber() {
     this->makeNumber(false);
 }
 
-void Lexer::readName(TokenType type, char firstChar) {
+CRD_CODE void Lexer::readName(TokenType type, char firstChar) {
     Buffer<u8> string;
     string.init();
     string.write(this->vm, firstChar);
@@ -176,7 +177,7 @@ void Lexer::readName(TokenType type, char firstChar) {
     this->makeToken(type);
 }
 
-int Lexer::readHexEscape(int digits, const char* description) {
+CRD_CODE int Lexer::readHexEscape(int digits, const char* description) {
     int value = 0;
     for (int i = 0; i < digits; i++) {
         if (this->nextChar(true) == '"' || this->nextChar(true) == '\0') {
@@ -197,7 +198,7 @@ int Lexer::readHexEscape(int digits, const char* description) {
     return value;
 }
 
-void Lexer::readUnicodeEscape(Buffer<u8>* string, int length) {
+CRD_CODE void Lexer::readUnicodeEscape(Buffer<u8>* string, int length) {
     int value = this->readHexEscape(length, "Unicode");
     // Grow the buffer enough for the encoded result.
     int numBytes = UTF8Coder::encodeNumBytes(value);
@@ -207,7 +208,7 @@ void Lexer::readUnicodeEscape(Buffer<u8>* string, int length) {
     }
 }
 
-void Lexer::readRawString() {
+CRD_CODE void Lexer::readRawString() {
     Buffer<u8> string;
     string.init();
     TokenType type = TOKEN_STRING;
@@ -263,7 +264,7 @@ void Lexer::readRawString() {
 }
 
 // Finishes lexing a string literal.
-void Lexer::readString() {
+CRD_CODE void Lexer::readString() {
     Buffer<u8> string;
     TokenType type = TOKEN_STRING;
     string.init();
@@ -325,7 +326,7 @@ void Lexer::readString() {
     this->makeToken(type);
 }
 
-void Lexer::nextToken() {
+CRD_CODE void Lexer::nextToken() {
     this->previous = this->current;
     this->current = this->next;
     // If we are out of tokens, don't try to tokenize any more. We *do* still
@@ -474,31 +475,31 @@ void Lexer::nextToken() {
  ************************************************************************
 */
 
-Parser::Parser(CardinalInterpreter* vm, ObjModule* module, const char* source, bool printErrors): lexer(vm, module, source, printErrors) {
+CRD_CODE Parser::Parser(CardinalInterpreter* vm, ObjModule* module, const char* source, bool printErrors): lexer(vm, module, source, printErrors) {
     this->current = &lexer.current;
     this->previous = &lexer.previous;
     this->next = &lexer.next;
 }
 
-void Parser::nextToken() {
+CRD_CODE void Parser::nextToken() {
     this->lexer.nextToken();
 }
 
-TokenType Parser::peek() {
+CRD_CODE TokenType Parser::peek() {
     return this->lexer.current.type;
 }
 
-TokenType Parser::peekNext() {
+CRD_CODE TokenType Parser::peekNext() {
     return this->lexer.next.type;
 }
 
-bool Parser::match(TokenType expected) {
+CRD_CODE bool Parser::match(TokenType expected) {
     if (this->peek() != expected) return false;
     this->nextToken();
     return true;
 }
 
-void Parser::consume(TokenType expected, const char* errorMessage) {
+CRD_CODE void Parser::consume(TokenType expected, const char* errorMessage) {
     this->nextToken();
     if (this->lexer.previous.type != expected) {
         this->parseError(errorMessage);
@@ -508,28 +509,28 @@ void Parser::consume(TokenType expected, const char* errorMessage) {
     }
 }
 
-bool Parser::matchLine() {
+CRD_CODE bool Parser::matchLine() {
     if (!this->match(TOKEN_LINE)) return false;
     while (this->match(TOKEN_LINE));
     return true;
 }
 
-void Parser::ignoreNewlines() {
+CRD_CODE void Parser::ignoreNewlines() {
     this->matchLine();
 }
 
-void Parser::consumeLine(const char* errorMessage) {
+CRD_CODE void Parser::consumeLine(const char* errorMessage) {
     this->consume(TOKEN_LINE, errorMessage);
     this->ignoreNewlines();
 }
 
-void Parser::allowLineBeforeDot() {
+CRD_CODE void Parser::allowLineBeforeDot() {
     if (this->peek() == TOKEN_LINE && this->peekNext() == TOKEN_DOT) {
         this->nextToken();
     }
 }
 
-Value Parser::consumeLiteral(const char* message) {
+CRD_CODE Value Parser::consumeLiteral(const char* message) {
     if(this->match(TOKEN_FALSE))  return FALSE_VAL;
     if(this->match(TOKEN_TRUE))   return TRUE_VAL;
     if(this->match(TOKEN_NUMBER)) return this->previous->value;
@@ -540,7 +541,7 @@ Value Parser::consumeLiteral(const char* message) {
     return NULL_VAL;
 }
 
-bool Parser::matchAttribute(Compiler* comp) {
+CRD_CODE bool Parser::matchAttribute(Compiler* comp) {
     if(this->match(TOKEN_HASH)) {
         comp->numAttributes++;
         bool runtimeAccess = this->match(TOKEN_BANG);
@@ -581,10 +582,11 @@ bool Parser::matchAttribute(Compiler* comp) {
     return false;
 }
 
-int Parser::getLine() {
+CRD_CODE int Parser::getLine() {
     return this->lexer.previous.line;
 }
 
-bool Parser::hasError() {
+CRD_CODE bool Parser::hasError() {
     return this->lexer.hasError;
 }
+} // namespace Cardinal

@@ -2,10 +2,12 @@
 
 #include "cardinal.h"
 
+namespace Cardinal {
+
 /**********************************************************
  * DEFAULT
  **********************************************************
- */
+*/
 
 extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
 
@@ -16,7 +18,7 @@ extern void defaultErrorFn(LangResult type, const char* module, int line, const 
 /**********************************************************
  * MODULELOADER
  **********************************************************
- */
+*/
 
 struct CardinalPath;
 struct CardinalSlice;
@@ -98,3 +100,5 @@ private:
     static void appendSlice(CardinalPath* path, CardinalSlice slice);
     static void ensureCapacity(CardinalPath* path, int capacity);
 };
+
+} // namespace Cardinal

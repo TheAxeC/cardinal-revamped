@@ -84,11 +84,12 @@ def main(config):
         else: runPremake(config.action, premake_config)
     # Only run make for the gmake2 action
     if config.run_make or (config.build and "gmake2" in config.action):
+        crd_to_c_string.convert(STD_CPP, STD_CRD)
         runMake(config.config, config.make)
     if config.clean: cleanMake()
     if config.cloc: metrics.printMetrics()
     if config.run: runProject(config.run[0][0], config.run_config, config.run[0][1])
-    if config.convert: crd_to_c_string.convert(config.convert[0], config.convert[1])
+    if config.convert: crd_to_c_string.convert(config.convert[1], config.convert[0])
     if config.amalgamation: generate_amalgamation.generate(config.amalgamation)
     if config.test: test.main()
     if config.baseline: benchmark.main_benchmark(baseline=True)
@@ -114,7 +115,7 @@ def interface():
     parser.add_argument('-b', '--build', action='store_true', help='Run the full build system: premake, running make (if generated using premake).')
     parser.add_argument('--run', nargs='+', metavar=('project', 'args'), action=LimitedAppend, help='Specify which project to run. Default is \'none\'. Possible values are: ' + str(tools_projects) + '.')
     parser.add_argument('--convert', nargs=2, metavar=('input', 'output'), help='Convert a Cardinal library to a C string literal.')
-    parser.add_argument('--amalgamation', nargs='?', default=False, const=True, metavar=('output'), help='Generate an amalgamation of the Cardinal source code.')
+    parser.add_argument('--amalgamation', nargs='?', default=False, const=True, metavar=('output'), help='Generate an amalgamation/single-header version of the Cardinal source code.')
     parser.add_argument('--test', action='store_true', help='Run the tests.')
 
     group = parser.add_argument_group('Build options', 'Build options to enable / disable features')
@@ -144,14 +145,19 @@ def interface():
 # General definitions of project structure
 ################################################################
 
+CRD_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+
+STD_CRD = os.path.join(CRD_DIR, "src", "cardinal", "core", "core_source.crd")
+STD_CPP = os.path.join(CRD_DIR, "src", "cardinal", "core", "core_source.inc")
+
 # Locations of various files regarding premake
 if os.name == 'nt':
-    premake_exe = os.path.normpath("build/premake5.exe")
+    premake_exe = os.path.join(CRD_DIR, "utils", "build", "premake5.exe")
 else:
-    premake_exe = os.path.normpath("build/premake5")
-premake_config = os.path.normpath("build/premake5.lua")
-premake_dev_config = os.path.normpath("build/premake5_dev.lua")
-make_dir = "./build/"
+    premake_exe = os.path.join(CRD_DIR, "utils", "build", "premake5")
+premake_config = os.path.join(CRD_DIR, "utils", "build", "premake5.lua")
+premake_dev_config = os.path.join(CRD_DIR, "utils", "build", "premake5_dev.lua")
+make_dir =  os.path.join(CRD_DIR, "utils", "build")
 
 # make groups
 # Only used for the help message

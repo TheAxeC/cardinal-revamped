@@ -3,11 +3,12 @@
 #include "cardinal.h"
 #include "common.h"
 
+namespace Cardinal {
 // Reusable data structures and other utility functions.
 struct ObjString;
 
 class Utils {
-   public:
+public:
     // Returns the smallest power of two that is equal to or greater than [n].
     // From: http://graphics.stanford.edu/~seander/bithacks.html#RoundUpPowerOf2Float
     static int powerOf2Ceil(int n);
@@ -27,7 +28,7 @@ class Utils {
 // it generate a few type-specific ones.
 template <class T>
 class Buffer {
-   public:
+public:
     T* data;
     int capacity;
     int count;
@@ -60,7 +61,7 @@ class Buffer {
 };
 
 class SymbolTable : public Buffer<ObjString*> {
-   public:
+public:
     // Adds name to the symbol table. Returns the index of it in the table.
     int add(CardinalInterpreter* vm, const char* name, u32 length);
     // Adds name to the symbol table. Returns the index of it in the table. Will
@@ -73,7 +74,7 @@ class SymbolTable : public Buffer<ObjString*> {
 };
 
 class UTF8Coder {
-   public:
+public:
     // Returns the number of bytes needed to encode [value] in UTF-8.
     // Returns 0 if [value] is too large to encode.
     static int encodeNumBytes(int value);
@@ -90,3 +91,4 @@ class UTF8Coder {
     // returns 0.
     static int decodeNumBytes(u8 byte);
 };
+}  // namespace Cardinal

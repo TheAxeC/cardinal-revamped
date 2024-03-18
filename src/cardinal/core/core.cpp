@@ -4,7 +4,8 @@
 
 #include "core_source.inc"
 
-primitiveMap classMethods[] = {
+namespace Cardinal {
+CRD_CODE primitiveMap classMethods[] = {
     {"name", [](PrimitiveInterface* meth, Value* args) -> Value {
          return OBJ_VAL(AS_CLASS(args[0])->name);
      }},
@@ -23,20 +24,20 @@ primitiveMap classMethods[] = {
          return (AS_CLASS(args[0])->attributes);
      }}};
 
-primitiveFuncList classMethodList = {
+CRD_CODE primitiveFuncList classMethodList = {
     sizeof(classMethods) / sizeof(classMethods[0]),
     classMethods};
 
-primitiveMap classMetaMethods[] = {
+CRD_CODE primitiveMap classMetaMethods[] = {
     {"same(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
          return BOOL_VAL(ValueUtils::valuesEqual(args[1], args[2]));
      }}};
 
-primitiveFuncList classMetaMethodList = {
+CRD_CODE primitiveFuncList classMetaMethodList = {
     sizeof(classMetaMethods) / sizeof(classMetaMethods[0]),
     classMetaMethods};
 
-primitiveMap objectMethods[] = {
+CRD_CODE primitiveMap objectMethods[] = {
     {"!", [](PrimitiveInterface* meth, Value* args) -> Value {
          return FALSE_VAL;
      }},
@@ -70,11 +71,11 @@ primitiveMap objectMethods[] = {
          return OBJ_VAL(meth->vm->getClass(args[0]));
      }}};
 
-primitiveFuncList objectMethodList = {
+CRD_CODE primitiveFuncList objectMethodList = {
     sizeof(objectMethods) / sizeof(objectMethods[0]),
     objectMethods};
 
-void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
+CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     // Define the root Object class. This has to be done a little specially
     // because it has no superclass.
     this->vm->objectClass = this->defineClass("Object");
@@ -99,7 +100,7 @@ void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
         this->registerPrimitiveFunc(objectMetaclass, classMetaMethodList.list[i].name, classMetaMethodList.list[i].prim);
 }
 
-CoreFunctionality::CoreFunctionality(CardinalInterpreter* vm): CoreInterface(vm) {
+CRD_CODE CoreFunctionality::CoreFunctionality(CardinalInterpreter* vm): CoreInterface(vm) {
     this->coreModule = ObjModule::create(vm, nullptr);
     vm->pushRoot((Obj*)this->coreModule);
     this->vm->modules->set(this->vm, NULL_VAL, OBJ_VAL(this->coreModule));
@@ -129,3 +130,4 @@ CoreFunctionality::CoreFunctionality(CardinalInterpreter* vm): CoreInterface(vm)
         if (obj->type == ObjType::OBJ_STRING) obj->classObj = this->vm->stringClass;
     }
 }
+} // namespace Cardinal

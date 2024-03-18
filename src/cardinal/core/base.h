@@ -2,6 +2,7 @@
 
 #include "vm/vm.h"
 
+namespace Cardinal {
 struct primitiveMap {
     const char* name;
     Primitive prim;
@@ -37,3 +38,4 @@ extern void initialize_core_map(CoreInterface* core);
 extern void initialize_core_range(CoreInterface* core);
 extern void initialize_core_system(CoreInterface* core);
 extern void initialize_core_meta(CoreInterface* core);
+} // namespace Cardinal

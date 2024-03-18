@@ -3,7 +3,8 @@
 #include "parser.h"
 #include "compiler.h"
 
-Signature::Signature(Compiler* comp, SignatureType type) {
+namespace Cardinal {
+CRD_CODE Signature::Signature(Compiler* comp, SignatureType type) {
     // Get the token for the method name.
     Token* token = comp->parser->previous;
     this->name = token->start;
@@ -20,7 +21,7 @@ Signature::Signature(Compiler* comp, SignatureType type) {
 
 // Appends characters to [name] (and updates [length]) for [numParams] "_"
 // surrounded by [leftBracket] and [rightBracket].
-void Signature::signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length,
+CRD_CODE void Signature::signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length,
                                    int numParams, char leftBracket, char rightBracket) {
     name[(*length)++] = leftBracket;
     // This function may be called with too many parameters. When that happens,
@@ -35,7 +36,7 @@ void Signature::signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE
 
 // Fills [name] with the stringified version of [signature] and updates
 // [length] to the resulting length.
-void Signature::signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length) {
+CRD_CODE void Signature::signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length) {
     *length = 0;
     // Build the full name from the signature.
     memcpy(name + *length, this->name, this->length);
@@ -69,7 +70,7 @@ void Signature::signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], in
 }
 
 // Gets the symbol for a method with [signature].
-int Signature::signatureSymbol() {
+CRD_CODE int Signature::signatureSymbol() {
     // Build the full name from the signature.
     char name[Signature::MAX_METHOD_SIGNATURE];
     int length;
@@ -77,7 +78,7 @@ int Signature::signatureSymbol() {
     return this->comp->obj->methodNames.ensure(this->comp->obj, name, length);
 }
 
-void Signature::call(Code instruction) {
+CRD_CODE void Signature::call(Code instruction) {
     int symbol = this->signatureSymbol();
     this->comp->emit.emitShortArg((Code)(instruction + this->arity), symbol);
     // Super calls need to be statically bound to the class's superclass. This
@@ -92,7 +93,7 @@ void Signature::call(Code instruction) {
 
 // Compiles an (optional) argument list for a method call with [methodSignature]
 // and then calls it.
-void Signature::methodCall(Code instruction) {
+CRD_CODE void Signature::methodCall(Code instruction) {
     // Make a new signature that contains the updated arity and type based on
     // the arguments we find.
     Signature called = { this->name, this->length, SIG_GETTER, 0, this->comp };
@@ -139,7 +140,7 @@ void Signature::methodCall(Code instruction) {
 
 // Parses a comma-separated list of arguments. Modifies [signature] to include
 // the arity of the argument list.
-void Signature::finishArgOrParamList(bool isArgList) {
+CRD_CODE void Signature::finishArgOrParamList(bool isArgList) {
     do {
         this->comp->parser->ignoreNewlines();
         this->validateNumParameters(++this->arity);
@@ -152,16 +153,15 @@ void Signature::finishArgOrParamList(bool isArgList) {
 
 // The VM can only handle a certain number of parameters, so check that we
 // haven't exceeded that and give a usable error.
-void Signature::validateNumParameters(int numArgs) {
+CRD_CODE void Signature::validateNumParameters(int numArgs) {
     // Only show an error at exactly max + 1 so that we can keep parsing the
     // parameters and minimize cascaded errors.
     if (numArgs == Signature::MAX_PARAMETERS + 1) this->comp->parser->parseError("Methods cannot have more than %d parameters.", Signature::MAX_PARAMETERS);
 }
 
 // Compiles an optional setter parameter in a method [signature].
-//
 // Returns `true` if it was a setter.
-bool Signature::maybeSetter() {
+CRD_CODE bool Signature::maybeSetter() {
     // See if it's a setter.
     if (!this->comp->parser->match(TOKEN_EQ)) return false;
     // It's a setter.
@@ -177,7 +177,7 @@ bool Signature::maybeSetter() {
 
 // Compiles a call whose name is the previously consumed token. This includes
 // getters, method calls with arguments, and setter calls.
-void Signature::namedCall(Compiler* comp, bool canAssign, Code instruction) {
+CRD_CODE void Signature::namedCall(Compiler* comp, bool canAssign, Code instruction) {
     // Get the token for the method name.
     Signature signature(comp, SIG_GETTER);
     if (canAssign && comp->parser->match(TOKEN_EQ)) {
@@ -195,7 +195,7 @@ void Signature::namedCall(Compiler* comp, bool canAssign, Code instruction) {
     }
 }
 
-Variable::Variable(Compiler* comp, const char* name, int length) {
+CRD_CODE Variable::Variable(Compiler* comp, const char* name, int length) {
     this->comp = comp;
     this->scope = SCOPE_LOCAL;
     this->index = comp->resolveLocal(name, length);
@@ -205,7 +205,7 @@ Variable::Variable(Compiler* comp, const char* name, int length) {
     this->index = comp->findUpvalue(name, length);
 }
 
-void Variable::loadVariable() {
+CRD_CODE void Variable::loadVariable() {
     switch (this->scope) {
     case SCOPE_LOCAL:
         this->comp->emit.loadLocal(this->index);
@@ -222,7 +222,7 @@ void Variable::loadVariable() {
 }
 
 // Compiles a read or assignment to [variable].
-void Variable::bareName(bool canAssign) {
+CRD_CODE void Variable::bareName(bool canAssign) {
     // If there's an "=" after a bare name, it's a variable assignment.
     if (canAssign && this->comp->parser->match(TOKEN_EQ)) {
         // Compile the right-hand side.
@@ -248,7 +248,7 @@ void Variable::bareName(bool canAssign) {
     this->comp->parser->allowLineBeforeDot();
 }
 
-Variable Variable::resolveName(Compiler* comp, const char* name, int length) {
+CRD_CODE Variable Variable::resolveName(Compiler* comp, const char* name, int length) {
     Variable variable(comp, name, length);
     if (variable.index != -1) return variable;
     variable.scope = SCOPE_MODULE;
@@ -257,7 +257,7 @@ Variable Variable::resolveName(Compiler* comp, const char* name, int length) {
 }
 
 // Emit the final ClassAttributes that exists at runtime
-void ClassInfo::emitClassAttributes(Compiler* compiler, CodeGenerator* emit) {
+CRD_CODE void ClassInfo::emitClassAttributes(Compiler* compiler, CodeGenerator* emit) {
     compiler->loadCoreVariable("ClassAttributes");
     (this->classAttributes != nullptr) ? this->emitAttributes(compiler, emit, this->classAttributes) : emit->emitOp(CODE_NULL);
     (this->methodAttributes != nullptr) ? this->emitAttributeMethods(compiler, emit, this->methodAttributes) : emit->emitOp(CODE_NULL);
@@ -266,7 +266,7 @@ void ClassInfo::emitClassAttributes(Compiler* compiler, CodeGenerator* emit) {
 
 // Methods are stored as method <-> attributes, so we have to have
 // an indirection to resolve for methods
-void ClassInfo::emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
+CRD_CODE void ClassInfo::emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
     // Instantiate a new map for the attributes
     compiler->loadCoreVariable("Map");
     emit->callMethod(0, "new()", 5);
@@ -281,7 +281,7 @@ void ClassInfo::emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, Ob
 }
 
 // Emit the attributes in the give map onto the stack
-void ClassInfo::emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
+CRD_CODE void ClassInfo::emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
     // Instantiate a new map for the attributes
     compiler->loadCoreVariable("Map");
     emit->callMethod(0, "new()", 5);
@@ -316,3 +316,4 @@ void ClassInfo::emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* 
         emit->callMethod(2, "addCore_(_,_)", 13);
     }
 }
+} // namespace Cardinal

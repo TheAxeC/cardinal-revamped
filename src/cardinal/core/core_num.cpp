@@ -7,7 +7,8 @@
 #include <cfloat>
 #include <cmath>
 
-primitiveMap numMetaMethods[] = {
+namespace Cardinal {
+CRD_CODE primitiveMap numMetaMethods[] = {
     {"fromString(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         ObjString* string = AS_STRING(args[1]);
@@ -55,7 +56,7 @@ primitiveMap numMetaMethods[] = {
         return NUM_VAL(fn(AS_NUM(args[0]))); \
     }},
 
-primitiveMap numMethods[] = {
+CRD_CODE primitiveMap numMethods[] = {
     // Defines a primitive on Num that calls infix [op] and returns [type].
     DEF_NUM_INFIX("-(_)", -, NUM_VAL)
     DEF_NUM_INFIX("+(_)", +, NUM_VAL)
@@ -181,14 +182,15 @@ primitiveMap numMethods[] = {
     }}
 };
 
-primitiveFuncList numFuncs = {
+CRD_CODE primitiveFuncList numFuncs = {
     sizeof(numMethods) / sizeof(numMethods[0]),
     numMethods};
 
-primitiveFuncList numMetaFuncs = {
+CRD_CODE primitiveFuncList numMetaFuncs = {
     sizeof(numMetaMethods) / sizeof(numMetaMethods[0]),
     numMetaMethods};
 
-inline void initialize_core_num(CoreInterface* core) {
+CRD_CODE extern void initialize_core_num(CoreInterface* core) {
     core->vm->numClass = core->setupBaseClass("Num", numFuncs, numMetaFuncs, core->empty);
 }
+} // namespace Cardinal

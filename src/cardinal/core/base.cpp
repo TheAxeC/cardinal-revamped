@@ -2,9 +2,10 @@
 
 #include "vm/vm.h"
 
-CoreInterface::CoreInterface(CardinalInterpreter* vm): vm(vm) {}
+namespace Cardinal {
+CRD_CODE CoreInterface::CoreInterface(CardinalInterpreter* vm): vm(vm) {}
 
-void CoreInterface::registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type) {
+CRD_CODE void CoreInterface::registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type) {
     int symbol = this->vm->methodNames.ensure(this->vm, name, strlen(name));
     Method method;
     method.type = type;
@@ -12,7 +13,7 @@ void CoreInterface::registerPrimitiveFunc(ObjClass* cls, const char* name, Primi
     cls->bindMethod(this->vm, symbol, method);
 }
 
-ObjClass* CoreInterface::setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
+CRD_CODE ObjClass* CoreInterface::setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
     ObjClass* newcls = AS_CLASS(this->coreModule->findVariable(vm, name)); 
     for (int i=0;i<metaFuncs.length;i++) 
         this->registerPrimitiveFunc(newcls->obj.classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
@@ -23,7 +24,7 @@ ObjClass* CoreInterface::setupBaseClass(const char* name, primitiveFuncList func
     return newcls;
 }
 
-ObjClass* CoreInterface::defineClass(const char* name) {
+CRD_CODE ObjClass* CoreInterface::defineClass(const char* name) {
     ObjString* nameString = AS_STRING(ObjString::create(vm, name));
     vm->pushRoot((Obj*)nameString);
     ObjClass* classObj = ObjClass::createSingleClass(vm, 0, nameString);
@@ -32,7 +33,7 @@ ObjClass* CoreInterface::defineClass(const char* name) {
     return classObj;
 }
 
-ObjClass* CoreInterface::defineFullClass(ObjClass* cls, const char* name) {
+CRD_CODE ObjClass* CoreInterface::defineFullClass(ObjClass* cls, const char* name) {
     ObjString* nameString = AS_STRING(ObjString::create(vm, name));
     vm->pushRoot((Obj*)nameString);
     ObjClass* classObj = ObjClass::create(vm, cls, 0, nameString);
@@ -40,3 +41,4 @@ ObjClass* CoreInterface::defineFullClass(ObjClass* cls, const char* name) {
     vm->popRoot();
     return classObj;
 }
+}  // namespace Cardinal

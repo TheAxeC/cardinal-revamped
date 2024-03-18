@@ -157,7 +157,7 @@ char* readFile(const char* path) {
     return buffer;
 }
 
-LangResult runFile(CardinalVM* vm, const char* path) {
+Cardinal::LangResult runFile(Cardinal::CardinalVM* vm, const char* path) {
     char* source = readFile(path);
     if (source == NULL) {
         fprintf(stderr, "Could not find file \"%s\".\n", path);
@@ -173,7 +173,7 @@ LangResult runFile(CardinalVM* vm, const char* path) {
         module = relative;
     }
     pathRemoveExtension(module);
-    LangResult result = vm->interpret(module->chars, source);
+    Cardinal::LangResult result = vm->interpret(module->chars, source);
     pathFree(module);
     free(source);
     return result;
@@ -185,7 +185,7 @@ int handle_args(int argc, const char* argv[]) {
         return CRD_EX_USAGE;
     }
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        printf("cardinal_test is running on Cardinal version %d\n", CardinalVM::getVersion());
+        printf("cardinal_test is running on Cardinal version %d\n", Cardinal::CardinalVM::getVersion());
         return 1;
     }
     return 0;

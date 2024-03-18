@@ -2,6 +2,8 @@
 
 #include "base.h"
 
+namespace Cardinal {
+
 // This module defines the built-in classes and their primitives methods that
 // are implemented directly in C code. Some languages try to implement as much
 // of the core module itself in the primary language instead of in the host
@@ -109,3 +111,4 @@ void initialize_core_sequence(CoreInterface* core) {
     core->setupBaseClass("Sequence", sequenceFuncs, core->empty, core->empty);
 }
 */
+} // namespace Cardinal

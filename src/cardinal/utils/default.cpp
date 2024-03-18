@@ -5,16 +5,17 @@
 #include "default.h"
 #include "common.h"
 
+namespace Cardinal {
 /************************************************************************
  * DEFAULT
  ************************************************************************
- */
+*/
 
 // The behavior of realloc() when the size is 0 is implementation defined. It
 // may return a non-NULL pointer which must not be dereferenced but nevertheless
 // should be freed. To prevent that, we avoid calling realloc() with a zero
 // size.
-inline void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
+CRD_CODE extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
     if (newSize == 0) {
         free(ptr);
         return NULL;
@@ -22,11 +23,11 @@ inline void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
     return realloc(ptr, newSize);
 }
 
-inline void defaultWriter(const char* str) {
+CRD_CODE extern void defaultWriter(const char* str) {
     printf("%s", str);
 }
 
-inline void defaultErrorFn(LangResult type, const char* module, int line, const char* message) {
+CRD_CODE extern void defaultErrorFn(LangResult type, const char* module, int line, const char* message) {
     switch (type) {
         case LangResult::COMPILE_ERROR:
             fprintf(stderr, "[%s line %d] %s\n", module, line, message);
@@ -48,7 +49,7 @@ inline void defaultErrorFn(LangResult type, const char* module, int line, const 
 /**********************************************************
  * MODULELOADER
  **********************************************************
- */
+*/
 
 struct CardinalSlice {
     const char* start;
@@ -70,7 +71,7 @@ struct CardinalPath {
     static const int MAX_COMPONENTS = 2048;
 };
 
-void DefaultModuleLoader::ensureCapacity(CardinalPath* path, int capacity) {
+CRD_CODE void DefaultModuleLoader::ensureCapacity(CardinalPath* path, int capacity) {
     // Capacity always needs to be one greater than the actual length to have
     // room for the null byte, which is stored in the buffer, but not counted in
     // the length. A zero-character path still needs a one-character array to
@@ -84,7 +85,7 @@ void DefaultModuleLoader::ensureCapacity(CardinalPath* path, int capacity) {
     path->capacity = newCapacity;
 }
 
-void DefaultModuleLoader::appendSlice(CardinalPath* path, CardinalSlice slice) {
+CRD_CODE void DefaultModuleLoader::appendSlice(CardinalPath* path, CardinalSlice slice) {
     size_t length = slice.end - slice.start;
     DefaultModuleLoader::ensureCapacity(path, path->length + length);
     memcpy(path->chars + path->length, slice.start, length);
@@ -92,7 +93,7 @@ void DefaultModuleLoader::appendSlice(CardinalPath* path, CardinalSlice slice) {
     path->chars[path->length] = '\0';
 }
 
-void DefaultModuleLoader::pathAppendString(CardinalPath* path, const char* string) {
+CRD_CODE void DefaultModuleLoader::pathAppendString(CardinalPath* path, const char* string) {
     CardinalSlice slice;
     slice.start = string;
     slice.end = string + strlen(string);
@@ -138,7 +139,7 @@ inline static size_t absoluteCardinalPrefixLength(const char* path) {
     return 0;
 }
 
-CardinalPathType DefaultModuleLoader::pathType(const char* path) {
+CRD_CODE CardinalPathType DefaultModuleLoader::pathType(const char* path) {
     if (absoluteCardinalPrefixLength(path) > 0) return CardinalPathType::PATH_TYPE_ABSOLUTE;
     // See if it must be relative.
     if ((path[0] == '.' && isCardinalSeparator(path[1])) ||
@@ -149,7 +150,7 @@ CardinalPathType DefaultModuleLoader::pathType(const char* path) {
     return CardinalPathType::PATH_TYPE_SIMPLE;
 }
 
-CardinalPath* DefaultModuleLoader::pathNew(const char* string) {
+CRD_CODE CardinalPath* DefaultModuleLoader::pathNew(const char* string) {
     CardinalPath* path = (CardinalPath*)malloc(sizeof(CardinalPath));
     path->chars = (char*)malloc(1);
     path->chars[0] = '\0';
@@ -159,12 +160,12 @@ CardinalPath* DefaultModuleLoader::pathNew(const char* string) {
     return path;
 }
 
-void DefaultModuleLoader::pathFree(CardinalPath* path) {
+CRD_CODE void DefaultModuleLoader::pathFree(CardinalPath* path) {
     if (path->chars) free(path->chars);
     free(path);
 }
 
-void DefaultModuleLoader::pathDirName(CardinalPath* path) {
+CRD_CODE void DefaultModuleLoader::pathDirName(CardinalPath* path) {
     // Find the last path separator.
     for (size_t i = path->length - 1; i < path->length; i--) {
         if (isCardinalSeparator(path->chars[i])) {
@@ -178,7 +179,7 @@ void DefaultModuleLoader::pathDirName(CardinalPath* path) {
     path->chars[0] = '\0';
 }
 
-void DefaultModuleLoader::pathRemoveExtension(CardinalPath* path) {
+CRD_CODE void DefaultModuleLoader::pathRemoveExtension(CardinalPath* path) {
     for (size_t i = path->length - 1; i < path->length; i--) {
         // If we hit a path separator before finding the extension, then the last
         // component doesn't have one.
@@ -190,20 +191,20 @@ void DefaultModuleLoader::pathRemoveExtension(CardinalPath* path) {
     }
 }
 
-void DefaultModuleLoader::pathAppendChar(CardinalPath* path, char c) {
+CRD_CODE void DefaultModuleLoader::pathAppendChar(CardinalPath* path, char c) {
     DefaultModuleLoader::ensureCapacity(path, path->length + 1);
     path->chars[path->length++] = c;
     path->chars[path->length] = '\0';
 }
 
-void DefaultModuleLoader::pathJoin(CardinalPath* path, const char* string) {
+CRD_CODE void DefaultModuleLoader::pathJoin(CardinalPath* path, const char* string) {
     if (path->length > 0 && !isCardinalSeparator(path->chars[path->length - 1])) {
         DefaultModuleLoader::pathAppendChar(path, '/');
     }
     DefaultModuleLoader::pathAppendString(path, string);
 }
 
-void DefaultModuleLoader::pathNormalize(CardinalPath* path) {
+CRD_CODE void DefaultModuleLoader::pathNormalize(CardinalPath* path) {
     // Split the path into components.
     CardinalSlice components[CardinalPath::MAX_COMPONENTS];
     int numComponents = 0;
@@ -284,7 +285,7 @@ void DefaultModuleLoader::pathNormalize(CardinalPath* path) {
     free(result);
 }
 
-char* DefaultModuleLoader::pathToString(CardinalPath* path) {
+CRD_CODE char* DefaultModuleLoader::pathToString(CardinalPath* path) {
     char* string = (char*)malloc(path->length + 1);
     memcpy(string, path->chars, path->length);
     string[path->length] = '\0';
@@ -295,7 +296,7 @@ char* DefaultModuleLoader::pathToString(CardinalPath* path) {
 // string.
 // Returns `NULL` if the path could not be found. Exits if it was found but
 // could not be read.
-char* DefaultModuleLoader::readFile(const char* path) {
+CRD_CODE char* DefaultModuleLoader::readFile(const char* path) {
     FILE* file = fopen(path, "rb");
     if (file == NULL) return NULL;
     // Find out how big the file is.
@@ -314,7 +315,7 @@ char* DefaultModuleLoader::readFile(const char* path) {
     return buffer;
 }
 
-const char* DefaultModuleLoader::resolveModule(const char* importer, const char* name) {
+CRD_CODE const char* DefaultModuleLoader::resolveModule(const char* importer, const char* name) {
     // Logical import strings are used as-is and need no resolution.
     if (DefaultModuleLoader::pathType(name) == CardinalPathType::PATH_TYPE_SIMPLE) return name;
     // Get the directory containing the importing module.
@@ -328,7 +329,7 @@ const char* DefaultModuleLoader::resolveModule(const char* importer, const char*
     return resolved;
 }
 
-void DefaultModuleLoader::loadModule(const char* module) {
+CRD_CODE void DefaultModuleLoader::loadModule(const char* module) {
     CardinalPath* filePath = DefaultModuleLoader::pathNew(module);
     // Add a file extension.
     DefaultModuleLoader::pathAppendString(filePath, FILE_EXTENSION);
@@ -336,9 +337,10 @@ void DefaultModuleLoader::loadModule(const char* module) {
     DefaultModuleLoader::pathFree(filePath);
 }
 
-void DefaultModuleLoader::onComplete(const char* name) {
+CRD_CODE void DefaultModuleLoader::onComplete(const char* name) {
     if (this->source) {
         free((void*)this->source);
         this->source = nullptr;
     }
 }
+} // namespace Cardinal

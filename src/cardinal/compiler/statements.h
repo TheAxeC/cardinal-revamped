@@ -2,6 +2,7 @@
 
 #include "variables.h"
 
+namespace Cardinal {
 // Returns the number of bytes for the arguments to the instruction 
 // at [ip] in [fn]'s bytecode.
 extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
@@ -204,3 +205,4 @@ public:
 private:
     bool isForeign;
 };
+} // namespace Cardinal

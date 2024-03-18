@@ -7,27 +7,29 @@
 // This header is *not* intended to be included by code outside of this project
 // itself.
 
-// Pointer
-typedef unsigned long long uptr;
-// Unsigned int types.
-typedef unsigned char u8;
-typedef unsigned short u16;
-typedef unsigned int u32;
-typedef unsigned long long u64;
+#ifndef CRD_CUSTOM_TYPES
+    // Pointer
+    typedef unsigned long long uptr;
+    // Unsigned int types.
+    typedef unsigned char u8;
+    typedef unsigned short u16;
+    typedef unsigned int u32;
+    typedef unsigned long long u64;
 
-// Signed int types.
-typedef signed char i8;
-typedef signed short i16;
-typedef signed int i32;
-typedef signed long long i64;
+    // Signed int types.
+    typedef signed char i8;
+    typedef signed short i16;
+    typedef signed int i32;
+    typedef signed long long i64;
 
-// Floating point types
-typedef float f32;
-typedef double f64;
+    // Floating point types
+    typedef float f32;
+    typedef double f64;
 
-// Boolean types
-typedef int b32;
-typedef char b8;
+    // Boolean types
+    typedef int b32;
+    typedef char b8;
+#endif
 
 const int u32_max = (0xffffffff);
 const int u8_max = (0xff);
@@ -36,6 +38,10 @@ const int u8_max = (0xff);
  * CONFIGURATION
  **********************************************************
  */
+
+#ifndef CRD_CODE
+    #define CRD_CODE
+#endif
 
 // These flags let you control some details of the interpreter's implementation.
 // Usually they trade-off a bit of portability for speed. They default to the

@@ -3,7 +3,8 @@
 #include "compiler.h"
 #include "parser.h"
 
-static const int byteCount[] = {
+namespace Cardinal {
+CRD_CODE static const int byteCount[] = {
     #define OPCODE(_, __, effect) effect,
     #include "vm/opcodes.h"
     #undef OPCODE
@@ -11,7 +12,7 @@ static const int byteCount[] = {
 
 // Returns the number of bytes for the arguments to the instruction 
 // at [ip] in [fn]'s bytecode.
-inline int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
+CRD_CODE extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
     int byteCnt = byteCount[bytecode.data[ip]];
     if (byteCnt < 0) {
         int constant = (bytecode.data[ip + 1] << 8) | bytecode.data[ip + 2];
@@ -27,7 +28,7 @@ inline int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& c
  ************************************************************************
 */
 
-inline void infix_operator(GrammarRule* rule, bool canAssign) {
+CRD_CODE void infix_operator(GrammarRule* rule, bool canAssign) {
     // An infix operator cannot end an expression.
     rule->parser->ignoreNewlines();
     // Compile the right-hand side.
@@ -37,7 +38,7 @@ inline void infix_operator(GrammarRule* rule, bool canAssign) {
     signature.call(CODE_CALL_0);
 }
 
-inline void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
+CRD_CODE void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
     // An infix operator cannot end an expression.
     rule->parser->ignoreNewlines();
     // Compile the right-hand side.
@@ -46,7 +47,7 @@ inline void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
     rule->comp->emit.callMethod(0, rule->name, 1);
 }
 
-inline void signature_mixed(GrammarRule* rule, Signature* sign) {
+CRD_CODE void signature_mixed(GrammarRule* rule, Signature* sign) {
     sign->type = SIG_GETTER;
     // If there is a parameter, it's an infix operator, otherwise it's unary.
     if (rule->parser->match(TOKEN_LEFT_PAREN)) {
@@ -59,7 +60,7 @@ inline void signature_mixed(GrammarRule* rule, Signature* sign) {
     }
 }
 
-inline void signature_infix(GrammarRule* rule, Signature* sign) {
+CRD_CODE void signature_infix(GrammarRule* rule, Signature* sign) {
     // Add the RHS parameter.
     sign->type = SIG_METHOD;
     sign->arity = 1;
@@ -69,25 +70,25 @@ inline void signature_infix(GrammarRule* rule, Signature* sign) {
     rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
 }
 
-inline void signature_unary(GrammarRule* rule, Signature* sign) {
+CRD_CODE void signature_unary(GrammarRule* rule, Signature* sign) {
     // Do nothing. The name is already complete.
     sign->type = SIG_GETTER;
 }
 
-inline void prefix_constant(GrammarRule* rule, bool canAssign, Code code) {
+CRD_CODE void prefix_constant(GrammarRule* rule, bool canAssign, Code code) {
     Token* prev = rule->parser->previous;
     if (prev->type == TOKEN_NUMBER || prev->type == TOKEN_STRING) rule->comp->emit.emitConstant(prev->value);
     else rule->comp->emit.emitOp(code);
 }
 
-inline void infix_logical(GrammarRule* rule, bool canAssign, Code code) {
+CRD_CODE void infix_logical(GrammarRule* rule, bool canAssign, Code code) {
     rule->parser->ignoreNewlines();
     int jump = rule->comp->emit.emitJump(code);
     rule->comp->parsePrecedence(rule->precedence);
     rule->comp->emit.patchJump(jump);
 }
 
-inline void infix_conditional(GrammarRule* rule, bool canAssign) {
+CRD_CODE void infix_conditional(GrammarRule* rule, bool canAssign) {
     // Ignore newline after '?'.
     rule->parser->ignoreNewlines();
     // Jump to the else branch if the condition is false.
@@ -105,19 +106,19 @@ inline void infix_conditional(GrammarRule* rule, bool canAssign) {
     rule->comp->emit.patchJump(elseJump);
 }
 
-inline void infix_call(GrammarRule* rule, bool canAssign) {
+CRD_CODE void infix_call(GrammarRule* rule, bool canAssign) {
     rule->parser->ignoreNewlines();
     rule->parser->consume(TOKEN_NAME, "Expect method name after '.'.");
     Signature::namedCall(rule->comp, canAssign, CODE_CALL_0);
 }
 
 // A parenthesized expression.
-inline void prefix_grouping(GrammarRule* rule, bool canAssign) {
+CRD_CODE void prefix_grouping(GrammarRule* rule, bool canAssign) {
     rule->comp->expression();
     rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
 }
 
-inline void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
+CRD_CODE void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
     // Instantiate a new list.
     rule->comp->loadCoreVariable(isList ? "List" : "Map");
     rule->comp->emit.callMethod(0, "new()", 5);
@@ -148,7 +149,7 @@ inline void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
 }
 
 // Subscript or "array indexing" operator like `foo[bar]`.
-inline void infix_listmap(GrammarRule* rule, bool canAssign) {
+CRD_CODE void infix_listmap(GrammarRule* rule, bool canAssign) {
     Signature signature = { "", 0, SIG_SUBSCRIPT, 0, rule->comp };
     // Parse the argument list.
     signature.finishArgOrParamList(true);
@@ -163,7 +164,7 @@ inline void infix_listmap(GrammarRule* rule, bool canAssign) {
     signature.call(CODE_CALL_0);
 }
 
-inline void signature_listmap(GrammarRule* rule, Signature* sign) {
+CRD_CODE void signature_listmap(GrammarRule* rule, Signature* sign) {
     sign->type = SIG_SUBSCRIPT;
     // The signature currently has "[" as its name since that was the token that
     // matched it. Clear that out.
@@ -174,7 +175,7 @@ inline void signature_listmap(GrammarRule* rule, Signature* sign) {
     sign->maybeSetter();
 }
 
-inline void signature_constructor(GrammarRule* rule, Signature* sign) {
+CRD_CODE void signature_constructor(GrammarRule* rule, Signature* sign) {
     rule->parser->consume(TOKEN_NAME, "Expect constructor name after 'construct'.");
     // Capture the name.
     *sign = Signature(rule->comp, SIG_INITIALIZER);
@@ -187,7 +188,7 @@ inline void signature_constructor(GrammarRule* rule, Signature* sign) {
     }
 }
 
-inline void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSuper) {
+CRD_CODE void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSuper) {
     Compiler* enclosingClassComp = rule->comp->getEnclosingClassCompiler();
     if (enclosingClassComp == nullptr) rule->parser->parseError(isSuper ? "Cannot use 'super' outside of a method." :  "Cannot use 'this' outside of a method.");
     rule->comp->loadThis();
@@ -204,7 +205,7 @@ inline void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSuper)
     }
 }
 
-inline void prefix_field(GrammarRule* rule, bool canAssign) {
+CRD_CODE void prefix_field(GrammarRule* rule, bool canAssign) {
     // Initialize it with a fake value so we can keep parsing and minimize the
     // number of cascaded errors.
     int field = ObjClass::MAX_FIELDS;
@@ -239,7 +240,7 @@ inline void prefix_field(GrammarRule* rule, bool canAssign) {
     rule->parser->allowLineBeforeDot();
 }
 
-inline void prefix_staticfield(GrammarRule* rule, bool canAssign) {
+CRD_CODE void prefix_staticfield(GrammarRule* rule, bool canAssign) {
     Compiler* classCompiler = rule->comp->getEnclosingClassCompiler();
     if (classCompiler == nullptr) {
         rule->parser->parseError("Cannot use a static field outside of a class definition.");
@@ -263,7 +264,7 @@ inline void prefix_staticfield(GrammarRule* rule, bool canAssign) {
 }
 
 // Compiles a variable name or method call with an implicit receiver.
-inline void prefix_name(GrammarRule* rule, bool canAssign) {
+CRD_CODE void prefix_name(GrammarRule* rule, bool canAssign) {
     // Look for the name in the scope chain up to the nearest enclosing method.
     Token token = *rule->parser->previous;
     Variable variable(rule->comp, token.start, token.length);
@@ -292,7 +293,7 @@ inline void prefix_name(GrammarRule* rule, bool canAssign) {
 }
 
 // Compiles a method signature for a named method or setter.
-inline void signature_name(GrammarRule* rule, Signature* signature) {
+CRD_CODE void signature_name(GrammarRule* rule, Signature* signature) {
     signature->type = SIG_GETTER;
     // If it's a setter, it can't also have a parameter list.
     if (signature->maybeSetter()) return;
@@ -313,7 +314,7 @@ inline void signature_name(GrammarRule* rule, Signature* signature) {
 //     "a %(b + c) d"
 // is compiled roughly like:
 //     ["a ", b + c, " d"].join()
-static void stringInterpolation(GrammarRule* rule, bool canAssign) {
+CRD_CODE static void stringInterpolation(GrammarRule* rule, bool canAssign) {
     // Instantiate a new list.
     rule->comp->loadCoreVariable("List");
     rule->comp->emit.callMethod(0, "new()", 5);
@@ -335,32 +336,32 @@ static void stringInterpolation(GrammarRule* rule, bool canAssign) {
     rule->comp->emit.callMethod(0, "join()", 6);
 }
 
-void GrammarRule::init(Compiler* comp) { 
+CRD_CODE void GrammarRule::init(Compiler* comp) { 
     this->comp = comp; 
     this->parser = comp->parser;
 }
 
-static GrammarRule makePrefix(GrammarFn prefix) {
+CRD_CODE static GrammarRule makePrefix(GrammarFn prefix) {
     return GrammarRule(prefix, nullptr, nullptr, PREC_NONE, nullptr);
 }
 
-static GrammarRule makeInfix(Precedence prec, GrammarFn infix) {
+CRD_CODE static GrammarRule makeInfix(Precedence prec, GrammarFn infix) {
     return GrammarRule(nullptr, infix, nullptr, prec, nullptr);
 }
 
-static GrammarRule makeInfixOperator(Precedence prec, const char* name) {
+CRD_CODE static GrammarRule makeInfixOperator(Precedence prec, const char* name) {
     return GrammarRule(nullptr, infix_operator, signature_infix, prec, name);
 }
 
-static GrammarRule makePrefixOperator(const char* name) {
+CRD_CODE static GrammarRule makePrefixOperator(const char* name) {
     return GrammarRule(prefix_unaryOp, nullptr, signature_unary, PREC_NONE, name);
 }
 
-static GrammarRule makeOperator(const char* name) {
+CRD_CODE static GrammarRule makeOperator(const char* name) {
     return GrammarRule(prefix_unaryOp, infix_operator, signature_mixed, PREC_TERM, name);
 }
 
-GrammarRule GrammarRule::rules[] = {
+CRD_CODE GrammarRule GrammarRule::rules[] = {
         /* TOKEN_LEFT_PAREN    */ makePrefix(prefix_grouping),
         /* TOKEN_RIGHT_PAREN   */ GrammarRule(),
         /* TOKEN_LEFT_BRACKET  */ GrammarRule(
@@ -435,11 +436,11 @@ GrammarRule GrammarRule::rules[] = {
  ************************************************************************
 */
 
-Statement::Statement(Compiler* compiler) {
+CRD_CODE Statement::Statement(Compiler* compiler) {
     this->compiler = compiler;
 }
 
-void IfStatement::compile() {
+CRD_CODE void IfStatement::compile() {
     // Compile the condition.
     this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'if'.");
     this->compiler->expression();
@@ -460,27 +461,27 @@ void IfStatement::compile() {
     else this->compiler->emit.patchJump(ifJump);
 }
 
-Loop::Loop(Compiler* compiler): Statement(compiler) {
+CRD_CODE Loop::Loop(Compiler* compiler): Statement(compiler) {
     this->emit = &compiler->emit;
 }
 
-void Loop::startLoop() {
+CRD_CODE void Loop::startLoop() {
     this->enclosing = compiler->loop;
     this->start = compiler->emit.fn->code.count - 1;
     this->scopeDepth = compiler->scopeDepth;
     compiler->loop = this;
 }
 
-void Loop::testExitLoop() {
+CRD_CODE void Loop::testExitLoop() {
     this->exitJump = this->emit->emitJump(CODE_JUMP_IF);
 }
 
-void Loop::loopBody() {
+CRD_CODE void Loop::loopBody() {
     this->body = this->emit->fn->code.count;
     this->compiler->statement();
 }
 
-void Loop::endLoop() {
+CRD_CODE void Loop::endLoop() {
     // We don't check for overflow here since the forward jump over the loop body
     // will report an error for the same problem.
     int loopOffset = this->emit->fn->code.count - this->start + 2;
@@ -503,7 +504,7 @@ void Loop::endLoop() {
     this->compiler->loop = this->enclosing;
 }
 
-void WhileStatement::compile() {
+CRD_CODE void WhileStatement::compile() {
     this->startLoop();
     this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
     this->compiler->expression();
@@ -513,7 +514,7 @@ void WhileStatement::compile() {
     this->endLoop();
 }
 
-void ForStatement::compile() {
+CRD_CODE void ForStatement::compile() {
     // Create a scope for the hidden local variables used for the iterator.
     this->compiler->pushScope();
     this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'for'.");
@@ -563,7 +564,7 @@ void ForStatement::compile() {
     this->compiler->popScope();
 }
 
-void VariableDefinition::compile() {
+CRD_CODE void VariableDefinition::compile() {
     // Grab its name, but don't declare it yet. A (local) variable shouldn't be
     // in scope in its own initializer.
     this->compiler->parser->consume(TOKEN_NAME, "Expect variable name.");
@@ -582,7 +583,7 @@ void VariableDefinition::compile() {
     this->compiler->defineVariable(symbol);
 }
 
-void ImportDefinition::compile() {
+CRD_CODE void ImportDefinition::compile() {
     this->compiler->parser->ignoreNewlines();
     this->compiler->parser->consume(TOKEN_STRING, "Expect a string after 'import'.");
     int moduleConstant = this->compiler->emit.addConstant(this->compiler->parser->previous->value);
@@ -621,7 +622,7 @@ void ImportDefinition::compile() {
     } while (this->compiler->parser->match(TOKEN_COMMA));
 }
 
-void ClassDefinition::compile() {
+CRD_CODE void ClassDefinition::compile() {
     // Create a variable to store the class in.
     Variable classVariable(this->compiler);
     classVariable.scope = this->compiler->scopeDepth == -1 ? SCOPE_MODULE : SCOPE_LOCAL;
@@ -701,7 +702,7 @@ void ClassDefinition::compile() {
     this->compiler->popScope();
 }
 
-void ClassDefinition::createConstructor(Signature* signature, int initializerSymbol) {
+CRD_CODE void ClassDefinition::createConstructor(Signature* signature, int initializerSymbol) {
     Compiler methodCompiler(this->compiler->obj, true, this->compiler, this->compiler->parser);
     methodCompiler.init();
     // Allocate the instance.
@@ -713,7 +714,7 @@ void ClassDefinition::createConstructor(Signature* signature, int initializerSym
     methodCompiler.finalizeCompilation("", 0);
 }
 
-void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int methodSymbol) {
+CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int methodSymbol) {
     // Load the class. We have to do this for each method because we can't
     // keep the class on top of the stack. If there are static fields, they
     // will be locals above the initial variable slot for the class on the
@@ -725,7 +726,7 @@ void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int me
     this->compiler->emit.emitShortArg(instruction, methodSymbol);
 }
 
-int ClassDefinition::declareMethod(Signature* signature, const char* name, int length) {
+CRD_CODE int ClassDefinition::declareMethod(Signature* signature, const char* name, int length) {
     int symbol = signature->signatureSymbol();
     // See if the class has already declared method with this signature.
     ClassInfo* classInfo = compiler->enclosingClass;
@@ -744,7 +745,7 @@ int ClassDefinition::declareMethod(Signature* signature, const char* name, int l
     return symbol;
 }
 
-bool ClassDefinition::method(Variable classVariable) {
+CRD_CODE bool ClassDefinition::method(Variable classVariable) {
     // Parse any attributes before the method and store them
     if (this->compiler->parser->matchAttribute(this->compiler)) {
         return this->method(classVariable);
@@ -804,3 +805,4 @@ bool ClassDefinition::method(Variable classVariable) {
     }
     return true;
 }
+} // namespace magpie

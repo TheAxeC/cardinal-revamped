@@ -2,7 +2,7 @@
 
 #include <stdio.h>
 #include <string.h>
-#include "cardinal.hpp"
+#include "cardinal.h"
 
 // Exit codes used by the Cardinal binaries, following the BSD standard
 //
@@ -71,5 +71,5 @@ void pathJoin(Path* path, const char* string);
 //file helpers
 char* readFile(const char* path);
 //main helpers
-LangResult runFile(CardinalVM* vm, const char* path);
+Cardinal::LangResult runFile(Cardinal::CardinalVM* vm, const char* path);
 int handle_args(int argc, const char* argv[]);

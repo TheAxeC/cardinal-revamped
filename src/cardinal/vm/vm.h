@@ -2,6 +2,7 @@
 
 #include "objects/garbage.h"
 
+namespace Cardinal {
 typedef enum {
     #define OPCODE(name, _, __) CODE_##name,
     #include "opcodes.h"
@@ -274,3 +275,4 @@ public:
 };
 
 extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize);
+} // namespace Cardinal

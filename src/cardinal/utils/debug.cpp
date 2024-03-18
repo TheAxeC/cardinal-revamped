@@ -2,16 +2,17 @@
 
 #include "debug.h"
 
-void Debug::debugPrintStackTrace(CardinalInterpreter* vm) {
+namespace Cardinal {
+CRD_CODE void Debug::debugPrintStackTrace(CardinalInterpreter* vm) {
     // Bail if the host doesn't enable printing errors.
     if (vm->config.errorFn == nullptr) return;
     ObjFiber* fiber = vm->fiber;
     if (IS_STRING(fiber->error)) {
         vm->config.errorFn(LangResult::RUNTIME_ERROR,
-                           nullptr, -1, AS_CSTRING(fiber->error));
+                          nullptr, -1, AS_CSTRING(fiber->error));
     } else {
         vm->config.errorFn(LangResult::RUNTIME_ERROR,
-                           nullptr, -1, "[error object]");
+                          nullptr, -1, "[error object]");
     }
     for (int i = fiber->numFrames - 1; i >= 0; i--) {
         CallFrame* frame = &fiber->frames[i];
@@ -25,12 +26,12 @@ void Debug::debugPrintStackTrace(CardinalInterpreter* vm) {
         // -1 because IP has advanced past the instruction that it just executed.
         int line = fn->debug->sourceLines.data[frame->ip - fn->code.data - 1];
         vm->config.errorFn(LangResult::ERROR_STACK_TRACE,
-                           fn->module->name->value, line,
-                           fn->debug->name);
+                          fn->module->name->value, line,
+                          fn->debug->name);
     }
 }
 
-void Debug::dumpObject(Obj* obj) {
+CRD_CODE void Debug::dumpObject(Obj* obj) {
   switch (obj->type) {
     case ObjType::OBJ_CLASS:
       printf("[class %s %p]", ((ObjClass*)obj)->name->value, obj);
@@ -50,7 +51,7 @@ void Debug::dumpObject(Obj* obj) {
   }
 }
 
-void Debug::dumpValue(Value value) {
+CRD_CODE void Debug::dumpValue(Value value) {
 #if NAN_TAGGING
     if (IS_NUM(value)) {
         printf("%.14g", AS_NUM(value));
@@ -77,7 +78,7 @@ void Debug::dumpValue(Value value) {
 #endif
 }
 
-int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastLine) {
+CRD_CODE int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastLine) {
   int start = i;
   u8* bytecode = fn->code.data;
   Code code = (Code)bytecode[i];
@@ -120,13 +121,13 @@ int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastL
     case CODE_LOAD_MODULE_VAR: {
       int slot = READ_SHORT();
       printf("%-16s %5d '%s'\n", "LOAD_MODULE_VAR", slot,
-             fn->module->variableNames.data[slot]->value);
+            fn->module->variableNames.data[slot]->value);
       break;
     }
     case CODE_STORE_MODULE_VAR: {
       int slot = READ_SHORT();
       printf("%-16s %5d '%s'\n", "STORE_MODULE_VAR", slot,
-             fn->module->variableNames.data[slot]->value);
+            fn->module->variableNames.data[slot]->value);
       break;
     }
     case CODE_LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");
@@ -154,7 +155,7 @@ int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastL
       int numArgs = bytecode[i - 1] - CODE_CALL_0;
       int symbol = READ_SHORT();
       printf("CALL_%-11d %5d '%s'\n", numArgs, symbol,
-             vm->methodNames.data[symbol]->value);
+            vm->methodNames.data[symbol]->value);
       break;
     }
     case CODE_SUPER_0:
@@ -178,7 +179,7 @@ int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastL
       int symbol = READ_SHORT();
       int superclass = READ_SHORT();
       printf("SUPER_%-10d %5d '%s' %5d\n", numArgs, symbol,
-             vm->methodNames.data[symbol]->value, superclass);
+            vm->methodNames.data[symbol]->value, superclass);
       break;
     }
     case CODE_JUMP: {
@@ -235,13 +236,13 @@ int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastL
     case CODE_METHOD_INSTANCE: {
       int symbol = READ_SHORT();
       printf("%-16s %5d '%s'\n", "METHOD_INSTANCE", symbol,
-             vm->methodNames.data[symbol]->value);
+            vm->methodNames.data[symbol]->value);
       break;
     }
     case CODE_METHOD_STATIC: {
       int symbol = READ_SHORT();
       printf("%-16s %5d '%s'\n", "METHOD_STATIC", symbol,
-             vm->methodNames.data[symbol]->value);
+            vm->methodNames.data[symbol]->value);
       break;
     }
     case CODE_END_MODULE:
@@ -275,10 +276,10 @@ int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastL
   #undef READ_SHORT
 }
 
-void Debug::dumpCode(CardinalInterpreter* vm, ObjFn* fn) {
+CRD_CODE void Debug::dumpCode(CardinalInterpreter* vm, ObjFn* fn) {
     printf("%s: %s\n",
-           fn->module->name == nullptr ? "<core>" : fn->module->name->value,
-           fn->debug->name);
+          fn->module->name == nullptr ? "<core>" : fn->module->name->value,
+          fn->debug->name);
     int i = 0;
     int lastLine = -1;
     for (;;) {
@@ -289,7 +290,7 @@ void Debug::dumpCode(CardinalInterpreter* vm, ObjFn* fn) {
     printf("\n");
 }
 
-void Debug::dumpStack(ObjFiber* fiber) {
+CRD_CODE void Debug::dumpStack(ObjFiber* fiber) {
     printf("(fiber %p) ", fiber);
     for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
         Debug::dumpValue(*slot);
@@ -297,3 +298,4 @@ void Debug::dumpStack(ObjFiber* fiber) {
     }
     printf("\n");
 }
+} // namespace Cardinal

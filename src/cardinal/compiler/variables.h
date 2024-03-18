@@ -2,6 +2,7 @@
 
 #include "codegen.h"
 
+namespace Cardinal {
 class Compiler;
 
 // The different signature syntaxes for different kinds of methods.
@@ -164,3 +165,4 @@ struct ClassInfo {
     // Emit the attributes in the give map onto the stack
     void emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes);
 };
+} // namespace Cardinal

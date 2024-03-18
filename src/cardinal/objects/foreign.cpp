@@ -2,14 +2,15 @@
 
 #include "vm/vm.h"
 
+namespace Cardinal {
 /**********************************************************
  * FOREIGN INTERFACE 
  *      [CALLING C FROM CARDINAL]
  *      [STORING C DATA]
  **********************************************************
- */
+*/
 
-static ObjModule* getCheckedModule(CardinalInterpreter* vm, const char* module) {
+CRD_CODE static ObjModule* getCheckedModule(CardinalInterpreter* vm, const char* module) {
     ASSERT(name != nullptr, "Variable name cannot be nullptr.");
     if (module == nullptr) return vm->getModule(NULL_VAL);
     Value moduleName = ObjString::format(vm, "$", module);
@@ -20,13 +21,13 @@ static ObjModule* getCheckedModule(CardinalInterpreter* vm, const char* module) 
     return moduleObj;
 }
 
-void CardinalForeignInterface::foreignClass(const char* module, 
+CRD_CODE void CardinalForeignInterface::foreignClass(const char* module, 
             const char* className, CardinalForeignClassMethods methods) {
     ObjModule* mod = getCheckedModule(this->vm, module);
     mod->defineForeignClass(this->vm, className, methods);
 }
 
-void CardinalForeignInterface::foreignMethod(const char* module, const char* className, 
+CRD_CODE void CardinalForeignInterface::foreignMethod(const char* module, const char* className, 
             bool isStatic, const char* signature, CardinalForeignMethodFn func) {
     int symbol = this->vm->methodNames.ensure(this->vm, signature, strlen(signature));
     ObjModule* mod = getCheckedModule(this->vm, module);
@@ -37,71 +38,71 @@ void CardinalForeignInterface::foreignMethod(const char* module, const char* cla
  * FOREIGN INTERFACE 
  *      [CALLING CARDINAL FROM C]
  **********************************************************
- */
+*/
 
-CardinalFunction CardinalMethodHandler::createCallHandle(const char* signature) {
+CRD_CODE CardinalFunction CardinalMethodHandler::createCallHandle(const char* signature) {
     ASSERT(signature != nullptr, "Signature cannot be nullptr.");
     CardinalHandle* handle = this->vm->makeHandle(OBJ_VAL(this->vm->createFunctionCall(signature)));
     return CardinalFunction(this->vm, handle);
 }
 
-bool CardinalMethodHandler::hasModule(const char* module) {
+CRD_CODE bool CardinalMethodHandler::hasModule(const char* module) {
     return getCheckedModule(this->vm, module) != nullptr;
 }
 
-bool CardinalMethodHandler::hasVariable(const char* module, const char* name) {
+CRD_CODE bool CardinalMethodHandler::hasVariable(const char* module, const char* name) {
     ObjModule* moduleObj = getCheckedModule(this->vm, module);
     int variableSlot = moduleObj->variableNames.find(name, strlen(name));
     return variableSlot != -1;
 }
 
-CardinalValue CardinalMethodHandler::getVariable(const char* module, const char* name) {
+CRD_CODE CardinalValue CardinalMethodHandler::getVariable(const char* module, const char* name) {
     ObjModule* moduleObj = getCheckedModule(this->vm, module);
     int variableSlot = moduleObj->variableNames.find(name, strlen(name));
     ASSERT(variableSlot != -1, "Could not find variable.");
     return {this->vm->makeHandle(moduleObj->variables.data[variableSlot]), this->vm};
 }
 
-double CardinalMethodHandler::getSlotNum(int slot) {
+CRD_CODE double CardinalMethodHandler::getSlotNum(int slot) {
     return AS_NUM(this->args->args[slot]);
 }
 
-bool CardinalMethodHandler::getSlotBool(int slot) {
+CRD_CODE bool CardinalMethodHandler::getSlotBool(int slot) {
     return AS_BOOL(this->args->args[slot]);
 }
 
-CardinalValue CardinalMethodHandler::getSlotValue(int slot) {
+CRD_CODE CardinalValue CardinalMethodHandler::getSlotValue(int slot) {
     return {this->vm->makeHandle(this->args->args[slot]), this->vm};
 }
 
-void CardinalMethodHandler::setReturn(double val) {
+CRD_CODE void CardinalMethodHandler::setReturn(double val) {
     this->args->args[0] = NUM_VAL(val);
 }
 
-void CardinalMethodHandler::setReturn(bool val) {
+CRD_CODE void CardinalMethodHandler::setReturn(bool val) {
     this->args->args[0] = BOOL_VAL(val);
 }
 
-void CardinalMethodHandler::setReturn() {
+CRD_CODE void CardinalMethodHandler::setReturn() {
     this->args->args[0] = NULL_VAL;
 }
 
-void CardinalMethodHandler::setReturn(const char* param, int length) {
+CRD_CODE void CardinalMethodHandler::setReturn(const char* param, int length) {
     this->args->args[0] = ObjString::create(vm, param, length);
 }
 
-void CardinalMethodHandler::setReturn(CardinalValue* param) {
+CRD_CODE void CardinalMethodHandler::setReturn(CardinalValue* param) {
     this->args->args[0] = param->obj->value;
 }
 
-CardinalValue CardinalMethodHandler::initForeign(int size) {
+CRD_CODE CardinalValue CardinalMethodHandler::initForeign(int size) {
     ObjClass* classObj = AS_CLASS(this->args->args[0]);
     ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
     ObjForeign* foreign = ObjForeign::create(vm, classObj, size);
     return {this->vm->makeHandle(OBJ_VAL(foreign)), this->vm};
 }
 
-void CardinalMethodHandler::interpret(const char* sourcePath, const char* source) {
+CRD_CODE void CardinalMethodHandler::interpret(const char* sourcePath, const char* source) {
     ObjFiber* current = this->vm->fiber;
     this->vm->interpret(sourcePath, source);
     this->vm->fiber = current;
@@ -110,9 +111,9 @@ void CardinalMethodHandler::interpret(const char* sourcePath, const char* source
 /**********************************************************
  * CARDINAL VALUE
  **********************************************************
- */
+*/
 
-void CardinalValue::release() {
+CRD_CODE void CardinalValue::release() {
     if (this->obj == nullptr) return;
     CardinalHandle* handle = this->obj;
     // Update the VM's head pointer if we're releasing the first handle.
@@ -129,42 +130,42 @@ void CardinalValue::release() {
     this->obj = nullptr;
 }
 
-bool CardinalValue::getBool() {
+CRD_CODE bool CardinalValue::getBool() {
     return AS_BOOL(this->obj->value);
 }
 
-const char* CardinalValue::getBytes(int* length) {
+CRD_CODE const char* CardinalValue::getBytes(int* length) {
     *length = AS_STRING(this->obj->value)->length;
     return AS_CSTRING(this->obj->value);
 }
 
-double CardinalValue::getNum() {
+CRD_CODE double CardinalValue::getNum() {
     return AS_NUM(this->obj->value);
 }
 
-void* CardinalValue::getForeign() {
+CRD_CODE void* CardinalValue::getForeign() {
     return AS_FOREIGN(this->obj->value)->data;
 }
 
-void CardinalValue::makeList(int size) {
+CRD_CODE void CardinalValue::makeList(int size) {
     this->obj->value = OBJ_VAL(ObjList::create(this->vm, size));
 }
 
-void CardinalValue::makeMap() {
+CRD_CODE void CardinalValue::makeMap() {
     this->obj->value = OBJ_VAL(ObjMap::create(this->vm));
 }
 
 /**********************************************************
  * CARDINAL FUNCTION
  **********************************************************
- */
+*/
 
-CardinalFunction::CardinalFunction(CardinalInterpreter* vm, CardinalHandle* val) {
+CRD_CODE CardinalFunction::CardinalFunction(CardinalInterpreter* vm, CardinalHandle* val) {
     this->obj = val;
     this->vm = vm;
 }
 
-LangResult CardinalFunction::call() {
+CRD_CODE LangResult CardinalFunction::call() {
     ObjFiber* handle = AS_FIBER(this->obj->value);
     ObjFiber* current = this->vm->fiber;
     LangResult result = this->vm->runInterpreter(handle);
@@ -184,35 +185,36 @@ LangResult CardinalFunction::call() {
     return result;
 }
 
-void CardinalFunction::pushSlot(double param) {
+CRD_CODE void CardinalFunction::pushSlot(double param) {
     AS_FIBER(this->obj->value)->pushStack(NUM_VAL(param));
 }
 
-void CardinalFunction::pushSlot(bool param) {
+CRD_CODE void CardinalFunction::pushSlot(bool param) {
     AS_FIBER(this->obj->value)->pushStack(BOOL_VAL(param));
 }
 
-void CardinalFunction::pushSlot() {
+CRD_CODE void CardinalFunction::pushSlot() {
     AS_FIBER(this->obj->value)->pushStack(NULL_VAL);
 }
 
-void CardinalFunction::pushSlot(const char* bytes, int length) {
+CRD_CODE void CardinalFunction::pushSlot(const char* bytes, int length) {
     AS_FIBER(this->obj->value)->pushStack(ObjString::create(vm, bytes, length));
 }
 
-void CardinalFunction::pushSlot(CardinalValue* param) {
+CRD_CODE void CardinalFunction::pushSlot(CardinalValue* param) {
     AS_FIBER(this->obj->value)->pushStack(param->obj->value);
 }
 
-CardinalValue CardinalFunction::getResult() {
+CRD_CODE CardinalValue CardinalFunction::getResult() {
     CardinalHandle* handle = this->vm->makeHandle(AS_FIBER(this->obj->value)->stackTop[0]);
     return {handle, this->vm};
 }
 
-double CardinalFunction::getResultNum() {
+CRD_CODE double CardinalFunction::getResultNum() {
     return AS_NUM(AS_FIBER(this->obj->value)->stackTop[0]);
 }
 
-bool CardinalFunction::getResultBool() {
+CRD_CODE bool CardinalFunction::getResultBool() {
     return AS_NUM(AS_FIBER(this->obj->value)->stackTop[0]);
 }
+} // namespace Cardinal

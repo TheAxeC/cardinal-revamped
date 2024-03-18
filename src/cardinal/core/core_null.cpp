@@ -2,18 +2,20 @@
 
 #include "validation.h"
 
-primitiveMap nullMethods[] = {
+namespace Cardinal {
+CRD_CODE primitiveMap nullMethods[] = {
     {"!", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return (TRUE_VAL);
-     }},
+        return (TRUE_VAL);
+    }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return (CONST_STRING(meth->vm, "null"));
-     }}};
+        return (CONST_STRING(meth->vm, "null"));
+    }}};
 
-primitiveFuncList nullFuncs = {
+CRD_CODE primitiveFuncList nullFuncs = {
     sizeof(nullMethods) / sizeof(nullMethods[0]),
     nullMethods};
 
-inline void initialize_core_null(CoreInterface* core) {
+CRD_CODE extern void initialize_core_null(CoreInterface* core) {
     core->vm->nullClass = core->setupBaseClass("Null", nullFuncs, core->empty, core->empty);
 }
+} // namespace Cardinal

@@ -1,7 +1,8 @@
 #include "utils.h"
 #include "vm/vm.h"
 
-int SymbolTable::add(CardinalInterpreter* vm, const char* name, u32 length) {
+namespace Cardinal {
+CRD_CODE int SymbolTable::add(CardinalInterpreter* vm, const char* name, u32 length) {
     ObjString* symbol = AS_STRING(ObjString::create(vm, name, length));
     vm->pushRoot(&symbol->obj);
     this->write(vm, symbol);
@@ -9,7 +10,7 @@ int SymbolTable::add(CardinalInterpreter* vm, const char* name, u32 length) {
     return this->count - 1;
 }
 
-int SymbolTable::ensure(CardinalInterpreter* vm, const char* name, u32 length) {
+CRD_CODE int SymbolTable::ensure(CardinalInterpreter* vm, const char* name, u32 length) {
     // See if the symbol is already defined.
     int existing = this->find(name, length);
     if (existing != -1) return existing;
@@ -17,14 +18,14 @@ int SymbolTable::ensure(CardinalInterpreter* vm, const char* name, u32 length) {
     return this->add(vm, name, length);
 }
 
-int SymbolTable::find(const char* name, u32 length) const {
+CRD_CODE int SymbolTable::find(const char* name, u32 length) const {
     for (int i = 0; i < this->count; i++) {
         if (this->data[i]->equalsCString(name, length)) return i;
     }
     return -1;
 }
 
-void SymbolTable::blacken(CardinalInterpreter* vm) {
+CRD_CODE void SymbolTable::blacken(CardinalInterpreter* vm) {
     for (int i = 0; i < this->count; i++) {
         vm->gc.grayObj(vm, &this->data[i]->obj);
     }
@@ -32,7 +33,7 @@ void SymbolTable::blacken(CardinalInterpreter* vm) {
     vm->gc.bytesAllocated += this->capacity * sizeof(*this->data);
 }
 
-int UTF8Coder::encodeNumBytes(int value) {
+CRD_CODE int UTF8Coder::encodeNumBytes(int value) {
     ASSERT(value >= 0, "Cannot encode a negative value.");
     if (value <= 0x7f) return 1;
     if (value <= 0x7ff) return 2;
@@ -41,7 +42,7 @@ int UTF8Coder::encodeNumBytes(int value) {
     return 0;
 }
 
-int UTF8Coder::encode(int value, u8* bytes) {
+CRD_CODE int UTF8Coder::encode(int value, u8* bytes) {
     if (value <= 0x7f) {
         // Single byte (i.e. fits in ASCII).
         *bytes = value & 0x7f;
@@ -76,7 +77,7 @@ int UTF8Coder::encode(int value, u8* bytes) {
     return 0;
 }
 
-int UTF8Coder::decode(const u8* bytes, u32 length) {
+CRD_CODE int UTF8Coder::decode(const u8* bytes, u32 length) {
     // Single byte (i.e. fits in ASCII).
     if (*bytes <= 0x7f) return *bytes;
     int value;
@@ -109,7 +110,7 @@ int UTF8Coder::decode(const u8* bytes, u32 length) {
     return value;
 }
 
-int UTF8Coder::decodeNumBytes(u8 byte) {
+CRD_CODE int UTF8Coder::decodeNumBytes(u8 byte) {
     // If the byte starts with 10xxxxx, it's the middle of a UTF-8 sequence, so
     // don't count it at all.
     if ((byte & 0xc0) == 0x80) return 0;
@@ -121,7 +122,7 @@ int UTF8Coder::decodeNumBytes(u8 byte) {
     return 1;
 }
 
-int Utils::powerOf2Ceil(int n) {
+CRD_CODE int Utils::powerOf2Ceil(int n) {
     n--;
     n |= n >> 1;
     n |= n >> 2;
@@ -132,10 +133,11 @@ int Utils::powerOf2Ceil(int n) {
     return n;
 }
 
-u32 Utils::validateIndex(u32 count, i64 value) {
+CRD_CODE u32 Utils::validateIndex(u32 count, i64 value) {
     // Negative indices count from the end.
     if (value < 0) value = count + value;
     // Check bounds.
     if (value >= 0 && value < count) return (u32)value;
     return u32_max;
 }
+} // namespace Cardinal

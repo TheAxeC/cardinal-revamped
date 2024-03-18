@@ -6,6 +6,7 @@
 #include "objects/value.h"
 #include "vm/vm.h"
 
+namespace Cardinal {
 /************************************************************************
  * LEXING
  ************************************************************************
@@ -206,3 +207,4 @@ public:
 private:
     Lexer lexer;
 };
+} // namespace Cardinal
