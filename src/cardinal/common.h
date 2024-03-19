@@ -32,8 +32,8 @@
     typedef char b8;
 #endif
 
-const int u32_max = (0xffffffff);
-const int u8_max = (0xff);
+const u32 u32_max = (0xffffffff);
+const u8 u8_max = (0xff);
 
 /**********************************************************
  * CONFIGURATION
@@ -129,6 +129,7 @@ const int u8_max = (0xff);
 //
 // Assertions add significant overhead, so are only enabled in debug builds.
 #ifdef CRD_DEBUG_BUILD
+    #include <cstdlib>
     #include <cstdio>
     #define ASSERT(condition, message)                                 \
         do {                                                           \

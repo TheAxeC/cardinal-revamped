@@ -27,7 +27,7 @@ def crd_to_c_string(input_path, source_lines, module):
     if source: source += "\n"
     source += '"' + line
 
-  return PREAMBLE.format(input_path, module, source)
+  return PREAMBLE.format(input_path.replace("\\", "/"), module, source)
 
 def convert(output, input):
   with open(input, "r") as f:

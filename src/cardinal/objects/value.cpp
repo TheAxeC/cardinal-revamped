@@ -183,8 +183,8 @@ CRD_CODE Value ObjString::createNum(CardinalInterpreter* vm, double value) {
     // Edge case: If the value is NaN or infinity, different versions of libc
     // produce different outputs (some will format it signed and some won't). To
     // get reliable output, handle it ourselves.
-    if (isnan(value)) return CONST_STRING(vm, "nan");
-    if (isinf(value)) {
+    if (std::isnan(value)) return CONST_STRING(vm, "nan");
+    if (std::isinf(value)) {
         if (value > 0.0) return CONST_STRING(vm, "infinity");
         else return CONST_STRING(vm, "-infinity");
     }

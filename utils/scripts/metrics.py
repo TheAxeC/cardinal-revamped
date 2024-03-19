@@ -46,9 +46,9 @@ def c_metrics(label, directories, todos = None):
             num_todos += 1
             if todos is None: continue
             todo_tmp = todos
-            filename = source_path.replace(directory + "/", "")
+            filename = source_path.replace(directory, "")[1:]
             if TODO_RECURSIVE_DICT:
-              for p in os.path.split(os.path.dirname(source_path.replace(directory + "/", ""))):
+              for p in os.path.split(os.path.dirname(filename)):
                 if not p: continue
                 if p not in todo_tmp:
                   todo_tmp[p] = {}

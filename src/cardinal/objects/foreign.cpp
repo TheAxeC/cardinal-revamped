@@ -11,7 +11,6 @@ namespace Cardinal {
 */
 
 CRD_CODE static ObjModule* getCheckedModule(CardinalInterpreter* vm, const char* module) {
-    ASSERT(name != nullptr, "Variable name cannot be nullptr.");
     if (module == nullptr) return vm->getModule(NULL_VAL);
     Value moduleName = ObjString::format(vm, "$", module);
     vm->pushRoot(AS_OBJ(moduleName));

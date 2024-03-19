@@ -98,7 +98,7 @@ private:
     static CardinalPathType pathType(const char* path);
     static void pathAppendString(CardinalPath* path, const char* string);
     static void appendSlice(CardinalPath* path, CardinalSlice slice);
-    static void ensureCapacity(CardinalPath* path, int capacity);
+    static void ensureCapacity(CardinalPath* path, unsigned int capacity);
 };
 
 } // namespace Cardinal

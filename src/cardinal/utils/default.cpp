@@ -71,7 +71,7 @@ struct CardinalPath {
     static const int MAX_COMPONENTS = 2048;
 };
 
-CRD_CODE void DefaultModuleLoader::ensureCapacity(CardinalPath* path, int capacity) {
+CRD_CODE void DefaultModuleLoader::ensureCapacity(CardinalPath* path, unsigned int capacity) {
     // Capacity always needs to be one greater than the actual length to have
     // room for the null byte, which is stored in the buffer, but not counted in
     // the length. A zero-character path still needs a one-character array to

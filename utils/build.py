@@ -149,8 +149,8 @@ def interface():
 
 CRD_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
-STD_CRD = os.path.join(CRD_DIR, "src", "cardinal", "core", "core_source.crd")
-STD_CPP = os.path.join(CRD_DIR, "src", "cardinal", "core", "core_source.inc")
+STD_CRD = os.path.join("..", "src", "cardinal", "core", "core_source.crd")
+STD_CPP = os.path.join("..", "src", "cardinal", "core", "core_source.inc")
 
 # Locations of various files regarding premake
 if os.name == 'nt':

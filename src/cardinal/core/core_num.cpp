@@ -152,15 +152,15 @@ CRD_CODE primitiveMap numMethods[] = {
         return NUM_VAL(modf(AS_NUM(args[0]), &unused));
     }},
     {"isInfinity", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return BOOL_VAL(isinf(AS_NUM(args[0])));
+        return BOOL_VAL(std::isinf(AS_NUM(args[0])));
     }},
     {"isInteger", [](PrimitiveInterface* meth, Value* args) -> Value {
         double value = AS_NUM(args[0]);
-        if (isnan(value) || isinf(value)) return FALSE_VAL;
+        if (std::isnan(value) || std::isinf(value)) return FALSE_VAL;
         return BOOL_VAL(trunc(value) == value);
     }},
     {"isNan", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return BOOL_VAL(isnan(AS_NUM(args[0])));
+        return BOOL_VAL(std::isnan(AS_NUM(args[0])));
     }},
     {"sign", [](PrimitiveInterface* meth, Value* args) -> Value {
         double value = AS_NUM(args[0]);

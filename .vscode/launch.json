@@ -6,9 +6,9 @@
     "configurations": [
         {
             "name": "(Windows) Launch",
-            "type": "cppvsdbg",
+            "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/bin/cardinal_test.exe",
+            "program": "${workspaceFolder}/bin/cardinal_test-d.exe",
             // "preLaunchTask": "Build Everything",
             "args": ["../utils/test.wren"],
             "stopAtEntry": false,

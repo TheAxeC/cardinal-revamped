@@ -365,11 +365,11 @@ def run_script(app, path, type):
 
 
 def run_test(path, example=False):
-  run_script(CRD_APP, path, "test")
+  run_script(CRD_APP_WITH_EXT, path, "test")
 
 
 def run_api_test(path):
-  run_script(CRD_APP, path, "api test")
+  run_script(CRD_APP_WITH_EXT, path, "api test")
 
 
 def run_example(path):
@@ -380,7 +380,7 @@ def run_example(path):
   # This one is annoyingly slow.
   if "skynet" in path: return
 
-  run_script(CRD_APP, path, "example")
+  run_script(CRD_APP_WITH_EXT, path, "example")
 
 def main():
   """
@@ -390,7 +390,7 @@ def main():
     change argparse suffix
   """
   if not isfile(CRD_APP_WITH_EXT):
-    print("The binary file 'cardinal_test' was not found, expected it to be at " + CRD_APP)
+    print("The binary file 'cardinal_test' was not found, expected it to be at " + CRD_APP_WITH_EXT)
     print("In order to run the tests, you need to build Cardinal first!")
     return
   wd = os.getcwd()
