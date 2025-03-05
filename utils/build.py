@@ -79,6 +79,8 @@ def main(config):
     """
     Main function to build the project based on the given configuration.
     """
+    if config.cloc: metrics.printMetrics()
+    if config.todo: metrics.printTodos()
     if (config.premake or config.build): 
         if config.dev: runPremake(config.action, premake_dev_config)
         else: runPremake(config.action, premake_config)
@@ -87,9 +89,7 @@ def main(config):
         crd_to_c_string.convert(STD_CPP, STD_CRD)
         runMake(config.config, config.make)
     if config.clean: cleanMake()
-    if config.cloc: metrics.printMetrics()
-    if config.todo: metrics.printTodos()
-    if config.run: runProject(config.run[0][0], config.run_config, config.run[0][1])
+    if config.run: runProject(config.run[0][0], config.run_config, config.run[0][1] if len(config.run[0]) > 1 else "")
     if config.convert: crd_to_c_string.convert(config.convert[1], config.convert[0])
     if config.amalgamation: generate_amalgamation.generate(config.amalgamation)
     if config.test: test.main()
@@ -109,7 +109,7 @@ def interface():
     """
     parser = ArgumentParser(prog='Builder',
         description=usage,
-        epilog='Used for development of the Pope Engine.')
+        epilog='Used for development of custom scripting languages.')
     
     parser.add_argument('--cloc', action='store_true', help='Count lines of code in the various projects.')
     parser.add_argument('--todo', action='store_true', help='Check the todos in the various projects.')
@@ -165,13 +165,13 @@ make_dir =  os.path.join(CRD_DIR, "utils", "build")
 # Only used for the help message
 make_config = ['debug', 'release', 'dist']
 make_build_groups = ["core", "tools"]
-make_build = ["cardinal", "wren", "cardinal_test", "wren_test", "clean", "all"]
+make_build = ["cardinal", "wren", "cardinal_test", "wren_test", "sigil", "sigil_test", "clean", "all"]
 run_config = {'debug': '-d', 'release': '-r', 'dist': ''}
 
 # project groups
 # These need to be kept in sync with the premake5.lua file
 core_projects = ["cardinal", "wren"]
-tools_projects = ["cardinal_test", "wren_test"]
+tools_projects = ["cardinal_test", "wren_test", "sigil_test"]
 
 premake_actions = ["vs2019", "vs2017", "vs2015", "vs2013", "vs2012", "vs2010", "xcode4", "codelite", "codeblocks", "gmake", "gmake2", "gmake2-cpp14", "gmake2-cpp17", "gmake2-cpp20", "gmake2-cpplatest"]
 
@@ -181,9 +181,3 @@ premake_actions = ["vs2019", "vs2017", "vs2015", "vs2013", "vs2012", "vs2010", "
 
 if __name__ == '__main__':
     interface()
-
-# add benchmark
-# add crd_to_string
-# add generate_amalgamation
-# fix metrics
-# add tests
