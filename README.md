@@ -51,6 +51,13 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 ### Future additions
 
+- value
+- debug
+- vm
+- compiler
+- garbage
+- core
+- foreign
 - adding a type system
 - adding effects with handlers
 - multishot continuations

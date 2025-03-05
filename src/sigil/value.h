@@ -1,11 +1,11 @@
 #pragma once
 
 #include <vector>
+#include <string>
 
 #include <common.h>
 #include <opcode.h>
-
-#include <iostream>
+#include <debug/debug.h>
 
 namespace Sigil {
 
@@ -43,8 +43,6 @@ namespace Sigil {
 //
 // The representation is controlled by the `NAN_TAGGING` define. If that's
 // defined, Nan tagging is used.
-
-struct Obj;
 
 // An IEEE 754 double-precision float is a 64-bit value with bits laid out like:
 //
@@ -102,158 +100,234 @@ struct Obj;
 // all stuffed into a single 64-bit sequence. Even better, we don't have to
 // do any masking or work to extract number values: they are unmodified. This
 // means math on numbers is fast.
-#if NAN_TAGGING
 
-typedef u64 Value;
-
-// A mask that selects the sign bit.
-#define SIGN_BIT ((u64)1 << 63)
-
-// The bits that must be set to indicate a quiet NaN.
-#define QNAN ((u64)0x7ffc000000000000)
-
-// If the NaN bits are set, it's not a number.
-#define IS_NUM(value) (((value) & QNAN) != QNAN)
-
-// An object pointer is a NaN with a set sign bit.
-#define IS_OBJ(value) (((value) & (QNAN | SIGN_BIT)) == (QNAN | SIGN_BIT))
-
-#define IS_FALSE(value) ((value) == FALSE_VAL)
-#define IS_NULL(value) ((value) == NULL_VAL)
-#define IS_UNDEFINED(value) ((value) == UNDEFINED_VAL)
-
-// Masks out the tag bits used to identify the singleton value.
-#define MASK_TAG (7)
-
-// Tag values for the different singleton values.
-#define TAG_NAN (0)
-#define TAG_NULL (1)
-#define TAG_FALSE (2)
-#define TAG_TRUE (3)
-#define TAG_UNDEFINED (4)
-#define TAG_UNUSED2 (5)
-#define TAG_UNUSED3 (6)
-#define TAG_UNUSED4 (7)
-
-// Value -> 0 or 1.
-#define AS_BOOL(value) ((value) == TRUE_VAL)
-
-// Value -> Obj*.
-#define AS_OBJ(value) ((Obj*)(uptr)((value) & ~(SIGN_BIT | QNAN)))
-
-// Singleton values.
-#define NULL_VAL ((Value)(u64)(QNAN | TAG_NULL))
-#define FALSE_VAL ((Value)(u64)(QNAN | TAG_FALSE))
-#define TRUE_VAL ((Value)(u64)(QNAN | TAG_TRUE))
-#define UNDEFINED_VAL ((Value)(u64)(QNAN | TAG_UNDEFINED))
-
-// Gets the singleton type tag for a Value (which must be a singleton).
-#define GET_TAG(value) ((int)((value) & MASK_TAG))
-
-#else
-
-enum ValueType {
-    VAL_FALSE,
-    VAL_NULL,
-    VAL_NUM,
-    VAL_TRUE,
-    VAL_UNDEFINED,
-    VAL_OBJ
+enum class ValueType {
+    TAG_NAN = 0,
+    TAG_NULL = 1,
+    TAG_FALSE = 2,
+    TAG_TRUE = 3,
+    TAG_UNDEFINED = 4,
+    TAG_NUM = 5,
+    TAG_OBJ = 6,
+    TAG_MASK = 7
 };
 
-struct Value {
+class Obj;
+
+// A Value is a tagged 64-bit value that can hold any value in the language.
+class Value {
+private:
+#if NAN_TAGGING
+    u64 value;
+#else
     ValueType type;
     union {
         double num;
         Obj* obj;
     } as;
+#endif
+public:
+#if NAN_TAGGING
+    // A mask that selects the sign bit.
+    #define SIGN_BIT ((u64)1 << 63)
+    // The bits that must be set to indicate a quiet NaN.
+    #define QNAN ((u64)0x7ffc000000000000)
+
+    // Singleton values.
+    #define NULL_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_NULL)))
+    #define FALSE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_FALSE)))
+    #define TRUE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_TRUE)))
+    #define UNDEFINED_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_UNDEFINED)))
+
+    Value(Obj* obj) : value((u64)obj | QNAN | SIGN_BIT) {}
+    Value(double num) : value(*(u64*)&num) {}
+    Value(u64 value) : value(value) {}
+    Value() : value(UNDEFINED_VAL) {}
+    Value(const Value& other) : value(other.value) {}
+    Value(bool boolean) : value(boolean ? TRUE_VAL : FALSE_VAL) {}
+
+    double asNum() const { return *(double*)&value; }
+    Obj* asObj() const { return reinterpret_cast<Obj*>(value & ~(SIGN_BIT | QNAN)); }
+    bool asBool() const { return value == TRUE_VAL; }
+    bool isObj() const { return (value & (QNAN | SIGN_BIT)) == (QNAN | SIGN_BIT); }
+    bool isFalse() const { return value == FALSE_VAL; }
+    bool isTrue() const { return value == TRUE_VAL; }
+    bool isBool() const { return value == TRUE_VAL || value == FALSE_VAL; }
+    bool isNull() const { return value == NULL_VAL; }
+    bool isNum() const { return (value & QNAN) != QNAN; }
+    bool isUndefined() const { return value == UNDEFINED_VAL; }
+    ValueType getType() const { 
+        if (isNum()) return ValueType::TAG_NUM;
+        if (isObj()) return ValueType::TAG_OBJ;
+        return static_cast<ValueType>(value & static_cast<u64>(ValueType::TAG_MASK)); 
+    }
+#else
+    Value(Obj* obj) : type(TAG_OBJ), as{.obj = obj} {}
+    Value(double num) : type(TAG_NUM), as{.num = num} {}
+    Value() : type(TAG_UNDEFINED), as{.num = 0} {}
+    Value(const Value& other) : type(other.type), as(other.as) {}
+    Value(bool boolean) : type(boolean ? TAG_TRUE : TAG_FALSE), as{.num = 0} {}
+
+    double asNum() const { return as.num; }
+    Obj* asObj() const { return as.obj; }
+    bool asBool() const { return type == TAG_TRUE; }
+    bool isObj() const { return type == TAG_OBJ; }
+    bool isFalse() const { return type == TAG_FALSE; }
+    bool isTrue() const { return type == TAG_TRUE; }
+    bool isBool() const { return type == TAG_TRUE || type == TAG_FALSE; }
+    bool isNull() const { return type == TAG_NULL; }
+    bool isNum() const { return type == TAG_NUM; }
+    bool isUndefined() const { return type == TAG_UNDEFINED; }
+    ValueType getType() const { return type; }
+#endif
 };
 
-// Value -> 0 or 1.
-#define AS_BOOL(value) ((value).type == VAL_TRUE)
-
-// Value -> Obj*.
-#define AS_OBJ(v) ((v).as.obj)
-
-// Determines if [value] is a garbage-collected object or not.
-#define IS_OBJ(value) ((value).type == VAL_OBJ)
-
-#define IS_FALSE(value) ((value).type == VAL_FALSE)
-#define IS_NULL(value) ((value).type == VAL_NULL)
-#define IS_NUM(value) ((value).type == VAL_NUM)
-#define IS_UNDEFINED(value) ((value).type == VAL_UNDEFINED)
-
-// Singleton values.
-#define FALSE_VAL ((Value){VAL_FALSE, {0}})
-#define NULL_VAL ((Value){VAL_NULL, {0}})
-#define TRUE_VAL ((Value){VAL_TRUE, {0}})
-#define UNDEFINED_VAL ((Value){VAL_UNDEFINED, {0}})
-
+#if NAN_TAGGING
+    // The idea of this is to ensure that the Value type is 8 bytes. This is
+    // necessary for the NaN tagging to work.
+    static_assert(sizeof(Value) == 8, "Value must be 8 bytes");
 #endif
-
 
 using Bytecode = std::pmr::vector<u8>;
 using LineArray = std::pmr::vector<u32>;
 using ValueArray = std::pmr::vector<Value>;
 
+/**********************************************************
+ * OBJ
+ **********************************************************
+*/
 
+// Identifies which specific type a heap-allocated object is.
+enum class ObjType {
+    OBJ_CLASS,
+    OBJ_FOREIGNCLASS,
+    OBJ_CLOSURE,
+    OBJ_FIBER,
+    OBJ_FN,
+    OBJ_FOREIGN,
+    OBJ_INSTANCE,
+    OBJ_LIST,
+    OBJ_MAP,
+    OBJ_MODULE,
+    OBJ_RANGE,
+    OBJ_STRING,
+    OBJ_UPVALUE
+};
 
-class ObjFn {
+// Base struct for all heap-allocated objects.
+class Obj {
+public:
+    ObjType type;
+    bool isDark;
+    // The object's class.
+    // ObjClass* classObj;
+    // The next object in the linked list of all currently allocated objects.
+    Obj* next;
+
+    // void init(CardinalInterpreter* vm, ObjType type, ObjClass* classObj);
+};
+
+// A loaded module and the top-level variables it defines.
+//
+// While this is an Obj and is managed by the GC, it never appears as a
+// first-class object.
+struct ObjModule {
+    // // The currently defined top-level variables.
+    // Buffer<Value> variables;
+    // // Symbol table for the names of all module variables. Indexes here directly
+    // // correspond to entries in [variables].
+    // SymbolTable variableNames;
+    // The name of the module.
+    std::string name = "<core>";
+    // // All the foreign methods mapping the className to 
+    // ObjMap* foreignCls;
+
+    // The maximum number of module-level variables that may be defined at one time.
+    // This limitation comes from the 16 bits used for the arguments to
+    // `CODE_LOAD_MODULE_VAR` and `CODE_STORE_MODULE_VAR`.
+    const static int MAX_MODULE_VARS = 65536;
+};
+
+// The type of an upvalue.
+enum class UpvalueType {
+    OPEN,
+    CLOSED
+};
+
+// The dynamically allocated data structure for a variable that has been used
+// by a closure. Whenever a function accesses a variable declared in an
+// enclosing function, it will get to it through this.
+//
+// An upvalue can be either "closed" or "open". An open upvalue points directly
+// to a [Value] that is still stored on the fiber's stack because the local
+// variable is still in scope in the function where it's declared.
+//
+// When that local variable goes out of scope, the upvalue pointing to it will
+// be closed. When that happens, the value gets copied off the stack into the
+// upvalue itself. That way, it can have a longer lifetime than the stack
+// variable.
+struct ObjUpvalue {
+    // The type of this upvalue.
+    UpvalueType type;
+    union {
+        // If [type] is [UPVALUE_OPEN], then this upvalue is a reference to a
+        // local variable declared in the enclosing function. This is the index
+        // of that local variable in the stack of the enclosing function.
+        u32 index;
+        // If [type] is [UPVALUE_CLOSED], then this upvalue is closed and has a
+        // value. This is that value.
+        Value closed;
+    } upvalue;
+};
+
+class ObjFn : public Obj {
+    friend class Debug;
 private:
-    // Obj obj;
     Bytecode code;
     ValueArray constants;
+    std::pmr::vector<ObjUpvalue> upvalues;
 
-    // // The module where this function was defined.
-    // ObjModule* module;
-    // // The maximum number of stack slots this function may use.
-    // int maxSlots;
-    // // The number of upvalues this function closes over.
-    // int numUpvalues;
-    // // The number of parameters this function expects. Used to ensure that .call
-    // // handles a mismatch between number of parameters and arguments. This will
-    // // only be set for fns, and not ObjFns that represent methods or scripts.
-    // int arity;
+    // The module where this function was defined.
+    ObjModule* module;
+    // The maximum number of stack slots this function may use.
+    int maxSlots;
+    // The number of upvalues this function closes over.
+    int numUpvalues;
+    // The number of parameters this function expects. Used to ensure that .call
+    // handles a mismatch between number of parameters and arguments. This will
+    // only be set for fns, and not ObjFns that represent methods or scripts.
+    int arity;
 
-    // Stores debugging information for a function used for things like stack
-    // traces.
-    class FnDebug {
-        friend class ObjFn;
-        private:
-            // The name of the function. Heap allocated and owned by the FnDebug.
-            std::string name;
-            // An array of line numbers. There is one element in this array for each
-            // bytecode in the function's bytecode array. The value of that element is
-            // the line in the source code that generated that instruction.
-            LineArray sourceLines;
-    };
-    // Debug information for this function.
-    FnDebug debug;
-
+    // The name of the function.
+    std::string name;
+    // An array of line numbers. There is one element in this array for each
+    // bytecode in the function's bytecode array. The value of that element is
+    // the line in the source code that generated that instruction.
+    LineArray sourceLines;
 public:
     Bytecode& getCode() { return code; }
-    LineArray& getSourceLines() { return debug.sourceLines; }
+    LineArray& getSourceLines() { return sourceLines; }
     ValueArray& getConstants() { return constants; }
+};
 
-    // // Creates a new empty function. Before being used, it must have code,
-    // // constants, etc. added to it.
-    // static ObjFn* create(CardinalInterpreter* vm, ObjModule* module, int maxSlots);
-    // void bindName(CardinalInterpreter* vm, const char* name, int length);
-    void addConstant(Value value, u32 line) {
-        constants.push_back(value);
-        u16 idx = constants.size() - 1;
-        code.push_back(static_cast<u8>(Opcode::CONSTANT));
-        code.push_back((idx >> 8) & 0xff);
-        code.push_back(idx & 0xff);
-        debug.sourceLines.push_back(line);
-        debug.sourceLines.push_back(line);
-        debug.sourceLines.push_back(line);
-    }
+// Tracks how this fiber has been invoked, aside from the ways that can be
+// detected from the state of other fields in the fiber.
+enum class FiberState {
+    // The fiber is being run from another fiber using a call to `try()`.
+    FIBER_TRY,
+    // The fiber was directly invoked by `runInterpreter()`. This means it's the
+    // initial fiber used by a call to running the VM.
+    FIBER_ROOT,
+    // The fiber is invoked some other way. If [caller] is `NULL` then the fiber
+    // was invoked using `call()`. If [numFrames] is zero, then the fiber has
+    // finished running and is done. If [numFrames] is one and that frame's `ip`
+    // points to the first byte of code, the fiber has not been started yet.
+    FIBER_OTHER,
+};
 
-    void addReturn(u32 line) {
-        code.push_back(static_cast<u8>(Opcode::RETURN));
-        debug.sourceLines.push_back(line);
-    }
+class ObjFiber {
+public:
+    ValueArray stack;
 };
 
 } // namespace
