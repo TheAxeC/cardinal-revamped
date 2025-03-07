@@ -9,32 +9,24 @@
 
 namespace Sigil {
 
-SIGIL_CODE void Debug::debugPrintStackTrace(Interpreter& vm) {
-    // // Bail if the host doesn't enable printing errors.
-    // if (vm->config.errorFn == nullptr) return;
-    // ObjFiber* fiber = vm->fiber;
-    // if (IS_STRING(fiber->error)) {
-    //     vm->config.errorFn(LangResult::RUNTIME_ERROR,
-    //                       nullptr, -1, AS_CSTRING(fiber->error));
-    // } else {
-    //     vm->config.errorFn(LangResult::RUNTIME_ERROR,
-    //                       nullptr, -1, "[error object]");
-    // }
-    // for (int i = fiber->numFrames - 1; i >= 0; i--) {
-    //     CallFrame* frame = &fiber->frames[i];
-    //     ObjFn* fn = frame->closure->fn;
-    //     // Skip over stub functions for calling methods from the C API.
-    //     if (fn->module == nullptr) continue;
-    //     // The built-in core module has no name. We explicitly omit it from stack
-    //     // traces since we don't want to highlight to a user the implementation
-    //     // detail of what part of the core module is written in C and what is Custom.
-    //     if (fn->module->name == nullptr) continue;
-    //     // -1 because IP has advanced past the instruction that it just executed.
-    //     int line = fn->debug->sourceLines.data[frame->ip - fn->code.data - 1];
-    //     vm->config.errorFn(LangResult::ERROR_STACK_TRACE,
-    //                       fn->module->name->value, line,
-    //                       fn->debug->name);
-    // }
+SIGIL_CODE void Debug::debugPrintStackTrace(ErrorFn out, ObjFiber& fiber) {
+    if (fiber.error.empty()) {
+        out(LangResult::RUNTIME_ERROR, nullptr, -1, "[error object]");
+    } else {
+        out(LangResult::RUNTIME_ERROR, nullptr, -1, fiber.error); 
+    }
+    for(CallFrame& frame : fiber.frames) {
+        ObjFn* fn = frame.closure;
+        // Skip over stub functions for calling methods from the C API.
+        if (fn->module == nullptr) continue;
+        // The built-in core module has no name. We explicitly omit it from stack
+        // traces since we don't want to highlight to a user the implementation
+        // detail of what part of the core module is written in C and what is Custom.
+        if (fn->getModuleName() == "<unknown>") continue;
+        // -1 because IP has advanced past the instruction that it just executed.
+        int line = fn->sourceLines[frame.ip - fn->getCode().data() - 1];
+        out(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->name);
+    }
 }
 
 SIGIL_CODE void Debug::dumpObject(Obj* obj) {
@@ -60,219 +52,231 @@ SIGIL_CODE void Debug::dumpObject(Obj* obj) {
 SIGIL_CODE void Debug::dumpValue(Value& value) {
     switch (value.getType()) {
         case ValueType::TAG_NAN:       std::cout << "NaN"; break;
-        case ValueType::TAG_NULL:      std::cout << "null"; break;
+        case ValueType::TAG_NIL:      std::cout << "null"; break;
         case ValueType::TAG_FALSE:     std::cout << "false"; break;
         case ValueType::TAG_TRUE:      std::cout << "true"; break;
         case ValueType::TAG_UNDEFINED: UNREACHABLE();
         case ValueType::TAG_NUM:       std::cout << std::setprecision(14) << value.asNum(); break;
         case ValueType::TAG_OBJ:       Debug::dumpObject(value.asObj()); break;
-        default:            UNREACHABLE();
+        default:                       UNREACHABLE();
     }
 }
 
 SIGIL_CODE int Debug::dumpInstruction(Interpreter& vm, ObjFn& fn, int i, int* lastLine) {
-//   int start = i;
-//   u8* bytecode = fn->code.data;
-//   Code code = (Code)bytecode[i];
-//   int line = fn->debug->sourceLines.data[i];
-//   if (lastLine == nullptr || *lastLine != line) {
-//       printf("%4d:", line);
-//       if (lastLine != nullptr) *lastLine = line;
-//   } else printf("     ");
-//   printf(" %04d  ", i++);
-//   #define READ_BYTE() (bytecode[i++])
-//   #define READ_SHORT() (i += 2, (bytecode[i - 2] << 8) | bytecode[i - 1])
-//   #define BYTE_INSTRUCTION(name)                                               \
-//       printf("%-16s %5d\n", name, READ_BYTE());                                \
-//       break
-//   switch (code) {
-//     case CODE_CONSTANT: {
-//       int constant = READ_SHORT();
-//       printf("%-16s %5d '", "CONSTANT", constant);
-//       Debug::dumpValue(fn->constants.data[constant]);
-//       printf("'\n");
-//       break;
-//     }
-//     case CODE_NULL:  printf("NULL\n"); break;
-//     case CODE_FALSE: printf("FALSE\n"); break;
-//     case CODE_TRUE:  printf("TRUE\n"); break;
-//     case CODE_LOAD_LOCAL_0: printf("LOAD_LOCAL_0\n"); break;
-//     case CODE_LOAD_LOCAL_1: printf("LOAD_LOCAL_1\n"); break;
-//     case CODE_LOAD_LOCAL_2: printf("LOAD_LOCAL_2\n"); break;
-//     case CODE_LOAD_LOCAL_3: printf("LOAD_LOCAL_3\n"); break;
-//     case CODE_LOAD_LOCAL_4: printf("LOAD_LOCAL_4\n"); break;
-//     case CODE_LOAD_LOCAL_5: printf("LOAD_LOCAL_5\n"); break;
-//     case CODE_LOAD_LOCAL_6: printf("LOAD_LOCAL_6\n"); break;
-//     case CODE_LOAD_LOCAL_7: printf("LOAD_LOCAL_7\n"); break;
-//     case CODE_LOAD_LOCAL_8: printf("LOAD_LOCAL_8\n"); break;
+    int start = i;
+    Bytecode& bytecode = fn.getCode();
+    Opcode code = static_cast<Opcode>(bytecode[i]);
+    int line = fn.getSourceLines()[i];
+    if (lastLine == nullptr || *lastLine != line) {
+        std::cout << std::setw(4) << std::setfill(' ') << line << ":" << std::setw(0) << std::setfill(' ');
+        if (lastLine != nullptr) *lastLine = line;
+    } else {
+        std::cout << "     ";
+    }
+    std::cout << " " << std::setw(4) << std::setfill('0') << i++ << std::setw(0) << std::setfill(' ') << "  ";
+    auto readByte = [&bytecode, &i]() -> u8 {
+        return bytecode[i++];
+    };
 
-//     case CODE_LOAD_LOCAL: BYTE_INSTRUCTION("LOAD_LOCAL");
-//     case CODE_STORE_LOCAL: BYTE_INSTRUCTION("STORE_LOCAL");
-//     case CODE_LOAD_UPVALUE: BYTE_INSTRUCTION("LOAD_UPVALUE");
-//     case CODE_STORE_UPVALUE: BYTE_INSTRUCTION("STORE_UPVALUE");
-//     case CODE_LOAD_MODULE_VAR: {
-//       int slot = READ_SHORT();
-//       printf("%-16s %5d '%s'\n", "LOAD_MODULE_VAR", slot,
-//             fn->module->variableNames.data[slot]->value);
-//       break;
-//     }
-//     case CODE_STORE_MODULE_VAR: {
-//       int slot = READ_SHORT();
-//       printf("%-16s %5d '%s'\n", "STORE_MODULE_VAR", slot,
-//             fn->module->variableNames.data[slot]->value);
-//       break;
-//     }
-//     case CODE_LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");
-//     case CODE_STORE_FIELD_THIS: BYTE_INSTRUCTION("STORE_FIELD_THIS");
-//     case CODE_LOAD_FIELD: BYTE_INSTRUCTION("LOAD_FIELD");
-//     case CODE_STORE_FIELD: BYTE_INSTRUCTION("STORE_FIELD");
-//     case CODE_POP: printf("POP\n"); break;
-//     case CODE_CALL_0:
-//     case CODE_CALL_1:
-//     case CODE_CALL_2:
-//     case CODE_CALL_3:
-//     case CODE_CALL_4:
-//     case CODE_CALL_5:
-//     case CODE_CALL_6:
-//     case CODE_CALL_7:
-//     case CODE_CALL_8:
-//     case CODE_CALL_9:
-//     case CODE_CALL_10:
-//     case CODE_CALL_11:
-//     case CODE_CALL_12:
-//     case CODE_CALL_13:
-//     case CODE_CALL_14:
-//     case CODE_CALL_15:
-//     case CODE_CALL_16: {
-//       int numArgs = bytecode[i - 1] - CODE_CALL_0;
-//       int symbol = READ_SHORT();
-//       printf("CALL_%-11d %5d '%s'\n", numArgs, symbol,
-//             vm->methodNames.data[symbol]->value);
-//       break;
-//     }
-//     case CODE_SUPER_0:
-//     case CODE_SUPER_1:
-//     case CODE_SUPER_2:
-//     case CODE_SUPER_3:
-//     case CODE_SUPER_4:
-//     case CODE_SUPER_5:
-//     case CODE_SUPER_6:
-//     case CODE_SUPER_7:
-//     case CODE_SUPER_8:
-//     case CODE_SUPER_9:
-//     case CODE_SUPER_10:
-//     case CODE_SUPER_11:
-//     case CODE_SUPER_12:
-//     case CODE_SUPER_13:
-//     case CODE_SUPER_14:
-//     case CODE_SUPER_15:
-//     case CODE_SUPER_16: {
-//       int numArgs = bytecode[i - 1] - CODE_SUPER_0;
-//       int symbol = READ_SHORT();
-//       int superclass = READ_SHORT();
-//       printf("SUPER_%-10d %5d '%s' %5d\n", numArgs, symbol,
-//             vm->methodNames.data[symbol]->value, superclass);
-//       break;
-//     }
-//     case CODE_JUMP: {
-//       int offset = READ_SHORT();
-//       printf("%-16s %5d to %d\n", "JUMP", offset, i + offset);
-//       break;
-//     }
-//     case CODE_LOOP: {
-//       int offset = READ_SHORT();
-//       printf("%-16s %5d to %d\n", "LOOP", offset, i - offset);
-//       break;
-//     }
-//     case CODE_JUMP_IF: {
-//       int offset = READ_SHORT();
-//       printf("%-16s %5d to %d\n", "JUMP_IF", offset, i + offset);
-//       break;
-//     }
-//     case CODE_AND: {
-//       int offset = READ_SHORT();
-//       printf("%-16s %5d to %d\n", "AND", offset, i + offset);
-//       break;
-//     }
-//     case CODE_OR: {
-//       int offset = READ_SHORT();
-//       printf("%-16s %5d to %d\n", "OR", offset, i + offset);
-//       break;
-//     }
-//     case CODE_CLOSE_UPVALUE: printf("CLOSE_UPVALUE\n"); break;
-//     case CODE_RETURN:        printf("RETURN\n"); break;
-//     case CODE_CLOSURE: {
-//       int constant = READ_SHORT();
-//       printf("%-16s %5d ", "CLOSURE", constant);
-//       Debug::dumpValue(fn->constants.data[constant]);
-//       printf(" ");
-//       ObjFn* loadedFn = AS_FN(fn->constants.data[constant]);
-//       for (int j = 0; j < loadedFn->numUpvalues; j++) {
-//         int isLocal = READ_BYTE();
-//         int index = READ_BYTE();
-//         if (j > 0) printf(", ");
-//         printf("%s %d", isLocal ? "local" : "upvalue", index);
-//       }
-//       printf("\n");
-//       break;
-//     }
-//     case CODE_CONSTRUCT:         printf("CONSTRUCT\n"); break;
-//     case CODE_FOREIGN_CONSTRUCT: printf("FOREIGN_CONSTRUCT\n"); break;
-//     case CODE_CLASS: {
-//       int numFields = READ_BYTE();
-//       printf("%-16s %5d fields\n", "CLASS", numFields);
-//       break;
-//     }
-//     case CODE_FOREIGN_CLASS: printf("FOREIGN_CLASS\n"); break;
-//     case CODE_END_CLASS: printf("END_CLASS\n"); break;
-//     case CODE_METHOD_INSTANCE: {
-//       int symbol = READ_SHORT();
-//       printf("%-16s %5d '%s'\n", "METHOD_INSTANCE", symbol,
-//             vm->methodNames.data[symbol]->value);
-//       break;
-//     }
-//     case CODE_METHOD_STATIC: {
-//       int symbol = READ_SHORT();
-//       printf("%-16s %5d '%s'\n", "METHOD_STATIC", symbol,
-//             vm->methodNames.data[symbol]->value);
-//       break;
-//     }
-//     case CODE_END_MODULE:
-//       printf("END_MODULE\n");
-//       break;
-//     case CODE_IMPORT_MODULE: {
-//       int name = READ_SHORT();
-//       printf("%-16s %5d '", "IMPORT_MODULE", name);
-//       Debug::dumpValue(fn->constants.data[name]);
-//       printf("'\n");
-//       break;
-//     }
-//     case CODE_IMPORT_VARIABLE: {
-//       int variable = READ_SHORT();
-//       printf("%-16s %5d '", "IMPORT_VARIABLE", variable);
-//       Debug::dumpValue(fn->constants.data[variable]);
-//       printf("'\n");
-//       break;
-//     }
-//     case CODE_END:
-//       printf("END\n");
-//       break;
-//     default:
-//       printf("UKNOWN! [%d]\n", bytecode[i - 1]);
-//       break;
-//   }
-//   // Return how many bytes this instruction takes, or -1 if it's an END.
-//   if (code == CODE_END) return -1;
-//   return i - start;
-//   #undef READ_BYTE
-//   #undef READ_SHORT
+    auto readShort = [&bytecode, &i]() -> int {
+        i += 2;
+        return (bytecode[i - 2] << 8) | bytecode[i - 1];
+    };
+
+    auto byteInstruction = [&readByte](const char* name) {
+        std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << readByte() << std::endl;
+    };
+
+    const char* name = opcodeInfos[static_cast<int>(code)].name;
+    switch (code) {
+        case Opcode::CONSTANT: {
+            int constant = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << constant << " '";
+            Debug::dumpValue(fn.getConstants()[constant]);
+            std::cout << "'" << std::endl;
+            break;
+        }
+        case Opcode::NIL:  
+        case Opcode::FALSE: 
+        case Opcode::TRUE:  
+        case Opcode::LOAD_LOCAL_0: 
+        case Opcode::LOAD_LOCAL_1: 
+        case Opcode::LOAD_LOCAL_2: 
+        case Opcode::LOAD_LOCAL_3: 
+        case Opcode::LOAD_LOCAL_4: 
+        case Opcode::LOAD_LOCAL_5: 
+        case Opcode::LOAD_LOCAL_6: 
+        case Opcode::LOAD_LOCAL_7: 
+        case Opcode::LOAD_LOCAL_8: 
+            std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
+        case Opcode::LOAD_LOCAL: 
+        case Opcode::STORE_LOCAL: 
+        case Opcode::LOAD_UPVALUE: 
+        case Opcode::STORE_UPVALUE: 
+            byteInstruction(name); break;
+        case Opcode::LOAD_MODULE_VAR: {
+            int slot = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << slot << " '"
+                      << fn.getModuleVariableName(slot) << "'" << std::endl;
+            break;
+        }
+        case Opcode::STORE_MODULE_VAR: {
+            int slot = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << slot << " '"
+                      << fn.getModuleVariableName(slot) << "'" << std::endl;
+            break;
+        }
+        case Opcode::LOAD_FIELD_THIS: 
+        case Opcode::STORE_FIELD_THIS:
+        case Opcode::LOAD_FIELD:
+        case Opcode::STORE_FIELD:
+            byteInstruction(name); break;
+        case Opcode::POP: 
+            std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
+        case Opcode::CALL_0:
+        case Opcode::CALL_1:
+        case Opcode::CALL_2:
+        case Opcode::CALL_3:
+        case Opcode::CALL_4:
+        case Opcode::CALL_5:
+        case Opcode::CALL_6:
+        case Opcode::CALL_7:
+        case Opcode::CALL_8:
+        case Opcode::CALL_9:
+        case Opcode::CALL_10:
+        case Opcode::CALL_11:
+        case Opcode::CALL_12:
+        case Opcode::CALL_13:
+        case Opcode::CALL_14:
+        case Opcode::CALL_15:
+        case Opcode::CALL_16: {
+            // int numArgs = bytecode[i - 1] - static_cast<u8>(Opcode::CALL_0);
+            // int symbol = readShort();
+            // std::cout << std::setw(16) << std::left << name << std::right << std::setw(11) << numArgs << " " << std::setw(5) << symbol << " '"
+            //           << vm.methodNames.data[symbol]->value << "'" << std::endl;
+            break;
+        }
+        case Opcode::SUPER_0:
+        case Opcode::SUPER_1:
+        case Opcode::SUPER_2:
+        case Opcode::SUPER_3:
+        case Opcode::SUPER_4:
+        case Opcode::SUPER_5:
+        case Opcode::SUPER_6:
+        case Opcode::SUPER_7:
+        case Opcode::SUPER_8:
+        case Opcode::SUPER_9:
+        case Opcode::SUPER_10:
+        case Opcode::SUPER_11:
+        case Opcode::SUPER_12:
+        case Opcode::SUPER_13:
+        case Opcode::SUPER_14:
+        case Opcode::SUPER_15:
+        case Opcode::SUPER_16: {
+            // int numArgs = bytecode[i - 1] - static_cast<u8>(Opcode::SUPER_0);
+            // int symbol = readShort();
+            // int superclass = readShort();
+            // std::cout << std::setw(16) << std::left << name << std::right << std::setw(10) << numArgs << " " << std::setw(5) << symbol << " '"
+            //           << vm.methodNames.data[symbol]->value << "' " << std::setw(5) << superclass << std::endl;
+            break;
+        }
+        case Opcode::JUMP: {
+            int offset = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << offset << " to " << i + offset << std::endl;
+            break;
+        }
+        case Opcode::LOOP: {
+            int offset = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << offset << " to " << i - offset << std::endl;
+            break;
+        }
+        case Opcode::JUMP_IF: {
+            int offset = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << offset << " to " << i + offset << std::endl;
+            break;
+        }
+        case Opcode::AND: {
+            int offset = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << offset << " to " << i + offset << std::endl;
+            break;
+        }
+        case Opcode::OR: {
+            int offset = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << offset << " to " << i + offset << std::endl;
+            break;
+        }
+        case Opcode::CLOSE_UPVALUE: std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
+        case Opcode::RETURN: std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
+        case Opcode::CLOSURE: {
+            int constant = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << constant << " ";
+            Debug::dumpValue(fn.getConstants()[constant]);
+            std::cout << " ";
+            // ObjFn* loadedFn = AS_FN(fn.getConstants()[constant]);
+            // for (int j = 0; j < loadedFn->numUpvalues; j++) {
+            //     int isLocal = readByte();
+            //     int index = readByte();
+            //     if (j > 0) std::cout << ", ";
+            //     std::cout << (isLocal ? "local" : "upvalue") << " " << index;
+            // }
+            std::cout << std::endl;
+            break;
+        }
+        case Opcode::CONSTRUCT: std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
+        case Opcode::FOREIGN_CONSTRUCT: std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
+        case Opcode::CLASS: {
+            int numFields = readByte();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << numFields << " fields" << std::endl;
+            break;
+        }
+        case Opcode::FOREIGN_CLASS: std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
+        case Opcode::END_CLASS: std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
+        case Opcode::METHOD_INSTANCE: {
+            // int symbol = readShort();
+            // std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << symbol << " '"
+            //           << vm.methodNames.data[symbol]->value << "'" << std::endl;
+            break;
+        }
+        case Opcode::METHOD_STATIC: {
+            // int symbol = readShort();
+            // std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << symbol << " '"
+            //           << vm.methodNames.data[symbol]->value << "'" << std::endl;
+            break;
+        }
+        case Opcode::END_MODULE:
+            std::cout << std::setw(16) << std::left << name << std::right << std::endl;
+            break;
+        case Opcode::IMPORT_MODULE: {
+            int nameIndex = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << nameIndex << " '";
+            Debug::dumpValue(fn.getConstants()[nameIndex]);
+            std::cout << "'" << std::endl;
+            break;
+        }
+        case Opcode::IMPORT_VARIABLE: {
+            int variable = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << variable << " '";
+            Debug::dumpValue(fn.getConstants()[variable]);
+            std::cout << "'" << std::endl;
+            break;
+        }
+        case Opcode::END:
+            std::cout << std::setw(16) << std::left << name << std::right << std::endl;
+            break;
+        default:
+            std::cout << "UNKNOWN! [" << static_cast<int>(bytecode[i - 1]) << "]" << std::endl;
+            break;
+    }
+    // Return how many bytes this instruction takes, or -1 if it's an END.
+    if (code == Opcode::END) return -1;
+    return i - start;
 }
 
 SIGIL_CODE void Debug::dumpCode(Interpreter& vm, ObjFn& fn) {
-    std::cout << (fn.module->name) << ": " << fn.name << std::endl;
+    std::cout << fn.getModuleName() << ": " << fn.name << std::endl;
     int i = 0;
     int lastLine = -1;
-    for (;;) {
+    while (i < fn.getCode().size()) {
         int offset = Debug::dumpInstruction(vm, fn, i, &lastLine);
         if (offset == -1) break;
         i += offset;

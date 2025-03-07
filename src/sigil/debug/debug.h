@@ -1,13 +1,18 @@
 #pragma once
 
-#include "runtime/vm.h"
 #include "common.h"
+#include "sigil.h"
+
+#include <string>
 
 namespace Sigil {
     class Obj;
     class ObjFiber;
     class ObjFn;
     class Value;
+    class Interpreter;
+
+    using ErrorFn = void (*)(LangResult type, std::string_view module, int line, std::string_view message);
 
     // The "dump" functions are used for debugging. Normal code paths
     // will not call them unless one of the various DEBUG_ flags is enabled.
@@ -17,7 +22,7 @@ namespace Sigil {
     public:
         // Prints the stack trace for the current fiber.
         // Used when a fiber throws a runtime error which is not caught.
-        static void debugPrintStackTrace(Interpreter& vm);
+        static void debugPrintStackTrace(ErrorFn out, ObjFiber& fiber);
         // Prints a representation of [object] to stdout.
         static void dumpObject(Obj* obj);
         // Prints a representation of [value] to stdout.

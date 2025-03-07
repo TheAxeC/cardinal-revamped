@@ -97,7 +97,7 @@ def custom_metrics(label, directories):
   for directory in directories:
     for dir_path, dir_names, file_names in os.walk(directory):
       for file_name in file_names:
-        if not file_name.endswith((".crd", ".wren")): continue
+        if not file_name.endswith((".crd", ".wren", ".lua", ".py")): continue
         file_path = os.path.join(dir_path, file_name)
         file_path = file_path.replace('\\', '/')
         num_files += 1
@@ -144,6 +144,8 @@ def printMetrics():
   custom_metrics("crd_core", [os.path.join(MAIN_DIR, "src", "cardinal")])
   custom_metrics("test",      [os.path.join(MAIN_DIR, "utils", "test")])
   custom_metrics("benchmark",      [os.path.join(MAIN_DIR, "utils", "benchmark")])
+  custom_metrics("scripts",      [os.path.join(MAIN_DIR, "utils", "scripts")])
+  custom_metrics("build",      [os.path.join(MAIN_DIR, "utils", "build")])
   print("------------------------------------------------------------------------------")
 
 def printTodos():

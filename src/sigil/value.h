@@ -1,13 +1,30 @@
 #pragma once
 
 #include <vector>
+#include <list>
 #include <string>
+#include <unordered_map>
 
+#include <sigil.h>
 #include <common.h>
 #include <opcode.h>
-#include <debug/debug.h>
 
 namespace Sigil {
+
+typedef void (*ErrorFn)(LangResult type, std::string_view module, int line, std::string_view message);
+
+extern void defaultErrorFn(LangResult type, std::string_view module, int line, std::string_view message);
+
+extern void emptyErrorFn(LangResult type, std::string_view module, int line, std::string_view message);
+
+class DefaultModuleLoader: public ModuleLoader {
+public:
+    // Gives the host a chance to canonicalize the imported module name,
+    std::string resolveModule(const char* importer, const char* name);
+
+    // The callback Cardinal uses to load a module.
+    std::string loadModule(const char* name);
+};
 
 // This defines the built-in types and their core representations in memory.
 // Since the language is dynamically typed, any variable can hold a value of any type,
@@ -103,7 +120,7 @@ namespace Sigil {
 
 enum class ValueType {
     TAG_NAN = 0,
-    TAG_NULL = 1,
+    TAG_NIL = 1,
     TAG_FALSE = 2,
     TAG_TRUE = 3,
     TAG_UNDEFINED = 4,
@@ -134,15 +151,19 @@ public:
     #define QNAN ((u64)0x7ffc000000000000)
 
     // Singleton values.
-    #define NULL_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_NULL)))
+    #define NIL_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_NIL)))
     #define FALSE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_FALSE)))
     #define TRUE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_TRUE)))
     #define UNDEFINED_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_UNDEFINED)))
 
+    static const Value Nil;
+    static const Value False;
+    static const Value True;
+
     Value(Obj* obj) : value((u64)obj | QNAN | SIGN_BIT) {}
     Value(double num) : value(*(u64*)&num) {}
     Value(u64 value) : value(value) {}
-    Value() : value(UNDEFINED_VAL) {}
+    Value() : value(NIL_VAL) {}
     Value(const Value& other) : value(other.value) {}
     Value(bool boolean) : value(boolean ? TRUE_VAL : FALSE_VAL) {}
 
@@ -153,7 +174,7 @@ public:
     bool isFalse() const { return value == FALSE_VAL; }
     bool isTrue() const { return value == TRUE_VAL; }
     bool isBool() const { return value == TRUE_VAL || value == FALSE_VAL; }
-    bool isNull() const { return value == NULL_VAL; }
+    bool isNull() const { return value == NIL_VAL; }
     bool isNum() const { return (value & QNAN) != QNAN; }
     bool isUndefined() const { return value == UNDEFINED_VAL; }
     ValueType getType() const { 
@@ -161,6 +182,13 @@ public:
         if (isObj()) return ValueType::TAG_OBJ;
         return static_cast<ValueType>(value & static_cast<u64>(ValueType::TAG_MASK)); 
     }
+
+    #undef SIGN_BIT
+    #undef QNAN
+    #undef NIL_VAL
+    #undef FALSE_VAL
+    #undef TRUE_VAL
+    #undef UNDEFINED_VAL
 #else
     Value(Obj* obj) : type(TAG_OBJ), as{.obj = obj} {}
     Value(double num) : type(TAG_NUM), as{.num = num} {}
@@ -186,6 +214,8 @@ public:
     // The idea of this is to ensure that the Value type is 8 bytes. This is
     // necessary for the NaN tagging to work.
     static_assert(sizeof(Value) == 8, "Value must be 8 bytes");
+
+    
 #endif
 
 using Bytecode = std::pmr::vector<u8>;
@@ -197,48 +227,19 @@ using ValueArray = std::pmr::vector<Value>;
  **********************************************************
 */
 
-// Identifies which specific type a heap-allocated object is.
-enum class ObjType {
-    OBJ_CLASS,
-    OBJ_FOREIGNCLASS,
-    OBJ_CLOSURE,
-    OBJ_FIBER,
-    OBJ_FN,
-    OBJ_FOREIGN,
-    OBJ_INSTANCE,
-    OBJ_LIST,
-    OBJ_MAP,
-    OBJ_MODULE,
-    OBJ_RANGE,
-    OBJ_STRING,
-    OBJ_UPVALUE
-};
-
-// Base struct for all heap-allocated objects.
-class Obj {
-public:
-    ObjType type;
-    bool isDark;
-    // The object's class.
-    // ObjClass* classObj;
-    // The next object in the linked list of all currently allocated objects.
-    Obj* next;
-
-    // void init(CardinalInterpreter* vm, ObjType type, ObjClass* classObj);
-};
-
 // A loaded module and the top-level variables it defines.
 //
 // While this is an Obj and is managed by the GC, it never appears as a
 // first-class object.
-struct ObjModule {
-    // // The currently defined top-level variables.
-    // Buffer<Value> variables;
-    // // Symbol table for the names of all module variables. Indexes here directly
-    // // correspond to entries in [variables].
-    // SymbolTable variableNames;
+class ObjModule {
+private:
+    // The currently defined top-level variables.
+    ValueArray variables;
+    // Symbol table for the names of all module variables. Indexes here directly
+    // correspond to entries in [variables].
+    std::pmr::unordered_map<std::string, u32> variableNames;
     // The name of the module.
-    std::string name = "<core>";
+    std::string name = "<unknown>"; // "<core>";
     // // All the foreign methods mapping the className to 
     // ObjMap* foreignCls;
 
@@ -246,6 +247,16 @@ struct ObjModule {
     // This limitation comes from the 16 bits used for the arguments to
     // `CODE_LOAD_MODULE_VAR` and `CODE_STORE_MODULE_VAR`.
     const static int MAX_MODULE_VARS = 65536;
+public:
+    std::string_view getName() { return name; }
+
+    Value& getVariable(u32 index) { return variables[index]; }
+
+    std::string_view getVariableName(u32 index) { 
+        auto it = std::find_if(variableNames.begin(), variableNames.end(), 
+            [index](const std::pair<std::string, u32>& element) { return element.second == index; });
+        return it->first;
+    }
 };
 
 // The type of an upvalue.
@@ -266,21 +277,22 @@ enum class UpvalueType {
 // be closed. When that happens, the value gets copied off the stack into the
 // upvalue itself. That way, it can have a longer lifetime than the stack
 // variable.
-struct ObjUpvalue {
+class ObjUpvalue {
+public:
     // The type of this upvalue.
     UpvalueType type;
     union {
         // If [type] is [UPVALUE_OPEN], then this upvalue is a reference to a
         // local variable declared in the enclosing function. This is the index
         // of that local variable in the stack of the enclosing function.
-        u32 index;
+        Value* value;
         // If [type] is [UPVALUE_CLOSED], then this upvalue is closed and has a
         // value. This is that value.
         Value closed;
     } upvalue;
 };
 
-class ObjFn : public Obj {
+class ObjFn {
     friend class Debug;
 private:
     Bytecode code;
@@ -308,6 +320,33 @@ public:
     Bytecode& getCode() { return code; }
     LineArray& getSourceLines() { return sourceLines; }
     ValueArray& getConstants() { return constants; }
+
+    std::string_view getName() { return name; }
+    std::string_view getModuleName() { return module->getName(); }
+
+    Value& getModuleVariable(u32 index) { return module->getVariable(index); }
+
+    std::string_view getModuleVariableName(u32 index) { return module->getVariableName(index); }
+
+    Value& getUpvalue(int index) { return *upvalues[index].upvalue.value; }
+
+    void setUpvalue(int index, Value& value) { *upvalues[index].upvalue.value = value; }
+
+    void addConstant(Value value, u32 line) {
+        constants.push_back(value);
+        u16 idx = constants.size() - 1;
+        code.push_back(static_cast<u8>(Opcode::CONSTANT));
+        code.push_back((idx >> 8) & 0xff);
+        code.push_back(idx & 0xff);
+        sourceLines.push_back(line);
+        sourceLines.push_back(line);
+        sourceLines.push_back(line);
+    }
+
+    void addReturn(u32 line) {
+        code.push_back(static_cast<u8>(Opcode::RETURN));
+        sourceLines.push_back(line);
+    }
 };
 
 // Tracks how this fiber has been invoked, aside from the ways that can be
@@ -325,9 +364,123 @@ enum class FiberState {
     FIBER_OTHER,
 };
 
-class ObjFiber {
-public:
-    ValueArray stack;
+// The callframe is a stack frame for a function call. It contains the function
+// being called, the IP of the next instruction to execute, and the stack
+// pointer for the function's stack frame.
+struct CallFrame {
+    // Pointer to the current (really next-to-be-executed) instruction in the
+    // function's bytecode.
+    u8* ip;
+    // The closure being executed.
+    ObjFn* closure;
+    // Pointer to the first stack slot used by this call frame. This will contain
+    // the receiver, followed by the function's parameters, then local variables
+    // and temporaries.
+    Value* stackStart;
 };
+
+class ObjFiber {
+    friend class Debug;
+    friend class Interpreter;
+private:
+    // The stack of value slots. This is used for holding local variables and
+    // temporaries while the fiber is executing. It is heap-allocated and grown
+    // as needed.
+    ValueArray stack;
+
+    // The stack of call frames. This is a dynamic array that grows as needed but
+    // never shrinks.
+    std::pmr::vector<CallFrame> frames;
+
+    // Pointer to the first node in the linked list of open upvalues that are
+    // pointing to values still on the stack. The head of the list will be the
+    // upvalue closest to the top of the stack, and then the list works downwards.
+    std::pmr::list<ObjUpvalue> openUpvalues;
+
+    // The fiber that ran this one. If this fiber is yielded, control will resume
+    // to this one. May be `NULL`.
+    ObjFiber* caller;
+
+    // If the fiber failed because of a runtime error, this will contain the
+    // error object. Otherwise, it will be null.
+    std::string error;
+
+    // Tracks how this fiber has been invoked, aside from the ways that can be
+    // detected from the state of other fields in the fiber.
+    FiberState state;
+public:
+    // Set the state of the fiber.
+    void setState(FiberState state) { this->state = state; }
+
+    void push(const Value& value) { stack.push_back(value); }
+
+    Value& pop() { 
+        Value& value = stack.back();
+        stack.pop_back();
+        return value;
+    }
+
+    Value& peek() { return stack.back(); }
+
+    Value& peek2() { return stack[stack.size() - 2]; }
+
+
+};
+
+/**********************************************************
+ * OBJ
+ **********************************************************
+*/
+
+// Identifies which specific type a heap-allocated object is.
+enum class ObjType {
+    OBJ_CLASS,
+    OBJ_FOREIGNCLASS,
+    OBJ_CLOSURE,
+    OBJ_FIBER,
+    OBJ_FN,
+    OBJ_FOREIGN,
+    OBJ_INSTANCE,
+    OBJ_LIST,
+    OBJ_MAP,
+    OBJ_MODULE,
+    OBJ_RANGE,
+    OBJ_STRING,
+    OBJ_UPVALUE
+};
+
+// Base struct for all heap-allocated objects.
+class Obj {
+public:
+    // bool isDark = false;
+    // The object's class.
+    // ObjClass* classObj;
+    // The next object in the linked list of all currently allocated objects.
+    // Obj* next = nullptr;
+
+    ObjType type;
+    std::variant<
+        // OBJ_CLASS,
+        // OBJ_FOREIGNCLASS,
+        ObjFn,
+        ObjFiber,
+        // OBJ_FOREIGN,
+        // OBJ_INSTANCE,
+        std::pmr::vector<Value>,
+        // std::pmr::unordered_map<Value, Value>,
+        ObjModule,
+        std::tuple<u32, u32, bool>,
+        std::string,
+        ObjUpvalue
+    > value;
+
+    // void init(CardinalInterpreter* vm, ObjType type, ObjClass* classObj);
+
+    Obj(std::string_view string) : type(ObjType::OBJ_STRING) {
+        string = std::string(string);
+    }
+};
+
+static_assert(sizeof(Obj) == 192, "Obj must be 192 bytes");
 
 } // namespace

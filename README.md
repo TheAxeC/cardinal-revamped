@@ -51,13 +51,15 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 ### Future additions
 
-- value
-- debug
-- vm
-- compiler
+python3 build.py -b -m sigil_test --run sigil_test --cloc
+
+- vm, value
+- variables, statements, compilers, codegen
 - garbage
 - core
 - foreign
 - adding a type system
 - adding effects with handlers
 - multishot continuations
+
+- core module needs name <core>

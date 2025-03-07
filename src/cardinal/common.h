@@ -99,7 +99,7 @@ const u8 u8_max = (0xff);
 #define DEBUG_DUMP_COMPILED_CODE 0
 
 // Set this to trace each instruction as it's executed.
-#define DEBUG_TRACE_INSTRUCTIONS 0
+#define DEBUG_TRACE_INSTRUCTIONS 1
 
 /**********************************************************
  * DEFINITIONS
@@ -166,3 +166,4 @@ const u8 u8_max = (0xff);
         #define UNREACHABLE()
     #endif
 #endif
+

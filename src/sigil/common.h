@@ -12,18 +12,30 @@
  **********************************************************
  */
 
-// This flag control the behavior of the language and VM. 
-// They are intended to be set by the build system, not by hand.
-// This define is used for the single header library.
-#ifndef SIGIL_CODE
-    #define SIGIL_CODE
-#endif
+// These flags are useful for debugging and hacking on the language itself. They are not
+// intended to be used for production code. They default to off.
 
+// Set this to true to print Stacktraces during runtime errors.
+#define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
 
-// These flags let you control some details of the interpreter's implementation.
-// Usually they trade-off a bit of portability for speed. They default to the
-// most efficient behavior.
+// Set this to true to stress test the GC. It will perform a collection before
+// every allocation. This is useful to ensure that memory is always correctly
+// reachable.
+#define DEBUG_GC_STRESS 0
 
+// Set this to true to log memory operations as they occur.
+#define DEBUG_TRACE_MEMORY 0
+
+// Set this to true to log garbage collections as they occur.
+#define DEBUG_TRACE_GC 0
+
+// Set this to true to print out the compiled bytecode of each function.
+#define DEBUG_DUMP_COMPILED_CODE 0
+
+// Set this to trace each instruction as it's executed.
+#define DEBUG_TRACE_INSTRUCTIONS 1
+
+// File extension for source files.
 #define FILE_EXTENSION ".crd"
 
 // If true, then the language uses a NaN-tagged double for its core value
@@ -51,28 +63,10 @@
     #endif
 #endif
 
-// These flags are useful for debugging and hacking on the language itself. They are not
-// intended to be used for production code. They default to off.
-
-// Set this to true to print Stacktraces during runtime errors.
-#define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
-
-// Set this to true to stress test the GC. It will perform a collection before
-// every allocation. This is useful to ensure that memory is always correctly
-// reachable.
-#define DEBUG_GC_STRESS 0
-
-// Set this to true to log memory operations as they occur.
-#define DEBUG_TRACE_MEMORY 0
-
-// Set this to true to log garbage collections as they occur.
-#define DEBUG_TRACE_GC 0
-
-// Set this to true to print out the compiled bytecode of each function.
-#define DEBUG_DUMP_COMPILED_CODE 0
-
-// Set this to trace each instruction as it's executed.
-#define DEBUG_TRACE_INSTRUCTIONS 0
+// This define is used for the single header library.
+#ifndef SIGIL_CODE
+    #define SIGIL_CODE
+#endif
 
 /**********************************************************
  * DEFINITIONS

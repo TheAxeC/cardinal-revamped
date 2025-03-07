@@ -50,7 +50,7 @@
             ],
             "windowsSdkVersion": "10.0.22621.0",
             "cStandard": "c17",
-            "cppStandard": "c++17",
+            "cppStandard": "c++20",
             "intelliSenseMode": "windows-clang-x64",
             "compilerPath": "C:/Program Files/LLVM/bin/clang++.exe"
         }
