@@ -4,7 +4,7 @@
             "name": "Linux",
             "includePath": [
                 "${workspaceFolder}/src/cardinal/**",
-                "${workspaceFolder}/src/sigil/**",
+                // "${workspaceFolder}/src/sigil/**",
                 "${workspaceFolder}/src/include/**"
             ],
             "defines": [
@@ -22,7 +22,7 @@
             "name": "Mac",
             "includePath": [
                 "${workspaceFolder}/src/cardinal/**",
-                "${workspaceFolder}/src/sigil/**",
+                // "${workspaceFolder}/src/sigil/**",
                 "${workspaceFolder}/src/include/**"
             ],
             "defines": [
@@ -41,7 +41,7 @@
             "includePath": [
                 "${workspaceFolder}/src/cardinal/**",
                 "${workspaceFolder}/src/include/**",
-                "${workspaceFolder}/src/sigil"
+                "${workspaceFolder}/src/sigil/**"
             ],
             "defines": [
                 "_DEBUG",

@@ -54,10 +54,10 @@ struct Signature {
     Signature(Compiler* p): comp(p) {}
     Signature(Compiler*p, SignatureType type);
 
-    void call(Code instruction);
+    void call(Opcode instruction);
     // Compiles an (optional) argument list for a method call with [methodSignature]
     // and then calls it.
-    void methodCall(Code instruction);
+    void methodCall(Opcode instruction);
     // Parses a comma-separated list of arguments. Modifies [signature] to include
     // the arity of the argument list.
     // Parses the rest of a comma-separated parameter list after the opening
@@ -71,7 +71,7 @@ struct Signature {
     bool maybeSetter();
     // Compiles a call whose name is the previously consumed token. This includes
     // getters, method calls with arguments, and setter calls.
-    static void namedCall(Compiler* comp, bool canAssign, Code instruction);
+    static void namedCall(Compiler* comp, bool canAssign, Opcode instruction);
 
     int signatureSymbol();
     void signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length);

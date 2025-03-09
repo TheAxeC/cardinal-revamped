@@ -3,13 +3,6 @@
 #include "parser.h"
 
 namespace Cardinal {
-// The stack effect of each opcode. The index in the array is the opcode, and
-// the value is the stack effect of that instruction.
-static const int stackEffects[] = {
-    #define OPCODE(_, effect, __) effect,
-    #include "vm/opcodes.h"
-    #undef OPCODE
-};
 
 CRD_CODE CodeGenerator::CodeGenerator() {}
 
@@ -30,10 +23,10 @@ CRD_CODE int CodeGenerator::emitByte(int byte) {
 }
 
 // Emits one bytecode instruction.
-CRD_CODE void CodeGenerator::emitOp(Code instruction) {
-    this->emitByte(instruction);
+CRD_CODE void CodeGenerator::emitOp(Opcode instruction) {
+    this->emitByte((u8)instruction);
     // Keep track of the stack's high water mark.
-    this->numSlots += stackEffects[instruction];
+    this->numSlots += opcodeInfos[(u8)instruction].stackEffect;
     if (this->numSlots > this->fn->maxSlots) this->fn->maxSlots = this->numSlots;
 }
 
@@ -45,14 +38,14 @@ CRD_CODE void CodeGenerator::emitShort(int arg) {
 
 // Emits one bytecode instruction followed by a 8-bit argument. Returns the
 // index of the argument in the bytecode.
-CRD_CODE int CodeGenerator::emitByteArg(Code instruction, int arg) {
+CRD_CODE int CodeGenerator::emitByteArg(Opcode instruction, int arg) {
     this->emitOp(instruction);
     return this->emitByte(arg);
 }
 
 // Emits one bytecode instruction followed by a 16-bit argument, which will be
 // written big endian.
-CRD_CODE void CodeGenerator::emitShortArg(Code instruction, int arg) {
+CRD_CODE void CodeGenerator::emitShortArg(Opcode instruction, int arg) {
     this->emitOp(instruction);
     this->emitShort(arg);
 }
@@ -60,7 +53,7 @@ CRD_CODE void CodeGenerator::emitShortArg(Code instruction, int arg) {
 // Emits [instruction] followed by a placeholder for a jump offset. The
 // placeholder can be patched by calling [jumpPatch]. Returns the index of the
 // placeholder.
-CRD_CODE int CodeGenerator::emitJump(Code instruction) {
+CRD_CODE int CodeGenerator::emitJump(Opcode instruction) {
     this->emitOp(instruction);
     this->emitByte(0xff);
     return this->emitByte(0xff) - 1;
@@ -77,7 +70,7 @@ CRD_CODE void CodeGenerator::patchJump(int offset) {
 
 CRD_CODE void CodeGenerator::callMethod(int numArgs, const char* name, int length) {
     int symbol = this->obj->methodNames.ensure(this->obj, name, length);
-    this->emitShortArg((Code)(CODE_CALL_0 + numArgs), symbol);
+    this->emitShortArg((Opcode)((u8)Opcode::CALL_0 + numArgs), symbol);
 }
 
 // Creates a new constant for the current value and emits the bytecode to load
@@ -85,7 +78,7 @@ CRD_CODE void CodeGenerator::callMethod(int numArgs, const char* name, int lengt
 CRD_CODE void CodeGenerator::emitConstant(Value value) {
     int constant = this->addConstant(value);
     // Compile the code to load the constant.
-    this->emitShortArg(CODE_CONSTANT, constant);
+    this->emitShortArg(Opcode::CONSTANT, constant);
 }
 
 // Adds [constant] to the constant pool and returns its index.
@@ -114,8 +107,8 @@ CRD_CODE int CodeGenerator::addConstant(Value constant) {
 }
 
 CRD_CODE void CodeGenerator::loadLocal(int slot) {
-    if (slot <= 8) this->emitOp((Code)(CODE_LOAD_LOCAL_0 + slot));
-    else this->emitByteArg(CODE_LOAD_LOCAL, slot);
+    if (slot <= 8) this->emitOp((Opcode)((u8)Opcode::LOAD_LOCAL_0 + slot));
+    else this->emitByteArg(Opcode::LOAD_LOCAL, slot);
 }
 
 CRD_CODE void CodeGenerator::popSlots(int popped) {

@@ -3,11 +3,6 @@
 #include "objects/garbage.h"
 
 namespace Cardinal {
-typedef enum {
-    #define OPCODE(name, _, __) CODE_##name,
-    #include "opcodes.h"
-    #undef OPCODE
-} Code;
 
 // A handle to a value, basically just a linked list of extra GC roots.
 // Note that even non-heap-allocated values can be stored here.

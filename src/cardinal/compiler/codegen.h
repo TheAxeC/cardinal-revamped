@@ -1,6 +1,7 @@
 #pragma once
 
 #include "vm/vm.h"
+#include "opcodes.h"
 
 namespace Cardinal {
 class Parser;
@@ -14,19 +15,19 @@ public:
 
     int emitByte(int byte);
     // Emits one bytecode instruction.
-    void emitOp(Code instruction);
+    void emitOp(Opcode instruction);
     // Emits one 16-bit argument, which will be written big endian.
     void emitShort(int arg);
     // Emits one bytecode instruction followed by a 8-bit argument. Returns the
     // index of the argument in the bytecode.
-    int emitByteArg(Code instruction, int arg);
+    int emitByteArg(Opcode instruction, int arg);
     // Emits one bytecode instruction followed by a 16-bit argument, which will be
     // written big endian.
-    void emitShortArg(Code instruction, int arg);
+    void emitShortArg(Opcode instruction, int arg);
     // Emits [instruction] followed by a placeholder for a jump offset. The
     // placeholder can be patched by calling [jumpPatch]. Returns the index of the
     // placeholder.
-    int emitJump(Code instruction);
+    int emitJump(Opcode instruction);
     // Replaces the placeholder argument for a previous CODE_JUMP or CODE_JUMP_IF
     // instruction with an offset that jumps to the current end of bytecode.
     void patchJump(int offset);

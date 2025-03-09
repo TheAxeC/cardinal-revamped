@@ -1,8 +1,10 @@
 #include <cstdio>
 
 #include "debug.h"
+#include "opcodes.h"
 
 namespace Cardinal {
+    
 CRD_CODE void Debug::debugPrintStackTrace(CardinalInterpreter* vm) {
     // Bail if the host doesn't enable printing errors.
     if (vm->config.errorFn == nullptr) return;
@@ -81,7 +83,7 @@ CRD_CODE void Debug::dumpValue(Value value) {
 CRD_CODE int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastLine) {
   int start = i;
   u8* bytecode = fn->code.data;
-  Code code = (Code)bytecode[i];
+  Opcode code = (Opcode)bytecode[i];
   int line = fn->debug->sourceLines.data[i];
   if (lastLine == nullptr || *lastLine != line) {
       printf("%4d:", line);
@@ -94,122 +96,122 @@ CRD_CODE int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, i
       printf("%-16s %5d\n", name, READ_BYTE());                                \
       break
   switch (code) {
-    case CODE_CONSTANT: {
+    case Opcode::CONSTANT: {
       int constant = READ_SHORT();
       printf("%-16s %5d '", "CONSTANT", constant);
       Debug::dumpValue(fn->constants.data[constant]);
       printf("'\n");
       break;
     }
-    case CODE_NULL:  printf("NULL\n"); break;
-    case CODE_FALSE: printf("FALSE\n"); break;
-    case CODE_TRUE:  printf("TRUE\n"); break;
-    case CODE_LOAD_LOCAL_0: printf("LOAD_LOCAL_0\n"); break;
-    case CODE_LOAD_LOCAL_1: printf("LOAD_LOCAL_1\n"); break;
-    case CODE_LOAD_LOCAL_2: printf("LOAD_LOCAL_2\n"); break;
-    case CODE_LOAD_LOCAL_3: printf("LOAD_LOCAL_3\n"); break;
-    case CODE_LOAD_LOCAL_4: printf("LOAD_LOCAL_4\n"); break;
-    case CODE_LOAD_LOCAL_5: printf("LOAD_LOCAL_5\n"); break;
-    case CODE_LOAD_LOCAL_6: printf("LOAD_LOCAL_6\n"); break;
-    case CODE_LOAD_LOCAL_7: printf("LOAD_LOCAL_7\n"); break;
-    case CODE_LOAD_LOCAL_8: printf("LOAD_LOCAL_8\n"); break;
+    case Opcode::NIL:  printf("NULL\n"); break;
+    case Opcode::FALSE: printf("FALSE\n"); break;
+    case Opcode::TRUE:  printf("TRUE\n"); break;
+    case Opcode::LOAD_LOCAL_0: printf("LOAD_LOCAL_0\n"); break;
+    case Opcode::LOAD_LOCAL_1: printf("LOAD_LOCAL_1\n"); break;
+    case Opcode::LOAD_LOCAL_2: printf("LOAD_LOCAL_2\n"); break;
+    case Opcode::LOAD_LOCAL_3: printf("LOAD_LOCAL_3\n"); break;
+    case Opcode::LOAD_LOCAL_4: printf("LOAD_LOCAL_4\n"); break;
+    case Opcode::LOAD_LOCAL_5: printf("LOAD_LOCAL_5\n"); break;
+    case Opcode::LOAD_LOCAL_6: printf("LOAD_LOCAL_6\n"); break;
+    case Opcode::LOAD_LOCAL_7: printf("LOAD_LOCAL_7\n"); break;
+    case Opcode::LOAD_LOCAL_8: printf("LOAD_LOCAL_8\n"); break;
 
-    case CODE_LOAD_LOCAL: BYTE_INSTRUCTION("LOAD_LOCAL");
-    case CODE_STORE_LOCAL: BYTE_INSTRUCTION("STORE_LOCAL");
-    case CODE_LOAD_UPVALUE: BYTE_INSTRUCTION("LOAD_UPVALUE");
-    case CODE_STORE_UPVALUE: BYTE_INSTRUCTION("STORE_UPVALUE");
-    case CODE_LOAD_MODULE_VAR: {
+    case Opcode::LOAD_LOCAL: BYTE_INSTRUCTION("LOAD_LOCAL");
+    case Opcode::STORE_LOCAL: BYTE_INSTRUCTION("STORE_LOCAL");
+    case Opcode::LOAD_UPVALUE: BYTE_INSTRUCTION("LOAD_UPVALUE");
+    case Opcode::STORE_UPVALUE: BYTE_INSTRUCTION("STORE_UPVALUE");
+    case Opcode::LOAD_MODULE_VAR: {
       int slot = READ_SHORT();
       printf("%-16s %5d '%s'\n", "LOAD_MODULE_VAR", slot,
             fn->module->variableNames.data[slot]->value);
       break;
     }
-    case CODE_STORE_MODULE_VAR: {
+    case Opcode::STORE_MODULE_VAR: {
       int slot = READ_SHORT();
       printf("%-16s %5d '%s'\n", "STORE_MODULE_VAR", slot,
             fn->module->variableNames.data[slot]->value);
       break;
     }
-    case CODE_LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");
-    case CODE_STORE_FIELD_THIS: BYTE_INSTRUCTION("STORE_FIELD_THIS");
-    case CODE_LOAD_FIELD: BYTE_INSTRUCTION("LOAD_FIELD");
-    case CODE_STORE_FIELD: BYTE_INSTRUCTION("STORE_FIELD");
-    case CODE_POP: printf("POP\n"); break;
-    case CODE_CALL_0:
-    case CODE_CALL_1:
-    case CODE_CALL_2:
-    case CODE_CALL_3:
-    case CODE_CALL_4:
-    case CODE_CALL_5:
-    case CODE_CALL_6:
-    case CODE_CALL_7:
-    case CODE_CALL_8:
-    case CODE_CALL_9:
-    case CODE_CALL_10:
-    case CODE_CALL_11:
-    case CODE_CALL_12:
-    case CODE_CALL_13:
-    case CODE_CALL_14:
-    case CODE_CALL_15:
-    case CODE_CALL_16: {
-      int numArgs = bytecode[i - 1] - CODE_CALL_0;
+    case Opcode::LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");
+    case Opcode::STORE_FIELD_THIS: BYTE_INSTRUCTION("STORE_FIELD_THIS");
+    case Opcode::LOAD_FIELD: BYTE_INSTRUCTION("LOAD_FIELD");
+    case Opcode::STORE_FIELD: BYTE_INSTRUCTION("STORE_FIELD");
+    case Opcode::POP: printf("POP\n"); break;
+    case Opcode::CALL_0:
+    case Opcode::CALL_1:
+    case Opcode::CALL_2:
+    case Opcode::CALL_3:
+    case Opcode::CALL_4:
+    case Opcode::CALL_5:
+    case Opcode::CALL_6:
+    case Opcode::CALL_7:
+    case Opcode::CALL_8:
+    case Opcode::CALL_9:
+    case Opcode::CALL_10:
+    case Opcode::CALL_11:
+    case Opcode::CALL_12:
+    case Opcode::CALL_13:
+    case Opcode::CALL_14:
+    case Opcode::CALL_15:
+    case Opcode::CALL_16: {
+      int numArgs = bytecode[i - 1] - (u8)Opcode::CALL_0;
       int symbol = READ_SHORT();
       printf("CALL_%-11d %5d '%s'\n", numArgs, symbol,
             vm->methodNames.data[symbol]->value);
       break;
     }
-    case CODE_SUPER_0:
-    case CODE_SUPER_1:
-    case CODE_SUPER_2:
-    case CODE_SUPER_3:
-    case CODE_SUPER_4:
-    case CODE_SUPER_5:
-    case CODE_SUPER_6:
-    case CODE_SUPER_7:
-    case CODE_SUPER_8:
-    case CODE_SUPER_9:
-    case CODE_SUPER_10:
-    case CODE_SUPER_11:
-    case CODE_SUPER_12:
-    case CODE_SUPER_13:
-    case CODE_SUPER_14:
-    case CODE_SUPER_15:
-    case CODE_SUPER_16: {
-      int numArgs = bytecode[i - 1] - CODE_SUPER_0;
+    case Opcode::SUPER_0:
+    case Opcode::SUPER_1:
+    case Opcode::SUPER_2:
+    case Opcode::SUPER_3:
+    case Opcode::SUPER_4:
+    case Opcode::SUPER_5:
+    case Opcode::SUPER_6:
+    case Opcode::SUPER_7:
+    case Opcode::SUPER_8:
+    case Opcode::SUPER_9:
+    case Opcode::SUPER_10:
+    case Opcode::SUPER_11:
+    case Opcode::SUPER_12:
+    case Opcode::SUPER_13:
+    case Opcode::SUPER_14:
+    case Opcode::SUPER_15:
+    case Opcode::SUPER_16: {
+      int numArgs = bytecode[i - 1] - (u8)Opcode::SUPER_0;
       int symbol = READ_SHORT();
       int superclass = READ_SHORT();
       printf("SUPER_%-10d %5d '%s' %5d\n", numArgs, symbol,
             vm->methodNames.data[symbol]->value, superclass);
       break;
     }
-    case CODE_JUMP: {
+    case Opcode::JUMP: {
       int offset = READ_SHORT();
       printf("%-16s %5d to %d\n", "JUMP", offset, i + offset);
       break;
     }
-    case CODE_LOOP: {
+    case Opcode::LOOP: {
       int offset = READ_SHORT();
       printf("%-16s %5d to %d\n", "LOOP", offset, i - offset);
       break;
     }
-    case CODE_JUMP_IF: {
+    case Opcode::JUMP_IF: {
       int offset = READ_SHORT();
       printf("%-16s %5d to %d\n", "JUMP_IF", offset, i + offset);
       break;
     }
-    case CODE_AND: {
+    case Opcode::AND: {
       int offset = READ_SHORT();
       printf("%-16s %5d to %d\n", "AND", offset, i + offset);
       break;
     }
-    case CODE_OR: {
+    case Opcode::OR: {
       int offset = READ_SHORT();
       printf("%-16s %5d to %d\n", "OR", offset, i + offset);
       break;
     }
-    case CODE_CLOSE_UPVALUE: printf("CLOSE_UPVALUE\n"); break;
-    case CODE_RETURN:        printf("RETURN\n"); break;
-    case CODE_CLOSURE: {
+    case Opcode::CLOSE_UPVALUE: printf("CLOSE_UPVALUE\n"); break;
+    case Opcode::RETURN:        printf("RETURN\n"); break;
+    case Opcode::CLOSURE: {
       int constant = READ_SHORT();
       printf("%-16s %5d ", "CLOSURE", constant);
       Debug::dumpValue(fn->constants.data[constant]);
@@ -224,45 +226,45 @@ CRD_CODE int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, i
       printf("\n");
       break;
     }
-    case CODE_CONSTRUCT:         printf("CONSTRUCT\n"); break;
-    case CODE_FOREIGN_CONSTRUCT: printf("FOREIGN_CONSTRUCT\n"); break;
-    case CODE_CLASS: {
+    case Opcode::CONSTRUCT:         printf("CONSTRUCT\n"); break;
+    case Opcode::FOREIGN_CONSTRUCT: printf("FOREIGN_CONSTRUCT\n"); break;
+    case Opcode::CLASS: {
       int numFields = READ_BYTE();
       printf("%-16s %5d fields\n", "CLASS", numFields);
       break;
     }
-    case CODE_FOREIGN_CLASS: printf("FOREIGN_CLASS\n"); break;
-    case CODE_END_CLASS: printf("END_CLASS\n"); break;
-    case CODE_METHOD_INSTANCE: {
+    case Opcode::FOREIGN_CLASS: printf("FOREIGN_CLASS\n"); break;
+    case Opcode::END_CLASS: printf("END_CLASS\n"); break;
+    case Opcode::METHOD_INSTANCE: {
       int symbol = READ_SHORT();
       printf("%-16s %5d '%s'\n", "METHOD_INSTANCE", symbol,
             vm->methodNames.data[symbol]->value);
       break;
     }
-    case CODE_METHOD_STATIC: {
+    case Opcode::METHOD_STATIC: {
       int symbol = READ_SHORT();
       printf("%-16s %5d '%s'\n", "METHOD_STATIC", symbol,
             vm->methodNames.data[symbol]->value);
       break;
     }
-    case CODE_END_MODULE:
+    case Opcode::END_MODULE:
       printf("END_MODULE\n");
       break;
-    case CODE_IMPORT_MODULE: {
+    case Opcode::IMPORT_MODULE: {
       int name = READ_SHORT();
       printf("%-16s %5d '", "IMPORT_MODULE", name);
       Debug::dumpValue(fn->constants.data[name]);
       printf("'\n");
       break;
     }
-    case CODE_IMPORT_VARIABLE: {
+    case Opcode::IMPORT_VARIABLE: {
       int variable = READ_SHORT();
       printf("%-16s %5d '", "IMPORT_VARIABLE", variable);
       Debug::dumpValue(fn->constants.data[variable]);
       printf("'\n");
       break;
     }
-    case CODE_END:
+    case Opcode::END:
       printf("END\n");
       break;
     default:
@@ -270,7 +272,7 @@ CRD_CODE int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, i
       break;
   }
   // Return how many bytes this instruction takes, or -1 if it's an END.
-  if (code == CODE_END) return -1;
+  if (code == Opcode::END) return -1;
   return i - start;
   #undef READ_BYTE
   #undef READ_SHORT

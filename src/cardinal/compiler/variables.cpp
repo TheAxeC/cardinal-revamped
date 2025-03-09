@@ -78,9 +78,9 @@ CRD_CODE int Signature::signatureSymbol() {
     return this->comp->obj->methodNames.ensure(this->comp->obj, name, length);
 }
 
-CRD_CODE void Signature::call(Code instruction) {
+CRD_CODE void Signature::call(Opcode instruction) {
     int symbol = this->signatureSymbol();
-    this->comp->emit.emitShortArg((Code)(instruction + this->arity), symbol);
+    this->comp->emit.emitShortArg((Opcode)((u8)instruction + this->arity), symbol);
     // Super calls need to be statically bound to the class's superclass. This
     // ensures we call the right method even when a method containing a super
     // call is inherited by another subclass.
@@ -88,12 +88,12 @@ CRD_CODE void Signature::call(Code instruction) {
     // superclass in a constant. So, here, we create a slot in the constant
     // table and store NULL in it. When the method is bound, we'll look up the
     // superclass then and store it in the constant slot.
-    if (instruction == CODE_SUPER_0) this->comp->emit.emitShort(this->comp->emit.addConstant(NULL_VAL));
+    if (instruction == Opcode::SUPER_0) this->comp->emit.emitShort(this->comp->emit.addConstant(NULL_VAL));
 }
 
 // Compiles an (optional) argument list for a method call with [methodSignature]
 // and then calls it.
-CRD_CODE void Signature::methodCall(Code instruction) {
+CRD_CODE void Signature::methodCall(Opcode instruction) {
     // Make a new signature that contains the updated arity and type based on
     // the arguments we find.
     Signature called = { this->name, this->length, SIG_GETTER, 0, this->comp };
@@ -177,7 +177,7 @@ CRD_CODE bool Signature::maybeSetter() {
 
 // Compiles a call whose name is the previously consumed token. This includes
 // getters, method calls with arguments, and setter calls.
-CRD_CODE void Signature::namedCall(Compiler* comp, bool canAssign, Code instruction) {
+CRD_CODE void Signature::namedCall(Compiler* comp, bool canAssign, Opcode instruction) {
     // Get the token for the method name.
     Signature signature(comp, SIG_GETTER);
     if (canAssign && comp->parser->match(TOKEN_EQ)) {
@@ -211,10 +211,10 @@ CRD_CODE void Variable::loadVariable() {
         this->comp->emit.loadLocal(this->index);
         break;
     case SCOPE_UPVALUE:
-        this->comp->emit.emitByteArg(CODE_LOAD_UPVALUE, this->index);
+        this->comp->emit.emitByteArg(Opcode::LOAD_UPVALUE, this->index);
         break;
     case SCOPE_MODULE:
-        this->comp->emit.emitShortArg(CODE_LOAD_MODULE_VAR, this->index);
+        this->comp->emit.emitShortArg(Opcode::LOAD_MODULE_VAR, this->index);
         break;
     default:
         break;
@@ -230,13 +230,13 @@ CRD_CODE void Variable::bareName(bool canAssign) {
         // Emit the store instruction.
         switch (this->scope) {
             case SCOPE_LOCAL:
-                this->comp->emit.emitByteArg(CODE_STORE_LOCAL, this->index);
+                this->comp->emit.emitByteArg(Opcode::STORE_LOCAL, this->index);
                 break;
             case SCOPE_UPVALUE:
-                this->comp->emit.emitByteArg(CODE_STORE_UPVALUE, this->index);
+                this->comp->emit.emitByteArg(Opcode::STORE_UPVALUE, this->index);
                 break;
             case SCOPE_MODULE:
-                this->comp->emit.emitShortArg(CODE_STORE_MODULE_VAR, this->index);
+                this->comp->emit.emitShortArg(Opcode::STORE_MODULE_VAR, this->index);
                 break;
             default:
                 break;
@@ -259,8 +259,8 @@ CRD_CODE Variable Variable::resolveName(Compiler* comp, const char* name, int le
 // Emit the final ClassAttributes that exists at runtime
 CRD_CODE void ClassInfo::emitClassAttributes(Compiler* compiler, CodeGenerator* emit) {
     compiler->loadCoreVariable("ClassAttributes");
-    (this->classAttributes != nullptr) ? this->emitAttributes(compiler, emit, this->classAttributes) : emit->emitOp(CODE_NULL);
-    (this->methodAttributes != nullptr) ? this->emitAttributeMethods(compiler, emit, this->methodAttributes) : emit->emitOp(CODE_NULL);
+    (this->classAttributes != nullptr) ? this->emitAttributes(compiler, emit, this->classAttributes) : emit->emitOp(Opcode::NIL);
+    (this->methodAttributes != nullptr) ? this->emitAttributeMethods(compiler, emit, this->methodAttributes) : emit->emitOp(Opcode::NIL);
     emit->callMethod(2, "new(_,_)", 8);
 }
 

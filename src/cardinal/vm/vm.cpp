@@ -4,6 +4,8 @@
 
 #include "cardinal.h"
 #include "common.h"
+#include "opcodes.h"
+
 #include "core/core.h"
 #include "compiler/compiler.h"
 
@@ -265,11 +267,11 @@ CRD_CODE ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature
     this->pushRoot((Obj*) fn);
     ObjClosure* closure = ObjClosure::create(this, fn);
     this->pushRoot((Obj*) closure);
-    fn->code.write(this, (u8)(CODE_CALL_0 + numParams));
+    fn->code.write(this, (u8)((u8)Opcode::CALL_0 + numParams));
     fn->code.write(this, (method >> 8) & 0xff);
     fn->code.write(this, method & 0xff);
-    fn->code.write(this, CODE_RETURN);
-    fn->code.write(this, CODE_END);
+    fn->code.write(this, (u8)Opcode::RETURN);
+    fn->code.write(this, (u8)Opcode::END);
     fn->debug->sourceLines.fill(this, 0, 5);
     fn->bindName(this, signature, signatureLength);
     ObjFiber* fiber = ObjFiber::create(this, closure);
@@ -319,14 +321,14 @@ CRD_CODE ObjClosure* CardinalInterpreter::compileInModule(Value name, const char
 
 CRD_CODE void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
     ObjString* className = classObj->name;
-    if (methodType == CODE_METHOD_STATIC) classObj = classObj->obj.classObj;
+    if (methodType == (u8)Opcode::METHOD_STATIC) classObj = classObj->obj.classObj;
     Method method;
     if (IS_STRING(methodValue)) {
         method.type = MethodType::METHOD_FOREIGN;
         method.as.foreign = nullptr;
         ObjForeignClass* cls = module->getForeignClass(this, className);
         if (cls != nullptr) {
-            method.as.foreign = cls->getMethod(methodType == CODE_METHOD_STATIC, symbol);
+            method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
         if (method.type != MethodType::METHOD_FOREIGN || method.as.foreign == nullptr) {
             this->fiber->error = ObjString::format(this,
@@ -504,16 +506,90 @@ CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
     #endif
     #if COMPUTED_GOTO
         static void* dispatchTable[] = {
-            #define OPCODE(name, _, __) &&code_##name,
-            #include "opcodes.h"
-            #undef OPCODE
+            &&GOTO_CONSTANT,
+            &&GOTO_NIL,
+            &&GOTO_FALSE,
+            &&GOTO_TRUE,
+            &&GOTO_LOAD_LOCAL_0,
+            &&GOTO_LOAD_LOCAL_1,
+            &&GOTO_LOAD_LOCAL_2,
+            &&GOTO_LOAD_LOCAL_3,
+            &&GOTO_LOAD_LOCAL_4,
+            &&GOTO_LOAD_LOCAL_5,
+            &&GOTO_LOAD_LOCAL_6,
+            &&GOTO_LOAD_LOCAL_7,
+            &&GOTO_LOAD_LOCAL_8,
+            &&GOTO_LOAD_LOCAL,
+            &&GOTO_STORE_LOCAL,
+            &&GOTO_LOAD_UPVALUE,
+            &&GOTO_STORE_UPVALUE,
+            &&GOTO_LOAD_MODULE_VAR,
+            &&GOTO_STORE_MODULE_VAR,
+            &&GOTO_LOAD_FIELD_THIS,
+            &&GOTO_STORE_FIELD_THIS,
+            &&GOTO_LOAD_FIELD,
+            &&GOTO_STORE_FIELD,
+            &&GOTO_POP,
+            &&GOTO_CALL_0,
+            &&GOTO_CALL_1,
+            &&GOTO_CALL_2,
+            &&GOTO_CALL_3,
+            &&GOTO_CALL_4,
+            &&GOTO_CALL_5,
+            &&GOTO_CALL_6,
+            &&GOTO_CALL_7,
+            &&GOTO_CALL_8,
+            &&GOTO_CALL_9,
+            &&GOTO_CALL_10,
+            &&GOTO_CALL_11,
+            &&GOTO_CALL_12,
+            &&GOTO_CALL_13,
+            &&GOTO_CALL_14,
+            &&GOTO_CALL_15,
+            &&GOTO_CALL_16,
+            &&GOTO_SUPER_0,
+            &&GOTO_SUPER_1,
+            &&GOTO_SUPER_2,
+            &&GOTO_SUPER_3,
+            &&GOTO_SUPER_4,
+            &&GOTO_SUPER_5,
+            &&GOTO_SUPER_6,
+            &&GOTO_SUPER_7,
+            &&GOTO_SUPER_8,
+            &&GOTO_SUPER_9,
+            &&GOTO_SUPER_10,
+            &&GOTO_SUPER_11,
+            &&GOTO_SUPER_12,
+            &&GOTO_SUPER_13,
+            &&GOTO_SUPER_14,
+            &&GOTO_SUPER_15,
+            &&GOTO_SUPER_16,
+            &&GOTO_JUMP,
+            &&GOTO_LOOP,
+            &&GOTO_JUMP_IF,
+            &&GOTO_AND,
+            &&GOTO_OR,
+            &&GOTO_CLOSE_UPVALUE,
+            &&GOTO_RETURN,
+            &&GOTO_CLOSURE,
+            &&GOTO_CONSTRUCT,
+            &&GOTO_FOREIGN_CONSTRUCT,
+            &&GOTO_CLASS,
+            &&GOTO_END_CLASS,
+            &&GOTO_FOREIGN_CLASS,
+            &&GOTO_METHOD_INSTANCE,
+            &&GOTO_METHOD_STATIC,
+            &&GOTO_END_MODULE,
+            &&GOTO_IMPORT_MODULE,
+            &&GOTO_IMPORT_VARIABLE,
+            &&GOTO_END
         };
         #define INTERPRET_LOOP DISPATCH();
-        #define CASE_CODE(name) code_##name
+        #define CASE_CODE(name) GOTO_##name
         #define DISPATCH()                                            \
             do {                                                      \
                 DEBUG_TRACE_INSTRUCTIONS_CODE();                      \
-                goto* dispatchTable[instruction = (Code)READ_BYTE()]; \
+                goto* dispatchTable[(u8)(instruction = (Opcode)READ_BYTE())]; \
             } while (false)
     #else
         #define INTERPRET_LOOP               \
@@ -521,11 +597,11 @@ CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
             DEBUG_TRACE_INSTRUCTIONS_CODE(); \
             switch (instruction = (Code)READ_BYTE())
 
-        #define CASE_CODE(name) case CODE_##name
+        #define CASE_CODE(name) case Opcode::##name
         #define DISPATCH() goto loop
     #endif
     LOAD_FRAME();
-    Code instruction;
+    Opcode instruction;
     INTERPRET_LOOP {
         CASE_CODE(LOAD_LOCAL_0) : 
         CASE_CODE(LOAD_LOCAL_1) : 
@@ -536,7 +612,7 @@ CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(LOAD_LOCAL_6) : 
         CASE_CODE(LOAD_LOCAL_7) : 
         CASE_CODE(LOAD_LOCAL_8) : 
-            PUSH(stackStart[instruction - CODE_LOAD_LOCAL_0]);
+            PUSH(stackStart[(u8)instruction - (u8)Opcode::LOAD_LOCAL_0]);
             DISPATCH();
         CASE_CODE(LOAD_LOCAL) : 
             PUSH(stackStart[READ_BYTE()]);
@@ -551,7 +627,7 @@ CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(POP) :  DROP(); DISPATCH();
-        CASE_CODE(NULL) : PUSH(NULL_VAL); DISPATCH();
+        CASE_CODE(NIL) : PUSH(NULL_VAL); DISPATCH();
         CASE_CODE(FALSE) : PUSH(FALSE_VAL); DISPATCH();
         CASE_CODE(TRUE) : PUSH(TRUE_VAL); DISPATCH();
         CASE_CODE(STORE_LOCAL) : 
@@ -590,7 +666,7 @@ CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
             CASE_CODE(CALL_14) : 
             CASE_CODE(CALL_15) : 
             CASE_CODE(CALL_16) :  // Add one for the implicit receiver argument.
-                numArgs = instruction - CODE_CALL_0 + 1;
+                numArgs = (u8)instruction - (u8)Opcode::CALL_0 + 1;
                 symbol = READ_SHORT();
                 // The receiver is the first argument.
                 args = fiber->stackTop - numArgs;
@@ -613,7 +689,7 @@ CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
             CASE_CODE(SUPER_14) : 
             CASE_CODE(SUPER_15) : 
             CASE_CODE(SUPER_16) :  // Add one for the implicit receiver argument.
-                numArgs = instruction - CODE_SUPER_0 + 1;
+                numArgs = (u8) instruction - (u8)Opcode::SUPER_0 + 1;
                 symbol = READ_SHORT();
                 // The receiver is the first argument.
                 args = fiber->stackTop - numArgs;
@@ -861,7 +937,7 @@ CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
             u16 symbol = READ_SHORT();
             ObjClass* classObj = AS_CLASS(PEEK());
             Value method = PEEK2();
-            this->bindMethod(instruction, symbol, fn->module, classObj, method);
+            this->bindMethod((u8)instruction, symbol, fn->module, classObj, method);
             if (fiber->hasError()) RUNTIME_ERROR();
             DROP();
             DROP();
@@ -910,11 +986,11 @@ CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(END) : 
-            // A CODE_END should always be preceded by a CODE_RETURN. If we get here,
+            // A Opcode::END should always be preceded by a Opcode::RETURN. If we get here,
             // the compiler generated wrong code.
             UNREACHABLE();
     }
-    // We should only exit this function from an explicit return from CODE_RETURN
+    // We should only exit this function from an explicit return from Opcode::RETURN
     // or a runtime error.
     UNREACHABLE();
     return LangResult::RUNTIME_ERROR;

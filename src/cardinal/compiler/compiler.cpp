@@ -1,5 +1,7 @@
 #include "compiler.h"
 
+#include "opcodes.h"
+
 #if DEBUG_DUMP_COMPILED_CODE
     #include "utils/debug.h"
 #endif
@@ -49,9 +51,9 @@ CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool is
                 break;
             }
         }
-        this->emit.emitOp(CODE_END_MODULE);
+        this->emit.emitOp(Opcode::END_MODULE);
     }
-    this->emit.emitOp(CODE_RETURN);
+    this->emit.emitOp(Opcode::RETURN);
     // See if there are any implicitly declared module-level variables that never
     // got an explicit definition. They will have values that are numbers
     // indicating the line where the variable was first used.
@@ -75,8 +77,8 @@ CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length)
         return nullptr;
     }
     // Mark the end of the bytecode. Since it may contain multiple early returns,
-    // we can't rely on CODE_RETURN to tell us we're at the end.
-    this->emit.emitOp(CODE_END);
+    // we can't rely on (u8)Opcode::RETURN to tell us we're at the end.
+    this->emit.emitOp(Opcode::END);
     this->emit.fn->bindName(this->obj, debugName, length);
     // In the function that contains this one, load the resulting function object.
     if (this->parent != nullptr) {
@@ -86,7 +88,7 @@ CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length)
         // makes creating a function a little slower, but makes invoking them
         // faster. Given that functions are invoked more often than they are
         // created, this is a win.
-        this->parent->emit.emitShortArg(CODE_CLOSURE, constant);
+        this->parent->emit.emitShortArg(Opcode::CLOSURE, constant);
         // Emit arguments for each upvalue to know whether to capture a local or
         // an upvalue.
         for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
@@ -141,10 +143,10 @@ CRD_CODE void Compiler::statement() {
         this->discardLocals(this->loop->scopeDepth + 1);
         // Emit a placeholder instruction for the jump to the end of the body. When
         // we're done compiling the loop body and know where the end is, we'll
-        // replace these with `CODE_JUMP` instructions with appropriate offsets.
-        // We use `CODE_END` here because that can't occur in the middle of
+        // replace these with `(u8)Opcode::JUMP` instructions with appropriate offsets.
+        // We use `(u8)Opcode::END` here because that can't occur in the middle of
         // bytecode.
-        this->emit.emitJump(CODE_END);
+        this->emit.emitJump(Opcode::END);
     }
     else if (this->parser->match(TOKEN_CONTINUE)) {
         if (this->loop == nullptr) {
@@ -156,7 +158,7 @@ CRD_CODE void Compiler::statement() {
         this->discardLocals(this->loop->scopeDepth + 1);
         // emit a jump back to the top of the loop
         int loopOffset = this->emit.fn->code.count - this->loop->start + 2;
-        this->emit.emitShortArg(CODE_LOOP, loopOffset);
+        this->emit.emitShortArg(Opcode::LOOP, loopOffset);
     }
     else if (this->parser->match(TOKEN_FOR)) {
         ForStatement forstat(this);
@@ -171,7 +173,7 @@ CRD_CODE void Compiler::statement() {
         if (this->parser->peek() == TOKEN_LINE) {
             // If there's no expression after return, initializers should 
             // return 'this' and regular methods should return null
-            Code result = this->isInitializer ? CODE_LOAD_LOCAL_0 : CODE_NULL;
+            Opcode result = this->isInitializer ? Opcode::LOAD_LOCAL_0 : Opcode::NIL;
             this->emit.emitOp(result);
         }
         else {
@@ -181,7 +183,7 @@ CRD_CODE void Compiler::statement() {
             this->expression();
         }
 
-        this->emit.emitOp(CODE_RETURN);
+        this->emit.emitOp(Opcode::RETURN);
     }
     else if (this->parser->match(TOKEN_WHILE)) {
         WhileStatement whilestat(this);
@@ -192,14 +194,14 @@ CRD_CODE void Compiler::statement() {
         this->pushScope();
         if (this->finishBlock()) {
             // Block was an expression, so discard it.
-            this->emit.emitOp(CODE_POP);
+            this->emit.emitOp(Opcode::POP);
         }
         this->popScope();
     }
     else {
         // Expression statement.
         this->expression();
-        this->emit.emitOp(CODE_POP);
+        this->emit.emitOp(Opcode::POP);
     }
 }
 
@@ -257,14 +259,14 @@ CRD_CODE void Compiler::finishBody() {
     bool isExpressionBody = this->finishBlock();
     if (this->isInitializer) {
         // If the initializer body evaluates to a value, discard it.
-        if (isExpressionBody) this->emit.emitOp(CODE_POP);
+        if (isExpressionBody) this->emit.emitOp(Opcode::POP);
         // The receiver is always stored in the first local slot.
-        this->emit.emitOp(CODE_LOAD_LOCAL_0);
+        this->emit.emitOp(Opcode::LOAD_LOCAL_0);
     } else if (!isExpressionBody) {
         // Implicitly return null in statement bodies.
-        this->emit.emitOp(CODE_NULL);
+        this->emit.emitOp(Opcode::NIL);
     }
-    this->emit.emitOp(CODE_RETURN);
+    this->emit.emitOp(Opcode::RETURN);
 }
 
 CRD_CODE int Compiler::addLocal(const char* name, int length) {
@@ -321,8 +323,8 @@ CRD_CODE void Compiler::defineVariable(int symbol) {
     if (this->scopeDepth >= 0) return;
     // It's a module-level variable, so store the value in the module slot and
     // then discard the temporary for the initializer.
-    this->emit.emitShortArg(CODE_STORE_MODULE_VAR, symbol);
-    this->emit.emitOp(CODE_POP);
+    this->emit.emitShortArg(Opcode::STORE_MODULE_VAR, symbol);
+    this->emit.emitOp(Opcode::POP);
 }
 
 CRD_CODE void Compiler::pushScope() {
@@ -332,7 +334,7 @@ CRD_CODE void Compiler::pushScope() {
 CRD_CODE void Compiler::loadCoreVariable(const char* name) {
     int symbol = this->module->variableNames.find(name, strlen(name));
     ASSERT(symbol != -1, "Should have already defined core name.");
-    this->emit.emitShortArg(CODE_LOAD_MODULE_VAR, symbol);
+    this->emit.emitShortArg(Opcode::LOAD_MODULE_VAR, symbol);
 }
 
 CRD_CODE Compiler* Compiler::getEnclosingClassCompiler() {
@@ -415,8 +417,8 @@ CRD_CODE int Compiler::discardLocals(int depth) {
         // goes out of scope on the stack. We use emitByte() and not emitOp() here
         // because we don't want to track that stack effect of these pops since the
         // variables are still in scope after the break.
-        if (this->locals[local].isUpvalue) this->emit.emitByte(CODE_CLOSE_UPVALUE);
-        else this->emit.emitByte(CODE_POP);
+        if (this->locals[local].isUpvalue) this->emit.emitByte((u8)Opcode::CLOSE_UPVALUE);
+        else this->emit.emitByte((u8)Opcode::POP);
         local--;
     }
     return this->numLocals - local - 1;
@@ -501,44 +503,44 @@ CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
     int ip = 0;
     int constant = 0;
     for (;;) {
-        Code instruction = (Code)fn->code.data[ip];
+        Opcode instruction = (Opcode)fn->code.data[ip];
         switch (instruction) {
-            case CODE_LOAD_FIELD:
-            case CODE_STORE_FIELD:
-            case CODE_LOAD_FIELD_THIS:
-            case CODE_STORE_FIELD_THIS:
+            case Opcode::LOAD_FIELD:
+            case Opcode::STORE_FIELD:
+            case Opcode::LOAD_FIELD_THIS:
+            case Opcode::STORE_FIELD_THIS:
                 // Shift this class's fields down past the inherited ones. We don't
                 // check for overflow here because we'll see if the number of fields
                 // overflows when the subclass is created.
                 fn->code.data[ip + 1] += classObj->superclass->numFields;
                 break;
-            case CODE_SUPER_0:
-            case CODE_SUPER_1:
-            case CODE_SUPER_2:
-            case CODE_SUPER_3:
-            case CODE_SUPER_4:
-            case CODE_SUPER_5:
-            case CODE_SUPER_6:
-            case CODE_SUPER_7:
-            case CODE_SUPER_8:
-            case CODE_SUPER_9:
-            case CODE_SUPER_10:
-            case CODE_SUPER_11:
-            case CODE_SUPER_12:
-            case CODE_SUPER_13:
-            case CODE_SUPER_14:
-            case CODE_SUPER_15:
-            case CODE_SUPER_16:
+            case Opcode::SUPER_0:
+            case Opcode::SUPER_1:
+            case Opcode::SUPER_2:
+            case Opcode::SUPER_3:
+            case Opcode::SUPER_4:
+            case Opcode::SUPER_5:
+            case Opcode::SUPER_6:
+            case Opcode::SUPER_7:
+            case Opcode::SUPER_8:
+            case Opcode::SUPER_9:
+            case Opcode::SUPER_10:
+            case Opcode::SUPER_11:
+            case Opcode::SUPER_12:
+            case Opcode::SUPER_13:
+            case Opcode::SUPER_14:
+            case Opcode::SUPER_15:
+            case Opcode::SUPER_16:
                 // Fill in the constant slot with a reference to the superclass.
                 constant = (fn->code.data[ip + 3] << 8) | fn->code.data[ip + 4];
                 fn->constants.data[constant] = OBJ_VAL(classObj->superclass);
                 break;
-            case CODE_CLOSURE:
+            case Opcode::CLOSURE:
                 // Bind the nested closure too.
                 constant = (fn->code.data[ip + 1] << 8) | fn->code.data[ip + 2];
                 Compiler::bindMethodCode(classObj, AS_FN(fn->constants.data[constant]));
                 break;
-            case CODE_END:
+            case Opcode::END:
                 return;
             default:
                 // Other instructions are unaffected, so just skip over them.
