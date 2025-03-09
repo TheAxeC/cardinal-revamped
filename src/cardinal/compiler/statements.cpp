@@ -45,13 +45,13 @@ CRD_CODE void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
 CRD_CODE void signature_mixed(GrammarRule* rule, Signature* sign) {
     sign->type = SIG_GETTER;
     // If there is a parameter, it's an infix operator, otherwise it's unary.
-    if (rule->parser->match(TOKEN_LEFT_PAREN)) {
+    if (rule->parser->match(TokenType::LEFT_PAREN)) {
         // Add the RHS parameter.
         sign->type = SIG_METHOD;
         sign->arity = 1;
         // Parse the parameter name.
         rule->comp->declareNamedVariable();
-        rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
+        rule->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after parameter name.");
     }
 }
 
@@ -60,9 +60,9 @@ CRD_CODE void signature_infix(GrammarRule* rule, Signature* sign) {
     sign->type = SIG_METHOD;
     sign->arity = 1;
     // Parse the parameter name.
-    rule->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after operator name.");
+    rule->parser->consume(TokenType::LEFT_PAREN, "Expect '(' after operator name.");
     rule->comp->declareNamedVariable();
-    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
+    rule->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after parameter name.");
 }
 
 CRD_CODE void signature_unary(GrammarRule* rule, Signature* sign) {
@@ -72,7 +72,7 @@ CRD_CODE void signature_unary(GrammarRule* rule, Signature* sign) {
 
 CRD_CODE void prefix_constant(GrammarRule* rule, bool canAssign, Opcode code) {
     Token* prev = rule->parser->previous;
-    if (prev->type == TOKEN_NUMBER || prev->type == TOKEN_STRING) rule->comp->emit.emitConstant(prev->value);
+    if (prev->type == TokenType::NUMBER || prev->type == TokenType::STRING) rule->comp->emit.emitConstant(prev->value);
     else rule->comp->emit.emitOp(code);
 }
 
@@ -90,7 +90,7 @@ CRD_CODE void infix_conditional(GrammarRule* rule, bool canAssign) {
     int ifJump = rule->comp->emit.emitJump(Opcode::JUMP_IF);
     // Compile the then branch.
     rule->comp->parsePrecedence(PREC_CONDITIONAL);
-    rule->parser->consume(TOKEN_COLON, "Expect ':' after then branch of conditional operator.");
+    rule->parser->consume(TokenType::COLON, "Expect ':' after then branch of conditional operator.");
     rule->parser->ignoreNewlines();
     // Jump over the else branch when the if branch is taken.
     int elseJump = rule->comp->emit.emitJump(Opcode::JUMP);
@@ -103,14 +103,14 @@ CRD_CODE void infix_conditional(GrammarRule* rule, bool canAssign) {
 
 CRD_CODE void infix_call(GrammarRule* rule, bool canAssign) {
     rule->parser->ignoreNewlines();
-    rule->parser->consume(TOKEN_NAME, "Expect method name after '.'.");
+    rule->parser->consume(TokenType::NAME, "Expect method name after '.'.");
     Signature::namedCall(rule->comp, canAssign, Opcode::CALL_0);
 }
 
 // A parenthesized expression.
 CRD_CODE void prefix_grouping(GrammarRule* rule, bool canAssign) {
     rule->comp->expression();
-    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after expression.");
+    rule->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after expression.");
 }
 
 CRD_CODE void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
@@ -121,12 +121,12 @@ CRD_CODE void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
     do {
         rule->parser->ignoreNewlines();
         // Stop if we hit the end of the list.
-        TokenType type = isList ? TOKEN_RIGHT_BRACKET : TOKEN_RIGHT_BRACE;
+        TokenType type = isList ? TokenType::RIGHT_BRACKET : TokenType::RIGHT_BRACE;
         if (rule->parser->peek() == type) break;
         if (!isList) {
             // The key.
             rule->comp->parsePrecedence(PREC_UNARY);
-            rule->parser->consume(TOKEN_COLON, "Expect ':' after map key.");
+            rule->parser->consume(TokenType::COLON, "Expect ':' after map key.");
             rule->parser->ignoreNewlines();
         }
         // The element or value
@@ -134,11 +134,11 @@ CRD_CODE void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
         const char* addCore = isList ? "addCore_(_)" : "addCore_(_,_)";
         int coreLen = isList ? 11 : 13;
         rule->comp->emit.callMethod(isList ? 1 : 2, addCore, coreLen);
-    } while (rule->parser->match(TOKEN_COMMA));
+    } while (rule->parser->match(TokenType::COMMA));
 
     // Allow newlines before the closing ']'.
     rule->parser->ignoreNewlines();
-    TokenType type = isList ? TOKEN_RIGHT_BRACKET : TOKEN_RIGHT_BRACE;
+    TokenType type = isList ? TokenType::RIGHT_BRACKET : TokenType::RIGHT_BRACE;
     const char* mess = isList ? "Expect ']' after list elements." : "Expect '}' after map entries.";
     rule->parser->consume(type, mess);
 }
@@ -148,9 +148,9 @@ CRD_CODE void infix_listmap(GrammarRule* rule, bool canAssign) {
     Signature signature = { "", 0, SIG_SUBSCRIPT, 0, rule->comp };
     // Parse the argument list.
     signature.finishArgOrParamList(true);
-    rule->parser->consume(TOKEN_RIGHT_BRACKET, "Expect ']' after arguments.");
+    rule->parser->consume(TokenType::RIGHT_BRACKET, "Expect ']' after arguments.");
     rule->parser->allowLineBeforeDot();
-    if (canAssign && rule->parser->match(TOKEN_EQ)) {
+    if (canAssign && rule->parser->match(TokenType::EQ)) {
         signature.type = SIG_SUBSCRIPT_SETTER;
         // Compile the assigned value.
         signature.validateNumParameters(++signature.arity);
@@ -166,20 +166,20 @@ CRD_CODE void signature_listmap(GrammarRule* rule, Signature* sign) {
     sign->length = 0;
     // Parse the parameters inside the subscript.
     sign->finishArgOrParamList(false);
-    rule->parser->consume(TOKEN_RIGHT_BRACKET, "Expect ']' after parameters.");
+    rule->parser->consume(TokenType::RIGHT_BRACKET, "Expect ']' after parameters.");
     sign->maybeSetter();
 }
 
 CRD_CODE void signature_constructor(GrammarRule* rule, Signature* sign) {
-    rule->parser->consume(TOKEN_NAME, "Expect constructor name after 'construct'.");
+    rule->parser->consume(TokenType::NAME, "Expect constructor name after 'construct'.");
     // Capture the name.
     *sign = Signature(rule->comp, SIG_INITIALIZER);
-    if (rule->parser->match( TOKEN_EQ)) rule->parser->parseError("A constructor cannot be a setter.");
-    if (!rule->parser->match(TOKEN_LEFT_PAREN)) rule->parser->parseError("A constructor cannot be a getter.");
-    else if (rule->parser->match(TOKEN_RIGHT_PAREN)) return;
+    if (rule->parser->match( TokenType::EQ)) rule->parser->parseError("A constructor cannot be a setter.");
+    if (!rule->parser->match(TokenType::LEFT_PAREN)) rule->parser->parseError("A constructor cannot be a getter.");
+    else if (rule->parser->match(TokenType::RIGHT_PAREN)) return;
     else {
         sign->finishArgOrParamList(false);
-        rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
+        rule->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after parameters.");
     }
 }
 
@@ -188,9 +188,9 @@ CRD_CODE void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSupe
     if (enclosingClassComp == nullptr) rule->parser->parseError(isSuper ? "Cannot use 'super' outside of a method." :  "Cannot use 'this' outside of a method.");
     rule->comp->loadThis();
     // See if it's a named super call, or an unnamed one.
-    if (isSuper && rule->parser->match(TOKEN_DOT)) {
+    if (isSuper && rule->parser->match(TokenType::DOT)) {
         // Compile the superclass call.
-        rule->parser->consume(TOKEN_NAME, "Expect method name after 'super.'.");
+        rule->parser->consume(TokenType::NAME, "Expect method name after 'super.'.");
         Signature::namedCall(rule->comp, canAssign, Opcode::SUPER_0);
     } else if (isSuper && enclosingClassComp != nullptr) {
         // No explicit name, so use the name of the enclosing method. Make sure we
@@ -218,7 +218,7 @@ CRD_CODE void prefix_field(GrammarRule* rule, bool canAssign) {
     }
     // If there's an "=" after a field name, it's an assignment.
     bool isLoad = true;
-    if (canAssign && rule->parser->match(TOKEN_EQ)) {
+    if (canAssign && rule->parser->match(TokenType::EQ)) {
         // Compile the right-hand side.
         rule->comp->expression();
         isLoad = false;
@@ -293,15 +293,16 @@ CRD_CODE void signature_name(GrammarRule* rule, Signature* signature) {
     // If it's a setter, it can't also have a parameter list.
     if (signature->maybeSetter()) return;
     // The parameter list is optional.
-    if (!rule->parser->match(TOKEN_LEFT_PAREN)) return;
+    if (!rule->parser->match(TokenType::LEFT_PAREN)) return;
     signature->type = SIG_METHOD;
     // Allow new line before an empty argument list
     rule->parser->ignoreNewlines();
     // Allow an empty parameter list.
-    if (rule->parser->match(TOKEN_RIGHT_PAREN)) return;
+    if (rule->parser->match(TokenType::RIGHT_PAREN)) return;
     signature->finishArgOrParamList(false);
-    rule->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameters.");
+    rule->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after parameters.");
 }
+
 
 // A string literal that contains interpolated expressions.
 // Interpolation is syntactic sugar for calling ".join()" on a list. So the
@@ -322,9 +323,9 @@ CRD_CODE static void stringInterpolation(GrammarRule* rule, bool canAssign) {
         rule->comp->expression();
         rule->comp->emit.callMethod(1, "addCore_(_)", 11);
         rule->parser->ignoreNewlines();
-    } while (rule->parser->match(TOKEN_INTERPOLATION));
+    } while (rule->parser->match(TokenType::INTERPOLATION));
     // The trailing string part.
-    rule->parser->consume(TOKEN_STRING, "Expect end of string interpolation.");
+    rule->parser->consume(TokenType::STRING, "Expect end of string interpolation.");
     rule->comp->emit.emitConstant(rule->parser->previous->value);
     rule->comp->emit.callMethod(1, "addCore_(_)", 11);
     // The list of interpolated parts.
@@ -357,74 +358,74 @@ CRD_CODE static GrammarRule makeOperator(const char* name) {
 }
 
 CRD_CODE GrammarRule GrammarRule::rules[] = {
-        /* TOKEN_LEFT_PAREN    */ makePrefix(prefix_grouping),
-        /* TOKEN_RIGHT_PAREN   */ GrammarRule(),
-        /* TOKEN_LEFT_BRACKET  */ GrammarRule(
+        /* TokenType::LEFT_PAREN    */ makePrefix(prefix_grouping),
+        /* TokenType::RIGHT_PAREN   */ GrammarRule(),
+        /* TokenType::LEFT_BRACKET  */ GrammarRule(
             [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, true); }, 
                 infix_listmap, signature_listmap, PREC_CALL, nullptr),
-        /* TOKEN_RIGHT_BRACKET */ GrammarRule(),
-        /* TOKEN_LEFT_BRACE    */ makePrefix(
+        /* TokenType::RIGHT_BRACKET */ GrammarRule(),
+        /* TokenType::LEFT_BRACE    */ makePrefix(
             [](GrammarRule* rule, bool canAssign) { prefix_listmap(rule, canAssign, false); }
         ),
-        /* TOKEN_RIGHT_BRACE   */ GrammarRule(),
-        /* TOKEN_COLON         */ GrammarRule(),
-        /* TOKEN_DOT           */ makeInfix(PREC_CALL, infix_call),
-        /* TOKEN_DOTDOT        */ makeInfixOperator(PREC_RANGE, ".."),
-        /* TOKEN_DOTDOTDOT     */ makeInfixOperator(PREC_RANGE, "..."),
-        /* TOKEN_COMMA         */ GrammarRule(),
-        /* TOKEN_STAR          */ makeInfixOperator(PREC_FACTOR, "*"),
-        /* TOKEN_SLASH         */ makeInfixOperator(PREC_FACTOR, "/"),
-        /* TOKEN_PERCENT       */ makeInfixOperator(PREC_FACTOR, "%"),
-        /* TOKEN_HASH          */ GrammarRule(),
-        /* TOKEN_PLUS          */ makeInfixOperator(PREC_TERM, "+"),
-        /* TOKEN_MINUS         */ makeOperator("-"),
-        /* TOKEN_LTLT          */ makeInfixOperator(PREC_BITWISE_SHIFT, "<<"),
-        /* TOKEN_GTGT          */ makeInfixOperator(PREC_BITWISE_SHIFT, ">>"),
-        /* TOKEN_PIPE          */ makeInfixOperator(PREC_BITWISE_OR, "|"),
-        /* TOKEN_PIPEPIPE      */ makeInfix(PREC_LOGICAL_OR, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, Opcode::OR); }),
-        /* TOKEN_CARET         */ makeInfixOperator(PREC_BITWISE_XOR, "^"),
-        /* TOKEN_AMP           */ makeInfixOperator(PREC_BITWISE_AND, "&"),
-        /* TOKEN_AMPAMP        */ makeInfix(PREC_LOGICAL_AND, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, Opcode::AND); }),
-        /* TOKEN_BANG          */ makePrefixOperator("!"),
-        /* TOKEN_TILDE         */ makePrefixOperator("~"),
-        /* TOKEN_QUESTION      */ makeInfix(PREC_ASSIGNMENT, infix_conditional),
-        /* TOKEN_EQ            */ GrammarRule(),
-        /* TOKEN_LT            */ makeInfixOperator(PREC_COMPARISON, "<"),
-        /* TOKEN_GT            */ makeInfixOperator(PREC_COMPARISON, ">"),
-        /* TOKEN_LTEQ          */ makeInfixOperator(PREC_COMPARISON, "<="),
-        /* TOKEN_GTEQ          */ makeInfixOperator(PREC_COMPARISON, ">="),
-        /* TOKEN_EQEQ          */ makeInfixOperator(PREC_EQUALITY, "=="),
-        /* TOKEN_BANGEQ        */ makeInfixOperator(PREC_EQUALITY, "!="),
-        /* TOKEN_BREAK         */ GrammarRule(),
-        /* TOKEN_CONTINUE      */ GrammarRule(),
-        /* TOKEN_CLASS         */ GrammarRule(),
-        /* TOKEN_CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, PREC_NONE, nullptr),
-        /* TOKEN_ELSE          */ GrammarRule(),
-        /* TOKEN_FALSE         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::FALSE); }),
-        /* TOKEN_FOR           */ GrammarRule(),
-        /* TOKEN_FOREIGN       */ GrammarRule(),
-        /* TOKEN_IF            */ GrammarRule(),
-        /* TOKEN_IMPORT        */ GrammarRule(),
-        /* TOKEN_AS            */ GrammarRule(),
-        /* TOKEN_IN            */ GrammarRule(),
-        /* TOKEN_IS            */ makeInfixOperator(PREC_IS, "is"),
-        /* TOKEN_NULL          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::NIL); }),
-        /* TOKEN_RETURN        */ GrammarRule(),
-        /* TOKEN_STATIC        */ GrammarRule(),
-        /* TOKEN_SUPER         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, true); }),
-        /* TOKEN_THIS          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, false); }),
-        /* TOKEN_TRUE          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::TRUE); }),
-        /* TOKEN_VAR           */ GrammarRule(),
-        /* TOKEN_WHILE         */ GrammarRule(),
-        /* TOKEN_FIELD         */ makePrefix(prefix_field),
-        /* TOKEN_STATIC_FIELD  */ makePrefix(prefix_staticfield),
-        /* TOKEN_NAME          */ GrammarRule(prefix_name, nullptr, signature_name, PREC_NONE, nullptr),
-        /* TOKEN_NUMBER        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::CONSTANT); }),
-        /* TOKEN_STRING        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::CONSTANT); }),
-        /* TOKEN_INTERPOLATION */ makePrefix(stringInterpolation),
-        /* TOKEN_LINE          */ GrammarRule(),
-        /* TOKEN_ERROR         */ GrammarRule(),
-        /* TOKEN_EOF           */ GrammarRule()};
+        /* TokenType::RIGHT_BRACE   */ GrammarRule(),
+        /* TokenType::COLON         */ GrammarRule(),
+        /* TokenType::DOT           */ makeInfix(PREC_CALL, infix_call),
+        /* TokenType::DOTDOT        */ makeInfixOperator(PREC_RANGE, ".."),
+        /* TokenType::DOTDOTDOT     */ makeInfixOperator(PREC_RANGE, "..."),
+        /* TokenType::COMMA         */ GrammarRule(),
+        /* TokenType::STAR          */ makeInfixOperator(PREC_FACTOR, "*"),
+        /* TokenType::SLASH         */ makeInfixOperator(PREC_FACTOR, "/"),
+        /* TokenType::PERCENT       */ makeInfixOperator(PREC_FACTOR, "%"),
+        /* TokenType::HASH          */ GrammarRule(),
+        /* TokenType::PLUS          */ makeInfixOperator(PREC_TERM, "+"),
+        /* TokenType::MINUS         */ makeOperator("-"),
+        /* TokenType::LTLT          */ makeInfixOperator(PREC_BITWISE_SHIFT, "<<"),
+        /* TokenType::GTGT          */ makeInfixOperator(PREC_BITWISE_SHIFT, ">>"),
+        /* TokenType::PIPE          */ makeInfixOperator(PREC_BITWISE_OR, "|"),
+        /* TokenType::PIPEPIPE      */ makeInfix(PREC_LOGICAL_OR, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, Opcode::OR); }),
+        /* TokenType::CARET         */ makeInfixOperator(PREC_BITWISE_XOR, "^"),
+        /* TokenType::AMP           */ makeInfixOperator(PREC_BITWISE_AND, "&"),
+        /* TokenType::AMPAMP        */ makeInfix(PREC_LOGICAL_AND, [](GrammarRule* rule, bool canAssign) { infix_logical(rule, canAssign, Opcode::AND); }),
+        /* TokenType::BANG          */ makePrefixOperator("!"),
+        /* TokenType::TILDE         */ makePrefixOperator("~"),
+        /* TokenType::QUESTION      */ makeInfix(PREC_ASSIGNMENT, infix_conditional),
+        /* TokenType::EQ            */ GrammarRule(),
+        /* TokenType::LT            */ makeInfixOperator(PREC_COMPARISON, "<"),
+        /* TokenType::GT            */ makeInfixOperator(PREC_COMPARISON, ">"),
+        /* TokenType::LTEQ          */ makeInfixOperator(PREC_COMPARISON, "<="),
+        /* TokenType::GTEQ          */ makeInfixOperator(PREC_COMPARISON, ">="),
+        /* TokenType::EQEQ          */ makeInfixOperator(PREC_EQUALITY, "=="),
+        /* TokenType::BANGEQ        */ makeInfixOperator(PREC_EQUALITY, "!="),
+        /* TokenType::BREAK         */ GrammarRule(),
+        /* TokenType::CONTINUE      */ GrammarRule(),
+        /* TokenType::CLASS         */ GrammarRule(),
+        /* TokenType::CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, PREC_NONE, nullptr),
+        /* TokenType::ELSE          */ GrammarRule(),
+        /* TokenType::FALSE         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::FALSE); }),
+        /* TokenType::FOR           */ GrammarRule(),
+        /* TokenType::FOREIGN       */ GrammarRule(),
+        /* TokenType::IF            */ GrammarRule(),
+        /* TokenType::IMPORT        */ GrammarRule(),
+        /* TokenType::AS            */ GrammarRule(),
+        /* TokenType::IN            */ GrammarRule(),
+        /* TokenType::IS            */ makeInfixOperator(PREC_IS, "is"),
+        /* TokenType::NULL          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::NIL); }),
+        /* TokenType::RETURN        */ GrammarRule(),
+        /* TokenType::STATIC        */ GrammarRule(),
+        /* TokenType::SUPER         */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, true); }),
+        /* TokenType::THIS          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_classkeyword(rule, canAssign, false); }),
+        /* TokenType::TRUE          */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::TRUE); }),
+        /* TokenType::VAR           */ GrammarRule(),
+        /* TokenType::WHILE         */ GrammarRule(),
+        /* TokenType::FIELD         */ makePrefix(prefix_field),
+        /* TokenType::STATIC_FIELD  */ makePrefix(prefix_staticfield),
+        /* TokenType::NAME          */ GrammarRule(prefix_name, nullptr, signature_name, PREC_NONE, nullptr),
+        /* TokenType::NUMBER        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::CONSTANT); }),
+        /* TokenType::STRING        */ makePrefix([](GrammarRule* rule, bool canAssign) { prefix_constant(rule, canAssign, Opcode::CONSTANT); }),
+        /* TokenType::LINE          */ GrammarRule(),
+        /* TokenType::INTERPOLATION */ makePrefix(stringInterpolation),
+        /* TokenType::ERROR         */ GrammarRule(),
+        /* TokenType::EOF           */ GrammarRule()};
 
 /************************************************************************
  * STATEMENTS & DEFINITIONS
@@ -437,15 +438,15 @@ CRD_CODE Statement::Statement(Compiler* compiler) {
 
 CRD_CODE void IfStatement::compile() {
     // Compile the condition.
-    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'if'.");
+    this->compiler->parser->consume(TokenType::LEFT_PAREN, "Expect '(' after 'if'.");
     this->compiler->expression();
-    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after if condition.");
+    this->compiler->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after if condition.");
     // Jump to the else branch if the condition is false.
     int ifJump = this->compiler->emit.emitJump(Opcode::JUMP_IF);
     // Compile the then branch.
     this->compiler->statement();
     // Compile the else branch if there is one.
-    if (this->compiler->parser->match(TOKEN_ELSE)) {
+    if (this->compiler->parser->match(TokenType::ELSE)) {
         // Jump over the else branch when the if branch is taken.
         int elseJump = this->compiler->emit.emitJump(Opcode::JUMP);
         this->compiler->emit.patchJump(ifJump);
@@ -501,9 +502,9 @@ CRD_CODE void Loop::endLoop() {
 
 CRD_CODE void WhileStatement::compile() {
     this->startLoop();
-    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'while'.");
+    this->compiler->parser->consume(TokenType::LEFT_PAREN, "Expect '(' after 'while'.");
     this->compiler->expression();
-    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after while condition.");
+    this->compiler->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after while condition.");
     this->testExitLoop();
     this->loopBody();
     this->endLoop();
@@ -512,12 +513,12 @@ CRD_CODE void WhileStatement::compile() {
 CRD_CODE void ForStatement::compile() {
     // Create a scope for the hidden local variables used for the iterator.
     this->compiler->pushScope();
-    this->compiler->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after 'for'.");
-    this->compiler->parser->consume(TOKEN_NAME, "Expect for loop variable name.");
+    this->compiler->parser->consume(TokenType::LEFT_PAREN, "Expect '(' after 'for'.");
+    this->compiler->parser->consume(TokenType::NAME, "Expect for loop variable name.");
     // Remember the name of the loop variable.
     const char* name = this->compiler->parser->previous->start;
     int nameLength = this->compiler->parser->previous->length;
-    this->compiler->parser->consume(TOKEN_IN, "Expect 'in' after loop variable.");
+    this->compiler->parser->consume(TokenType::IN, "Expect 'in' after loop variable.");
     this->compiler->parser->ignoreNewlines();
     // Evaluate the sequence expression and store it in a hidden local variable.
     // The space in the variable name ensures it won't collide with a user-defined
@@ -534,7 +535,7 @@ CRD_CODE void ForStatement::compile() {
     // Create another hidden local for the iterator object.
     this->compiler->emit.emitOp(Opcode::NIL);
     int iterSlot = this->compiler->addLocal("iter ", 5);
-    this->compiler->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after loop expression.");
+    this->compiler->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after loop expression.");
     this->startLoop();
     // Advance the iterator by calling the ".iterate" method on the sequence.
     this->compiler->emit.loadLocal(seqSlot);
@@ -562,10 +563,10 @@ CRD_CODE void ForStatement::compile() {
 CRD_CODE void VariableDefinition::compile() {
     // Grab its name, but don't declare it yet. A (local) variable shouldn't be
     // in scope in its own initializer.
-    this->compiler->parser->consume(TOKEN_NAME, "Expect variable name.");
+    this->compiler->parser->consume(TokenType::NAME, "Expect variable name.");
     Token nameToken = *this->compiler->parser->previous;
     // Compile the initializer.
-    if (this->compiler->parser->match(TOKEN_EQ)) {
+    if (this->compiler->parser->match(TokenType::EQ)) {
         this->compiler->parser->ignoreNewlines();
         this->compiler->expression();
     }
@@ -580,18 +581,18 @@ CRD_CODE void VariableDefinition::compile() {
 
 CRD_CODE void ImportDefinition::compile() {
     this->compiler->parser->ignoreNewlines();
-    this->compiler->parser->consume(TOKEN_STRING, "Expect a string after 'import'.");
+    this->compiler->parser->consume(TokenType::STRING, "Expect a string after 'import'.");
     int moduleConstant = this->compiler->emit.addConstant(this->compiler->parser->previous->value);
     // Load the module.
     this->compiler->emit.emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
     // Discard the unused result value from calling the module body's closure.
     this->compiler->emit.emitOp(Opcode::POP);
     // The for clause is optional.
-    if (!this->compiler->parser->match(TOKEN_FOR)) return;
+    if (!this->compiler->parser->match(TokenType::FOR)) return;
     // Compile the comma-separated list of variables to import.
     do {
         this->compiler->parser->ignoreNewlines();
-        this->compiler->parser->consume(TOKEN_NAME, "Expect variable name.");
+        this->compiler->parser->consume(TokenType::NAME, "Expect variable name.");
         // We need to hold onto the source variable,
         // in order to reference it in the import later
         Token* sourceVariableToken = this->compiler->parser->previous;
@@ -600,7 +601,7 @@ CRD_CODE void ImportDefinition::compile() {
         int sourceVariableConstant = this->compiler->emit.addConstant(obj);
         // Store the symbol we care about for the variable
         int slot = -1;
-        if (this->compiler->parser->match(TOKEN_AS)) {
+        if (this->compiler->parser->match(TokenType::AS)) {
             // import "module" for Source as Dest
             // Use 'Dest' as the name by declaring a new variable for it.
             // This parses a name after the 'as' and defines it.
@@ -614,7 +615,7 @@ CRD_CODE void ImportDefinition::compile() {
         this->compiler->emit.emitShortArg(Opcode::IMPORT_VARIABLE, sourceVariableConstant);
         // Store the result in the variable here.
         this->compiler->defineVariable(slot);
-    } while (this->compiler->parser->match(TOKEN_COMMA));
+    } while (this->compiler->parser->match(TokenType::COMMA));
 }
 
 CRD_CODE void ClassDefinition::compile() {
@@ -628,7 +629,7 @@ CRD_CODE void ClassDefinition::compile() {
     this->compiler->emit.emitConstant(obj);
     // Load the superclass (if there is one).
     // Implicitly inherit from Object.
-    if (this->compiler->parser->match(TOKEN_IS)) {
+    if (this->compiler->parser->match(TokenType::IS)) {
         this->compiler->parsePrecedence(PREC_CALL);
     } else this->compiler->loadCoreVariable("Object");
     // Store a placeholder for the number of fields argument. We don't know the
@@ -667,12 +668,12 @@ CRD_CODE void ClassDefinition::compile() {
     classInfo.staticMethods.init();
     compiler->enclosingClass = &classInfo;
     // Compile the method definitions.
-    this->compiler->parser->consume(TOKEN_LEFT_BRACE, "Expect '{' after class declaration.");
+    this->compiler->parser->consume(TokenType::LEFT_BRACE, "Expect '{' after class declaration.");
     this->compiler->parser->matchLine();
-    while (!this->compiler->parser->match(TOKEN_RIGHT_BRACE)) {
+    while (!this->compiler->parser->match(TokenType::RIGHT_BRACE)) {
         if (!this->method(classVariable)) break;
         // Don't require a newline after the last definition.
-        if (this->compiler->parser->match(TOKEN_RIGHT_BRACE)) break;
+        if (this->compiler->parser->match(TokenType::RIGHT_BRACE)) break;
         this->compiler->parser->consumeLine("Expect newline after definition in class.");
     }
     // If any attributes are present,
@@ -745,8 +746,8 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
     if (this->compiler->parser->matchAttribute(this->compiler)) {
         return this->method(classVariable);
     }
-    bool isForeignMethod = this->compiler->parser->match(TOKEN_FOREIGN);
-    bool isStatic = this->compiler->parser->match(TOKEN_STATIC);
+    bool isForeignMethod = this->compiler->parser->match(TokenType::FOREIGN);
+    bool isStatic = this->compiler->parser->match(TokenType::STATIC);
     compiler->enclosingClass->inStatic = isStatic;
     GrammarRule* signatureFn = this->compiler->getRule(this->compiler->parser->current->type);
     this->compiler->parser->nextToken();
@@ -784,7 +785,7 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
         // any more.
         methodCompiler.obj->compiler = methodCompiler.parent;
     } else {
-        this->compiler->parser->consume(TOKEN_LEFT_BRACE, "Expect '{' to begin method body.");
+        this->compiler->parser->consume(TokenType::LEFT_BRACE, "Expect '{' to begin method body.");
         methodCompiler.finishBody();
         methodCompiler.finalizeCompilation(fullSignature, length);
     }

@@ -23,28 +23,28 @@ static bool isDigit(char c) {
 
 // The table of reserved words and their associated token types.
 CRD_CODE const Keyword Lexer::keywords[] = {
-    {"break", 5, TOKEN_BREAK},
-    {"continue", 8, TOKEN_CONTINUE},
-    {"class", 5, TOKEN_CLASS},
-    {"construct", 9, TOKEN_CONSTRUCT},
-    {"else", 4, TOKEN_ELSE},
-    {"false", 5, TOKEN_FALSE},
-    {"for", 3, TOKEN_FOR},
-    {"foreign", 7, TOKEN_FOREIGN},
-    {"if", 2, TOKEN_IF},
-    {"import", 6, TOKEN_IMPORT},
-    {"as", 2, TOKEN_AS},
-    {"in", 2, TOKEN_IN},
-    {"is", 2, TOKEN_IS},
-    {"null", 4, TOKEN_NULL},
-    {"return", 6, TOKEN_RETURN},
-    {"static", 6, TOKEN_STATIC},
-    {"super", 5, TOKEN_SUPER},
-    {"this", 4, TOKEN_THIS},
-    {"true", 4, TOKEN_TRUE},
-    {"var", 3, TOKEN_VAR},
-    {"while", 5, TOKEN_WHILE},
-    {NULL, 0, TOKEN_EOF}  // Sentinel to mark the end of the array.
+    {"break", 5, TokenType::BREAK},
+    {"continue", 8, TokenType::CONTINUE},
+    {"class", 5, TokenType::CLASS},
+    {"construct", 9, TokenType::CONSTRUCT},
+    {"else", 4, TokenType::ELSE},
+    {"false", 5, TokenType::FALSE},
+    {"for", 3, TokenType::FOR},
+    {"foreign", 7, TokenType::FOREIGN},
+    {"if", 2, TokenType::IF},
+    {"import", 6, TokenType::IMPORT},
+    {"as", 2, TokenType::AS},
+    {"in", 2, TokenType::IN},
+    {"is", 2, TokenType::IS},
+    {"null", 4, TokenType::NIL},
+    {"return", 6, TokenType::RETURN},
+    {"static", 6, TokenType::STATIC},
+    {"super", 5, TokenType::SUPER},
+    {"this", 4, TokenType::THIS},
+    {"true", 4, TokenType::TRUE},
+    {"var", 3, TokenType::VAR},
+    {"while", 5, TokenType::WHILE},
+    {NULL, 0, TokenType::TOKEN_EOF}  // Sentinel to mark the end of the array.
 };
 
 CRD_CODE Lexer::Lexer(CardinalInterpreter* manager, ObjModule* module, const char* source, bool printErrors): module(module), source(source), tokenStart(source), currentChar(source), vm(manager), printErrors(printErrors) {
@@ -72,7 +72,7 @@ CRD_CODE void Lexer::makeToken(TokenType type) {
     this->next.length = (int)(this->currentChar - this->tokenStart);
     this->next.line = this->currentLine;
     // Make line tokens appear on the line containing the "\n".
-    if (this->next.type == TOKEN_LINE) this->next.line--;
+    if (this->next.type == TokenType::LINE) this->next.line--;
 }
 
 CRD_CODE void Lexer::twoCharToken(char c, TokenType two, TokenType one) {
@@ -127,7 +127,7 @@ CRD_CODE void Lexer::makeNumber(bool isHex) {
     }
     // We don't check that the entire token is consumed after calling strtoll()
     // or strtod() because we've already scanned it ourselves and know it's valid.
-    this->makeToken(TOKEN_NUMBER);
+    this->makeToken(TokenType::NUMBER);
 }
 
 CRD_CODE void Lexer::readHexNumber() {
@@ -211,7 +211,7 @@ CRD_CODE void Lexer::readUnicodeEscape(Buffer<u8>* string, int length) {
 CRD_CODE void Lexer::readRawString() {
     Buffer<u8> string;
     string.init();
-    TokenType type = TOKEN_STRING;
+    TokenType type = TokenType::STRING;
     // consume the second and third "
     this->nextChar();
     this->nextChar();
@@ -266,7 +266,7 @@ CRD_CODE void Lexer::readRawString() {
 // Finishes lexing a string literal.
 CRD_CODE void Lexer::readString() {
     Buffer<u8> string;
-    TokenType type = TOKEN_STRING;
+    TokenType type = TokenType::STRING;
     string.init();
     for (;;) {
         char c = this->nextChar();
@@ -283,7 +283,7 @@ CRD_CODE void Lexer::readString() {
             if (this->numParens < Lexer::MAX_INTERPOLATION_NESTING) {
                 if (this->nextChar() != '(') this->lexError("Expect '(' after '%%'.");
                 this->parens[this->numParens++] = 1;
-                type = TOKEN_INTERPOLATION;
+                type = TokenType::INTERPOLATION;
                 break;
             }
             this->lexError("Interpolation may only nest %d levels deep.",
@@ -330,10 +330,10 @@ CRD_CODE void Lexer::nextToken() {
     this->previous = this->current;
     this->current = this->next;
     // If we are out of tokens, don't try to tokenize any more. We *do* still
-    // copy the TOKEN_EOF to previous so that code that expects it to be consumed
+    // copy the TokenType::TOKEN_EOF to previous so that code that expects it to be consumed
     // will still work.
-    if (this->next.type == TOKEN_EOF) return;
-    if (this->current.type == TOKEN_EOF) return;
+    if (this->next.type == TokenType::TOKEN_EOF) return;
+    if (this->current.type == TokenType::TOKEN_EOF) return;
     while (this->nextChar(true) != '\0') {
         this->tokenStart = this->currentChar;
         char c = this->nextChar();
@@ -341,7 +341,7 @@ CRD_CODE void Lexer::nextToken() {
             case '(':
                 // If we are inside an interpolated expression, count the unmatched "(".
                 if (this->numParens > 0) this->parens[this->numParens - 1]++;
-                this->makeToken(TOKEN_LEFT_PAREN);
+                this->makeToken(TokenType::LEFT_PAREN);
                 return;
             case ')':
                 // If we are inside an interpolated expression, count the ")".
@@ -353,16 +353,16 @@ CRD_CODE void Lexer::nextToken() {
                     this->readString();
                     return;
                 }
-                this->makeToken(TOKEN_RIGHT_PAREN);
+                this->makeToken(TokenType::RIGHT_PAREN);
                 return;
-            case '[': this->makeToken(TOKEN_LEFT_BRACKET); return;
-            case ']': this->makeToken(TOKEN_RIGHT_BRACKET); return;
-            case '{': this->makeToken(TOKEN_LEFT_BRACE); return;
-            case '}': this->makeToken(TOKEN_RIGHT_BRACE); return;
-            case ':': this->makeToken(TOKEN_COLON); return;
-            case ',': this->makeToken(TOKEN_COMMA); return;
-            case '*': this->makeToken(TOKEN_STAR); return;
-            case '%': this->makeToken(TOKEN_PERCENT); return;
+            case '[': this->makeToken(TokenType::LEFT_BRACKET); return;
+            case ']': this->makeToken(TokenType::RIGHT_BRACKET); return;
+            case '{': this->makeToken(TokenType::LEFT_BRACE); return;
+            case '}': this->makeToken(TokenType::RIGHT_BRACE); return;
+            case ':': this->makeToken(TokenType::COLON); return;
+            case ',': this->makeToken(TokenType::COMMA); return;
+            case '*': this->makeToken(TokenType::STAR); return;
+            case '%': this->makeToken(TokenType::PERCENT); return;
             case '#': {
                 // Ignore shebang on the first line.
                 if (this->currentLine == 1 && this->nextChar(true) == '!' && this->nextChar(true, 1) == '/') {
@@ -370,32 +370,32 @@ CRD_CODE void Lexer::nextToken() {
                     break;
                 }
                 // Otherwise we treat it as a token
-                this->makeToken(TOKEN_HASH);
+                this->makeToken(TokenType::HASH);
                 return;
             }
-            case '^': this->makeToken(TOKEN_CARET); return;
-            case '+': this->makeToken(TOKEN_PLUS); return;
-            case '-': this->makeToken(TOKEN_MINUS); return;
-            case '~': this->makeToken(TOKEN_TILDE); return;
-            case '?': this->makeToken(TOKEN_QUESTION); return;
+            case '^': this->makeToken(TokenType::CARET); return;
+            case '+': this->makeToken(TokenType::PLUS); return;
+            case '-': this->makeToken(TokenType::MINUS); return;
+            case '~': this->makeToken(TokenType::TILDE); return;
+            case '?': this->makeToken(TokenType::QUESTION); return;
             case '|':
-                this->twoCharToken('|', TOKEN_PIPEPIPE, TOKEN_PIPE);
+                this->twoCharToken('|', TokenType::PIPEPIPE, TokenType::PIPE);
                 return;
             case '&':
-                this->twoCharToken('&', TOKEN_AMPAMP, TOKEN_AMP);
+                this->twoCharToken('&', TokenType::AMPAMP, TokenType::AMP);
                 return;
             case '=':
-                this->twoCharToken('=', TOKEN_EQEQ, TOKEN_EQ);
+                this->twoCharToken('=', TokenType::EQEQ, TokenType::EQ);
                 return;
             case '!':
-                this->twoCharToken('=', TOKEN_BANGEQ, TOKEN_BANG);
+                this->twoCharToken('=', TokenType::BANGEQ, TokenType::BANG);
                 return;
             case '.':
                 if (this->matchChar('.')) {
-                    this->twoCharToken('.', TOKEN_DOTDOTDOT, TOKEN_DOTDOT);
+                    this->twoCharToken('.', TokenType::DOTDOTDOT, TokenType::DOTDOT);
                     return;
                 }
-                this->makeToken(TOKEN_DOT);
+                this->makeToken(TokenType::DOT);
                 return;
             case '/':
                 if (this->matchChar('/')) {
@@ -406,18 +406,18 @@ CRD_CODE void Lexer::nextToken() {
                     this->skipBlockComment();
                     break;
                 }
-                this->makeToken(TOKEN_SLASH);
+                this->makeToken(TokenType::SLASH);
                 return;
             case '<':
-                if (this->matchChar('<')) this->makeToken(TOKEN_LTLT);
-                else this->twoCharToken('=', TOKEN_LTEQ, TOKEN_LT);
+                if (this->matchChar('<')) this->makeToken(TokenType::LTLT);
+                else this->twoCharToken('=', TokenType::LTEQ, TokenType::LT);
                 return;
 
             case '>':
-                if (this->matchChar('>')) this->makeToken(TOKEN_GTGT);
-                else this->twoCharToken('=', TOKEN_GTEQ, TOKEN_GT);
+                if (this->matchChar('>')) this->makeToken(TokenType::GTGT);
+                else this->twoCharToken('=', TokenType::GTEQ, TokenType::GT);
                 return;
-            case '\n': this->makeToken(TOKEN_LINE); return;
+            case '\n': this->makeToken(TokenType::LINE); return;
             case ' ':
             case '\r':
             case '\t':
@@ -437,7 +437,7 @@ CRD_CODE void Lexer::nextToken() {
                 return;
             }
             case '_':
-                this->readName(this->nextChar(true) == '_' ? TOKEN_STATIC_FIELD : TOKEN_FIELD, c);
+                this->readName(this->nextChar(true) == '_' ? TokenType::STATIC_FIELD : TokenType::FIELD, c);
                 return;
             case '0':
                 if (this->nextChar(true) == 'x') {
@@ -447,7 +447,7 @@ CRD_CODE void Lexer::nextToken() {
                 this->readNumber();
                 return;
             default:
-                if (isName(c)) this->readName(TOKEN_NAME, c);
+                if (isName(c)) this->readName(TokenType::NAME, c);
                 else if (isDigit(c)) this->readNumber();
                 else {
                     if (c >= 32 && c <= 126) {
@@ -459,7 +459,7 @@ CRD_CODE void Lexer::nextToken() {
                         // even though the source code and console output are UTF-8.
                         this->lexError("Invalid byte 0x%x.", (u8)c);
                     }
-                    this->next.type = TOKEN_ERROR;
+                    this->next.type = TokenType::ERROR;
                     this->next.length = 0;
                 }
                 return;
@@ -467,7 +467,7 @@ CRD_CODE void Lexer::nextToken() {
     }
     // If we get here, we're out of source, so just make EOF tokens.
     this->tokenStart = this->currentChar;
-    this->makeToken(TOKEN_EOF);
+    this->makeToken(TokenType::TOKEN_EOF);
 }
 
 /************************************************************************
@@ -510,8 +510,8 @@ CRD_CODE void Parser::consume(TokenType expected, const char* errorMessage) {
 }
 
 CRD_CODE bool Parser::matchLine() {
-    if (!this->match(TOKEN_LINE)) return false;
-    while (this->match(TOKEN_LINE));
+    if (!this->match(TokenType::LINE)) return false;
+    while (this->match(TokenType::LINE));
     return true;
 }
 
@@ -520,57 +520,57 @@ CRD_CODE void Parser::ignoreNewlines() {
 }
 
 CRD_CODE void Parser::consumeLine(const char* errorMessage) {
-    this->consume(TOKEN_LINE, errorMessage);
+    this->consume(TokenType::LINE, errorMessage);
     this->ignoreNewlines();
 }
 
 CRD_CODE void Parser::allowLineBeforeDot() {
-    if (this->peek() == TOKEN_LINE && this->peekNext() == TOKEN_DOT) {
+    if (this->peek() == TokenType::LINE && this->peekNext() == TokenType::DOT) {
         this->nextToken();
     }
 }
 
 CRD_CODE Value Parser::consumeLiteral(const char* message) {
-    if(this->match(TOKEN_FALSE))  return FALSE_VAL;
-    if(this->match(TOKEN_TRUE))   return TRUE_VAL;
-    if(this->match(TOKEN_NUMBER)) return this->previous->value;
-    if(this->match(TOKEN_STRING)) return this->previous->value;
-    if(this->match(TOKEN_NAME))   return this->previous->value;
+    if(this->match(TokenType::FALSE))  return FALSE_VAL;
+    if(this->match(TokenType::TRUE))   return TRUE_VAL;
+    if(this->match(TokenType::NUMBER)) return this->previous->value;
+    if(this->match(TokenType::STRING)) return this->previous->value;
+    if(this->match(TokenType::NAME))   return this->previous->value;
     this->parseError(message);
     this->nextToken();
     return NULL_VAL;
 }
 
 CRD_CODE bool Parser::matchAttribute(Compiler* comp) {
-    if(this->match(TOKEN_HASH)) {
+    if(this->match(TokenType::HASH)) {
         comp->numAttributes++;
-        bool runtimeAccess = this->match(TOKEN_BANG);
-        if(this->match(TOKEN_NAME)) {
+        bool runtimeAccess = this->match(TokenType::BANG);
+        if(this->match(TokenType::NAME)) {
             Value group = this->previous->value;
             TokenType ahead = this->peek();
-            if(ahead == TOKEN_EQ || ahead == TOKEN_LINE) {
+            if(ahead == TokenType::EQ || ahead == TokenType::LINE) {
                 Value key = group;
                 Value value = NULL_VAL;
-                if(this->match(TOKEN_EQ)) value = this->consumeLiteral("Expect a Bool, Num, String or Identifier literal for an attribute value.");
+                if(this->match(TokenType::EQ)) value = this->consumeLiteral("Expect a Bool, Num, String or Identifier literal for an attribute value.");
                 if(runtimeAccess) comp->addToAttributeGroup(NULL_VAL, key, value);
-            } else if(this->match(TOKEN_LEFT_PAREN)) {
+            } else if(this->match(TokenType::LEFT_PAREN)) {
                 this->ignoreNewlines();
-                if(this->match(TOKEN_RIGHT_PAREN)) this->parseError("Expected attributes in group, group cannot be empty.");
+                if(this->match(TokenType::RIGHT_PAREN)) this->parseError("Expected attributes in group, group cannot be empty.");
                 else {
-                    while(this->peek() != TOKEN_RIGHT_PAREN) {
-                        this->consume(TOKEN_NAME, "Expect name for attribute key.");
+                    while(this->peek() != TokenType::RIGHT_PAREN) {
+                        this->consume(TokenType::NAME, "Expect name for attribute key.");
                         Value key = this->previous->value;
                         Value value = NULL_VAL;
-                        if(this->match(TOKEN_EQ)) {
+                        if(this->match(TokenType::EQ)) {
                             value = this->consumeLiteral("Expect a Bool, Num, String or Identifier literal for an attribute value.");
                         }
                         if(runtimeAccess) comp->addToAttributeGroup(group, key, value);
                         this->ignoreNewlines();
-                        if(!this->match(TOKEN_COMMA)) break;
+                        if(!this->match(TokenType::COMMA)) break;
                         this->ignoreNewlines();
                     }
                     this->ignoreNewlines();
-                    this->consume(TOKEN_RIGHT_PAREN, "Expected ')' after grouped attributes.");
+                    this->consume(TokenType::RIGHT_PAREN, "Expected ')' after grouped attributes.");
                 }
             }
             else this->parseError("Expect an equal, newline or grouping after an attribute key.");

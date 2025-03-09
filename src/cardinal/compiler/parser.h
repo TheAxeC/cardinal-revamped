@@ -7,23 +7,11 @@
 #include "vm/vm.h"
 
 namespace Cardinal {
+
 /************************************************************************
  * LEXING
  ************************************************************************
 */
-
-struct Token {
-    Token() = default;
-    TokenType type = TOKEN_ERROR;
-    // The beginning of the token, pointing directly into the source.
-    const char* start = nullptr;
-    // The length of the token in characters.
-    int length = 0;
-    // The 1-based line where the token appears.
-    int line = 1;
-    // The parsed value if the token is a literal.
-    Value value = NULL_VAL;
-};
 
 struct Keyword {
     const char* identifier;
@@ -181,10 +169,10 @@ public:
         Token* token = &this->lexer.previous;
         // If the parse error was caused by an error token, the lexer has already
         // reported it.
-        if (token->type == TOKEN_ERROR) return;
-        if (token->type == TOKEN_LINE) 
+        if (token->type == TokenType::ERROR) return;
+        if (token->type == TokenType::LINE) 
             this->lexer.printError(token->line, "Error at newline", format, args...);
-        else if (token->type == TOKEN_EOF) 
+        else if (token->type == TokenType::TOKEN_EOF) 
             this->lexer.printError(token->line, "Error at end of file", format, args...);
         else {
             // Make sure we don't exceed the buffer with a very long token.

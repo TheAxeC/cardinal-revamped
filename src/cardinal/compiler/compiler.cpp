@@ -40,14 +40,14 @@ CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool is
     this->parser->ignoreNewlines();
     if (isExpression) {
         this->expression();
-        this->parser->consume(TOKEN_EOF, "Expect end of expression.");
+        this->parser->consume(TokenType::TOKEN_EOF, "Expect end of expression.");
     }
     else {
-        while (!this->parser->match(TOKEN_EOF)) {
+        while (!this->parser->match(TokenType::TOKEN_EOF)) {
             this->definition();
             // If there is no newline, it must be the end of file on the same line.
             if (!this->parser->matchLine()) {
-                this->parser->consume(TOKEN_EOF, "Expect end of file.");
+                this->parser->consume(TokenType::TOKEN_EOF, "Expect end of file.");
                 break;
             }
         }
@@ -60,7 +60,7 @@ CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool is
     for (int i = numExistingVariables; i < this->module->variables.count; i++) {
         if (IS_NUM(this->module->variables.data[i])) {
             // Synthesize a token for the original use site.
-            this->parser->previous->type = TOKEN_NAME;
+            this->parser->previous->type = TokenType::NAME;
             this->parser->previous->start = this->module->variableNames.data[i]->value;
             this->parser->previous->length = this->module->variableNames.data[i]->length;
             this->parser->previous->line = (int) AS_NUM(this->module->variables.data[i]);
@@ -112,28 +112,28 @@ CRD_CODE void Compiler::definition() {
         this->definition();
         return;
     }
-    if (this->parser->match(TOKEN_CLASS)) {
+    if (this->parser->match(TokenType::CLASS)) {
         ClassDefinition clsdef(this, false);
         clsdef.compile();
         return;
-    } else if (this->parser->match(TOKEN_FOREIGN)) {
-        this->parser->consume(TOKEN_CLASS, "Expect 'class' after 'foreign'.");
+    } else if (this->parser->match(TokenType::FOREIGN)) {
+        this->parser->consume(TokenType::CLASS, "Expect 'class' after 'foreign'.");
         ClassDefinition clsdef(this, true);
         clsdef.compile();
         return;
     }
     this->disallowAttributes();
-    if (this->parser->match(TOKEN_IMPORT)) {
+    if (this->parser->match(TokenType::IMPORT)) {
         ImportDefinition importdef(this);
         importdef.compile();
-    } else if (this->parser->match(TOKEN_VAR)) {
+    } else if (this->parser->match(TokenType::VAR)) {
         VariableDefinition vardef(this);
         vardef.compile();
     } else this->statement();
 }
 
 CRD_CODE void Compiler::statement() {
-    if (this->parser->match(TOKEN_BREAK)) {
+    if (this->parser->match(TokenType::BREAK)) {
         if (this->loop == nullptr) {
             this->parser->parseError("Cannot use 'break' outside of a loop.");
             return;
@@ -148,7 +148,7 @@ CRD_CODE void Compiler::statement() {
         // bytecode.
         this->emit.emitJump(Opcode::END);
     }
-    else if (this->parser->match(TOKEN_CONTINUE)) {
+    else if (this->parser->match(TokenType::CONTINUE)) {
         if (this->loop == nullptr) {
             this->parser->parseError("Cannot use 'continue' outside of a loop.");
             return;
@@ -160,17 +160,17 @@ CRD_CODE void Compiler::statement() {
         int loopOffset = this->emit.fn->code.count - this->loop->start + 2;
         this->emit.emitShortArg(Opcode::LOOP, loopOffset);
     }
-    else if (this->parser->match(TOKEN_FOR)) {
+    else if (this->parser->match(TokenType::FOR)) {
         ForStatement forstat(this);
         forstat.compile();
     }
-    else if (this->parser->match(TOKEN_IF)) {
+    else if (this->parser->match(TokenType::IF)) {
         IfStatement ifstat(this);
         ifstat.compile();
     }
-    else if (this->parser->match(TOKEN_RETURN)) {
+    else if (this->parser->match(TokenType::RETURN)) {
         // Compile the return value.
-        if (this->parser->peek() == TOKEN_LINE) {
+        if (this->parser->peek() == TokenType::LINE) {
             // If there's no expression after return, initializers should 
             // return 'this' and regular methods should return null
             Opcode result = this->isInitializer ? Opcode::LOAD_LOCAL_0 : Opcode::NIL;
@@ -185,11 +185,11 @@ CRD_CODE void Compiler::statement() {
 
         this->emit.emitOp(Opcode::RETURN);
     }
-    else if (this->parser->match(TOKEN_WHILE)) {
+    else if (this->parser->match(TokenType::WHILE)) {
         WhileStatement whilestat(this);
         whilestat.compile();
     }
-    else if (this->parser->match(TOKEN_LEFT_BRACE)) {
+    else if (this->parser->match(TokenType::LEFT_BRACE)) {
         // Block statement.
         this->pushScope();
         if (this->finishBlock()) {
@@ -231,27 +231,27 @@ CRD_CODE void Compiler::parsePrecedence(Precedence precedence) {
 }
 
 CRD_CODE GrammarRule* Compiler::getRule(TokenType type) {
-    return &GrammarRule::rules[type];
+    return &GrammarRule::rules[(u8)type];
 }
 
 CRD_CODE bool Compiler::finishBlock() {
     // Empty blocks do nothing.
-    if (this->parser->match(TOKEN_RIGHT_BRACE)) return false;
+    if (this->parser->match(TokenType::RIGHT_BRACE)) return false;
     // If there's no line after the "{", it's a single-expression body.
     if (!this->parser->matchLine()) {
         this->expression();
-        this->parser->consume(TOKEN_RIGHT_BRACE, "Expect '}' at end of block.");
+        this->parser->consume(TokenType::RIGHT_BRACE, "Expect '}' at end of block.");
         return true;
     }
     // Empty blocks (with just a newline inside) do nothing.
-    if (this->parser->match(TOKEN_RIGHT_BRACE)) return false;
+    if (this->parser->match(TokenType::RIGHT_BRACE)) return false;
     // Compile the definition list.
     do {
         this->definition();
         this->parser->consumeLine("Expect newline after statement.");
-    } while (this->parser->peek() != TOKEN_RIGHT_BRACE && this->parser->peek() != TOKEN_EOF);
+    } while (this->parser->peek() != TokenType::RIGHT_BRACE && this->parser->peek() != TokenType::TOKEN_EOF);
 
-    this->parser->consume(TOKEN_RIGHT_BRACE, "Expect '}' at end of block.");
+    this->parser->consume(TokenType::RIGHT_BRACE, "Expect '}' at end of block.");
     return false;
 }
 
@@ -313,7 +313,7 @@ CRD_CODE int Compiler::declareVariable(Token* token) {
 }
 
 CRD_CODE int Compiler::declareNamedVariable() {
-    this->parser->consume(TOKEN_NAME, "Expect variable name.");
+    this->parser->consume(TokenType::NAME, "Expect variable name.");
     return declareVariable(nullptr);
 }
 

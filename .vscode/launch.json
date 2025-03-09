@@ -20,7 +20,7 @@
             "name": "(Linux) Launch",
             "type": "cppdbg",
             "request": "launch",
-            "program": "${workspaceFolder}/bin/sigil_test-d",
+            "program": "${workspaceFolder}/bin/cardinal_test-d",
             "args": ["../utils/test.sig"],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}/bin/",

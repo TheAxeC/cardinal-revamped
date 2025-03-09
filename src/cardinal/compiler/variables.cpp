@@ -98,16 +98,16 @@ CRD_CODE void Signature::methodCall(Opcode instruction) {
     // the arguments we find.
     Signature called = { this->name, this->length, SIG_GETTER, 0, this->comp };
     // Parse the argument list, if any.
-    if (this->comp->parser->match(TOKEN_LEFT_PAREN)) {
+    if (this->comp->parser->match(TokenType::LEFT_PAREN)) {
         called.type = SIG_METHOD;
         // Allow new line before an empty argument list
         this->comp->parser->ignoreNewlines();
         // Allow empty an argument list.
-        if (this->comp->parser->peek() != TOKEN_RIGHT_PAREN) called.finishArgOrParamList(true);
-        this->comp->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after arguments.");
+        if (this->comp->parser->peek() != TokenType::RIGHT_PAREN) called.finishArgOrParamList(true);
+        this->comp->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after arguments.");
     }
     // Parse the block argument, if any.
-    if (this->comp->parser->match(TOKEN_LEFT_BRACE)) {
+    if (this->comp->parser->match(TokenType::LEFT_BRACE)) {
         // Include the block argument in the arity.
         called.type = SIG_METHOD;
         called.arity++;
@@ -116,9 +116,9 @@ CRD_CODE void Signature::methodCall(Opcode instruction) {
         // Make a dummy signature to track the arity.
         Signature fnSignature = { "", 0, SIG_METHOD, 0, &fnCompiler };
         // Parse the parameter list, if any.
-        if (this->comp->parser->match(TOKEN_PIPE)) {
+        if (this->comp->parser->match(TokenType::PIPE)) {
             fnSignature.finishArgOrParamList(false);
-            this->comp->parser->consume(TOKEN_PIPE, "Expect '|' after function parameters.");
+            this->comp->parser->consume(TokenType::PIPE, "Expect '|' after function parameters.");
         }
         fnCompiler.emit.fn->arity = fnSignature.arity;
         fnCompiler.finishBody(); 
@@ -146,7 +146,7 @@ CRD_CODE void Signature::finishArgOrParamList(bool isArgList) {
         this->validateNumParameters(++this->arity);
         if (isArgList) this->comp->expression();
         else this->comp->declareNamedVariable();
-    } while (this->comp->parser->match(TOKEN_COMMA));
+    } while (this->comp->parser->match(TokenType::COMMA));
     // Allow a newline before the closing delimiter.
     if (isArgList) this->comp->parser->ignoreNewlines();
 }
@@ -163,14 +163,14 @@ CRD_CODE void Signature::validateNumParameters(int numArgs) {
 // Returns `true` if it was a setter.
 CRD_CODE bool Signature::maybeSetter() {
     // See if it's a setter.
-    if (!this->comp->parser->match(TOKEN_EQ)) return false;
+    if (!this->comp->parser->match(TokenType::EQ)) return false;
     // It's a setter.
     if (this->type == SIG_SUBSCRIPT) this->type = SIG_SUBSCRIPT_SETTER;
     else this->type = SIG_SETTER;
     // Parse the value parameter.
-    this->comp->parser->consume(TOKEN_LEFT_PAREN, "Expect '(' after '='.");
+    this->comp->parser->consume(TokenType::LEFT_PAREN, "Expect '(' after '='.");
     this->comp->declareNamedVariable();
-    this->comp->parser->consume(TOKEN_RIGHT_PAREN, "Expect ')' after parameter name.");
+    this->comp->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after parameter name.");
     this->arity++;
     return true;
 }
@@ -180,7 +180,7 @@ CRD_CODE bool Signature::maybeSetter() {
 CRD_CODE void Signature::namedCall(Compiler* comp, bool canAssign, Opcode instruction) {
     // Get the token for the method name.
     Signature signature(comp, SIG_GETTER);
-    if (canAssign && comp->parser->match(TOKEN_EQ)) {
+    if (canAssign && comp->parser->match(TokenType::EQ)) {
         comp->parser->ignoreNewlines();
         // Build the setter signature.
         signature.type = SIG_SETTER;
@@ -224,7 +224,7 @@ CRD_CODE void Variable::loadVariable() {
 // Compiles a read or assignment to [variable].
 CRD_CODE void Variable::bareName(bool canAssign) {
     // If there's an "=" after a bare name, it's a variable assignment.
-    if (canAssign && this->comp->parser->match(TOKEN_EQ)) {
+    if (canAssign && this->comp->parser->match(TokenType::EQ)) {
         // Compile the right-hand side.
         this->comp->expression();
         // Emit the store instruction.

@@ -1,71 +1,29 @@
 #pragma once
 
+// #include <variant>
+#include <string>
+#include "objects/value.h"
+
 namespace Cardinal {
-enum TokenType {
-    TOKEN_LEFT_PAREN,
-    TOKEN_RIGHT_PAREN,
-    TOKEN_LEFT_BRACKET,
-    TOKEN_RIGHT_BRACKET,
-    TOKEN_LEFT_BRACE,
-    TOKEN_RIGHT_BRACE,
-    TOKEN_COLON,
-    TOKEN_DOT,
-    TOKEN_DOTDOT,
-    TOKEN_DOTDOTDOT,
-    TOKEN_COMMA,
-    TOKEN_STAR,
-    TOKEN_SLASH,
-    TOKEN_PERCENT,
-    TOKEN_HASH,
-    TOKEN_PLUS,
-    TOKEN_MINUS,
-    TOKEN_LTLT,
-    TOKEN_GTGT,
-    TOKEN_PIPE,
-    TOKEN_PIPEPIPE,
-    TOKEN_CARET,
-    TOKEN_AMP,
-    TOKEN_AMPAMP,
-    TOKEN_BANG,
-    TOKEN_TILDE,
-    TOKEN_QUESTION,
-    TOKEN_EQ,
-    TOKEN_LT,
-    TOKEN_GT,
-    TOKEN_LTEQ,
-    TOKEN_GTEQ,
-    TOKEN_EQEQ,
-    TOKEN_BANGEQ,
 
-    TOKEN_BREAK,
-    TOKEN_CONTINUE,
-    TOKEN_CLASS,
-    TOKEN_CONSTRUCT,
-    TOKEN_ELSE,
-    TOKEN_FALSE,
-    TOKEN_FOR,
-    TOKEN_FOREIGN,
-    TOKEN_IF,
-    TOKEN_IMPORT,
-    TOKEN_AS,
-    TOKEN_IN,
-    TOKEN_IS,
-    TOKEN_NULL,
-    TOKEN_RETURN,
-    TOKEN_STATIC,
-    TOKEN_SUPER,
-    TOKEN_THIS,
-    TOKEN_TRUE,
-    TOKEN_VAR,
-    TOKEN_WHILE,
+enum class TokenType {
+    LEFT_PAREN, RIGHT_PAREN,
+    LEFT_BRACKET, RIGHT_BRACKET,
+    LEFT_BRACE, RIGHT_BRACE,
+    COLON, DOT, DOTDOT, DOTDOTDOT,
+    COMMA, STAR, SLASH, PERCENT, HASH,
+    PLUS, MINUS, LTLT, GTGT, PIPE,
+    PIPEPIPE, CARET, AMP, AMPAMP,
+    BANG, TILDE, QUESTION, EQ, LT,
+    GT, LTEQ, GTEQ, EQEQ, BANGEQ,
 
-    TOKEN_FIELD,
-    TOKEN_STATIC_FIELD,
-    TOKEN_NAME,
-    TOKEN_NUMBER,
-    // A string literal without any interpolation, or the last section of a
-    // string following the last interpolated expression.
-    TOKEN_STRING,
+    BREAK, CONTINUE, CLASS, CONSTRUCT,
+    ELSE, FALSE, FOR, FOREIGN, IF, IMPORT, 
+    AS, IN, IS, NIL, RETURN, STATIC, 
+    SUPER, THIS, TRUE, VAR, WHILE,
+
+    FIELD, STATIC_FIELD, NAME,
+    NUMBER, STRING, LINE, INTERPOLATION,
     // A portion of a string literal preceding an interpolated expression. This
     // string:
     //     "a %(b) c %(d) e"
@@ -75,9 +33,37 @@ enum TokenType {
     //     TOKEN_INTERPOLATION " c "
     //     TOKEN_NAME          d
     //     TOKEN_STRING        " e"
-    TOKEN_INTERPOLATION,
-    TOKEN_LINE,
-    TOKEN_ERROR,
-    TOKEN_EOF
+    
+    ERROR, TOKEN_EOF
 };
-} // namespace Cardinal
+
+// Represents a value that can be lexed from the source code.
+// struct LexValue {
+//     // The type of the lexed value.
+//     enum class LexType {
+//         NUMBER, // Represents a numeric value.
+//         BOOL,   // Represents a boolean value.
+//         STRING,  // Represents a string value.
+//         NIL,    // Represents the nil value.
+//     };
+//     LexType type; // The type of the lexed value.
+//     // The actual value, which can be either a double (for numbers) or a string.
+//     std::variant<double, bool, std::string> value;
+// };
+
+struct Token {
+    Token() = default;
+    TokenType type = TokenType::ERROR;
+    // The beginning of the token, pointing directly into the source.
+    std::string_view str;
+    // The beginning of the token, pointing directly into the source.
+    const char* start = nullptr;
+    // The length of the token in characters.
+    int length = 0;
+    // The 1-based line where the token appears.
+    int line = 1;
+    // The parsed value if the token is a literal.
+    Value value = NULL_VAL;
+};
+
+} // namespace
