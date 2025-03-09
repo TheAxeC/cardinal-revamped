@@ -70,9 +70,12 @@ def runProject(project, config, args):
     if os.name == 'nt': proj = proj + run_config[config] + ".exe"
     else: proj = "./" + proj + run_config[config]
     proj_dir = os.path.join(os.path.normpath("../bin/"), proj)
-    print("Running project '" + project + "'...")
+    print("Running project '" + project + "' with args '" + str(args) + "'...")
     print("=========================================")
-    call([proj_dir, args])
+    retcode = call([proj_dir, args])
+    print("=========================================")
+    if retcode != 0:
+        print("Error running project '" + project + "' with return code '" + str(retcode) + "'.")
     print("=========================================")
 
 def main(config):

@@ -12,6 +12,7 @@
  **********************************************************
  */
 
+#include <iostream> 
 // These flags are useful for debugging and hacking on the language itself. They are not
 // intended to be used for production code. They default to off.
 
@@ -30,7 +31,7 @@
 #define DEBUG_TRACE_GC 0
 
 // Set this to true to print out the compiled bytecode of each function.
-#define DEBUG_DUMP_COMPILED_CODE 0
+#define DEBUG_DUMP_COMPILED_CODE 1
 
 // Set this to trace each instruction as it's executed.
 #define DEBUG_TRACE_INSTRUCTIONS 1

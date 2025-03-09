@@ -10,7 +10,7 @@ namespace Sigil {
     class ObjFiber;
     class ObjFn;
     class Value;
-    class Interpreter;
+    class Environment;
 
     using ErrorFn = void (*)(LangResult type, std::string_view module, int line, std::string_view message);
 
@@ -28,9 +28,9 @@ namespace Sigil {
         // Prints a representation of [value] to stdout.
         static void dumpValue(Value& value);
         // Prints a representation of the bytecode for [fn] at instruction [i].
-        static int dumpInstruction(Interpreter& vm, ObjFn& fn, int i, int* lastLine = nullptr);
+        static int dumpInstruction(Environment& env, ObjFn& fn, int i, int* lastLine = nullptr);
         // Prints the disassembled code for [fn] to stdout.
-        static void dumpCode(Interpreter& vm, ObjFn& fn);
+        static void dumpCode(Environment& env, ObjFn& fn);
         // Prints the contents of the current stack for [fiber] to stdout.
         static void dumpStack(ObjFiber& fiber);
     };

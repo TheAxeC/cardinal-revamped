@@ -10,29 +10,29 @@
 namespace Sigil {
 
 SIGIL_CODE void Debug::debugPrintStackTrace(ErrorFn out, ObjFiber& fiber) {
-    if (fiber.error.empty()) {
+    if (fiber.m_error.empty()) {
         out(LangResult::RUNTIME_ERROR, nullptr, -1, "[error object]");
     } else {
-        out(LangResult::RUNTIME_ERROR, nullptr, -1, fiber.error); 
+        out(LangResult::RUNTIME_ERROR, nullptr, -1, fiber.m_error); 
     }
-    for(CallFrame& frame : fiber.frames) {
-        ObjFn* fn = frame.closure;
+    for(CallFrame& frame : fiber.m_frames) {
+        ObjFn* fn = frame.closure->fn;
         // Skip over stub functions for calling methods from the C API.
-        if (fn->module == nullptr) continue;
+        if (!fn->hasModule()) continue;
         // The built-in core module has no name. We explicitly omit it from stack
         // traces since we don't want to highlight to a user the implementation
         // detail of what part of the core module is written in C and what is Custom.
         if (fn->getModuleName() == "<unknown>") continue;
         // -1 because IP has advanced past the instruction that it just executed.
-        int line = fn->sourceLines[frame.ip - fn->getCode().data() - 1];
-        out(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->name);
+        int line = fn->getSourceLines()[frame.ip - fn->getCode().data() - 1];
+        out(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->getName());
     }
 }
 
 SIGIL_CODE void Debug::dumpObject(Obj* obj) {
     switch (obj->type) {
         case ObjType::OBJ_CLASS:
-            // std::cout << "[class " << ((ObjClass*)obj)->name->value << " " << obj << "]";
+            // std::cout << "[class " << (obj->as<ObjClass>().name) << " " << obj << "]";
             break;
         case ObjType::OBJ_CLOSURE: std::cout << "[closure " << obj << "]"; break;
         case ObjType::OBJ_FIBER: std::cout << "[fiber " << obj << "]"; break;
@@ -43,7 +43,7 @@ SIGIL_CODE void Debug::dumpObject(Obj* obj) {
         case ObjType::OBJ_MAP: std::cout << "[map " << obj << "]"; break;
         case ObjType::OBJ_MODULE: std::cout << "[module " << obj << "]"; break;
         case ObjType::OBJ_RANGE: std::cout << "[range " << obj << "]"; break;
-        // case ObjType::OBJ_STRING: std::cout << ((ObjString*)obj)->value; break;
+        case ObjType::OBJ_STRING: std::cout << ((ObjString*) obj)->getStr(); break;
         case ObjType::OBJ_UPVALUE: std::cout << "[upvalue " << obj << "]"; break;
         default: std::cout << "[unknown object " << static_cast<u8>(obj->type) << "]"; break;
     }
@@ -62,7 +62,7 @@ SIGIL_CODE void Debug::dumpValue(Value& value) {
     }
 }
 
-SIGIL_CODE int Debug::dumpInstruction(Interpreter& vm, ObjFn& fn, int i, int* lastLine) {
+SIGIL_CODE int Debug::dumpInstruction(Environment& env, ObjFn& fn, int i, int* lastLine) {
     int start = i;
     Bytecode& bytecode = fn.getCode();
     Opcode code = static_cast<Opcode>(bytecode[i]);
@@ -150,10 +150,10 @@ SIGIL_CODE int Debug::dumpInstruction(Interpreter& vm, ObjFn& fn, int i, int* la
         case Opcode::CALL_14:
         case Opcode::CALL_15:
         case Opcode::CALL_16: {
-            // int numArgs = bytecode[i - 1] - static_cast<u8>(Opcode::CALL_0);
-            // int symbol = readShort();
-            // std::cout << std::setw(16) << std::left << name << std::right << std::setw(11) << numArgs << " " << std::setw(5) << symbol << " '"
-            //           << vm.methodNames.data[symbol]->value << "'" << std::endl;
+            int numArgs = bytecode[i - 1] - static_cast<u8>(Opcode::CALL_0);
+            int symbol = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << std::setw(11) << numArgs << " " << std::setw(5) << symbol << " '"
+                      << env.getMethodName(symbol) << "'" << std::endl;
             break;
         }
         case Opcode::SUPER_0:
@@ -173,11 +173,11 @@ SIGIL_CODE int Debug::dumpInstruction(Interpreter& vm, ObjFn& fn, int i, int* la
         case Opcode::SUPER_14:
         case Opcode::SUPER_15:
         case Opcode::SUPER_16: {
-            // int numArgs = bytecode[i - 1] - static_cast<u8>(Opcode::SUPER_0);
-            // int symbol = readShort();
-            // int superclass = readShort();
-            // std::cout << std::setw(16) << std::left << name << std::right << std::setw(10) << numArgs << " " << std::setw(5) << symbol << " '"
-            //           << vm.methodNames.data[symbol]->value << "' " << std::setw(5) << superclass << std::endl;
+            int numArgs = bytecode[i - 1] - static_cast<u8>(Opcode::SUPER_0);
+            int symbol = readShort();
+            int superclass = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << std::setw(10) << numArgs << " " << std::setw(5) << symbol << " '"
+                      << env.getMethodName(symbol) << "' " << std::setw(5) << superclass << std::endl;
             break;
         }
         case Opcode::JUMP: {
@@ -212,13 +212,13 @@ SIGIL_CODE int Debug::dumpInstruction(Interpreter& vm, ObjFn& fn, int i, int* la
             std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << constant << " ";
             Debug::dumpValue(fn.getConstants()[constant]);
             std::cout << " ";
-            // ObjFn* loadedFn = AS_FN(fn.getConstants()[constant]);
-            // for (int j = 0; j < loadedFn->numUpvalues; j++) {
-            //     int isLocal = readByte();
-            //     int index = readByte();
-            //     if (j > 0) std::cout << ", ";
-            //     std::cout << (isLocal ? "local" : "upvalue") << " " << index;
-            // }
+            ObjFn& loadedFn = *((ObjFn*) fn.getConstants()[constant].asObj());
+            for (int j = 0; j < loadedFn.getUpvalueCount(); j++) {
+                int isLocal = readByte();
+                int index = readByte();
+                if (j > 0) std::cout << ", ";
+                std::cout << (isLocal ? "local" : "upvalue") << " " << index;
+            }
             std::cout << std::endl;
             break;
         }
@@ -232,15 +232,15 @@ SIGIL_CODE int Debug::dumpInstruction(Interpreter& vm, ObjFn& fn, int i, int* la
         case Opcode::FOREIGN_CLASS: std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
         case Opcode::END_CLASS: std::cout << std::setw(16) << std::left << name << std::right << std::endl; break;
         case Opcode::METHOD_INSTANCE: {
-            // int symbol = readShort();
-            // std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << symbol << " '"
-            //           << vm.methodNames.data[symbol]->value << "'" << std::endl;
+            int symbol = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << symbol << " '"
+                      << env.getMethodName(symbol) << "'" << std::endl;
             break;
         }
         case Opcode::METHOD_STATIC: {
-            // int symbol = readShort();
-            // std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << symbol << " '"
-            //           << vm.methodNames.data[symbol]->value << "'" << std::endl;
+            int symbol = readShort();
+            std::cout << std::setw(16) << std::left << name << std::right << " " << std::setw(5) << symbol << " '"
+                      << env.getMethodName(symbol) << "'" << std::endl;
             break;
         }
         case Opcode::END_MODULE:
@@ -272,12 +272,12 @@ SIGIL_CODE int Debug::dumpInstruction(Interpreter& vm, ObjFn& fn, int i, int* la
     return i - start;
 }
 
-SIGIL_CODE void Debug::dumpCode(Interpreter& vm, ObjFn& fn) {
-    std::cout << fn.getModuleName() << ": " << fn.name << std::endl;
+SIGIL_CODE void Debug::dumpCode(Environment& env, ObjFn& fn) {
+    std::cout << fn.getModuleName() << ": " << fn.getName() << std::endl;
     int i = 0;
     int lastLine = -1;
     while (i < fn.getCode().size()) {
-        int offset = Debug::dumpInstruction(vm, fn, i, &lastLine);
+        int offset = Debug::dumpInstruction(env, fn, i, &lastLine);
         if (offset == -1) break;
         i += offset;
     }
@@ -286,7 +286,7 @@ SIGIL_CODE void Debug::dumpCode(Interpreter& vm, ObjFn& fn) {
 
 SIGIL_CODE void Debug::dumpStack(ObjFiber& fiber) {
     std::cout << "(fiber " << &fiber << ") ";
-    for(Value& slot : fiber.stack) {
+    for(Value& slot : fiber.m_stack) {
         Debug::dumpValue(slot);
         std::cout << " | ";
     }

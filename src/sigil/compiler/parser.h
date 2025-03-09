@@ -23,6 +23,11 @@ public:
 
     Lexer(const char* source, bool printErrors);
 
+    Token& previousToken() { return m_previous; }
+    Token& currentToken() { return m_current; }
+    Token& nextToken() { return m_next; }
+    bool hadError() { return m_hasError; }
+
     // Outputs a compile or syntax error. This also marks the compilation as having
     // an error, which ensures that the resulting code will be discarded and never
     // run. This means that after calling error(), it's fine to generate whatever
@@ -65,60 +70,28 @@ public:
     // Finishes lexing a string literal.
     void readString();
     // Lex the next token and store it in [parser.next].
-    void nextToken();
+    void progressToken();
 
-public:
+private:
     // The source code being lexed.
-    const char* source;
+    const char* m_source;
     // The beginning of the currently-being-lexed token in [source].
-    const char* tokenStart;
+    const char* m_tokenStart;
     // The current character being lexed in [source].
-    const char* currentChar;
+    const char* m_currentChar;
     // The 1-based line number of [currentChar].
-    int currentLine = 1;
+    int m_currentLine = 1;
     // The upcoming token.
-    Token next;
+    Token m_next;
     // The most recently lexed token.
-    Token current;
+    Token m_current;
     // The most recently consumed/advanced token.
-    Token previous;
-    // The maximum depth that interpolation can nest. For example, this string has
-    // three levels:
-    //      "outside %(one + "%(two + "%(three)")")"
-    static const int MAX_INTERPOLATION_NESTING = 8;
-    // Tracks the lexing state when tokenizing interpolated strings.
-    // Interpolated strings make the lexer not strictly regular: we don't know
-    // whether a ")" should be treated as a RIGHT_PAREN token or as ending an
-    // interpolated expression unless we know whether we are inside a string
-    // interpolation and how many unmatched "(" there are. This is particularly
-    // complex because interpolation can nest:
-    //     " %( " %( inner ) " ) "
-    // This tracks that state. The parser maintains a stack of ints, one for each
-    // level of current interpolation nesting. Each value is the number of
-    // unmatched "(" that are waiting to be closed.
-    int parens[Lexer::MAX_INTERPOLATION_NESTING];
-    // The number of entries in [parens] that are in use.
-    int numParens = 0;
+    Token m_previous;
     // Whether compile errors should be printed to stderr or discarded.
-    bool printErrors;
+    bool m_printErrors;
     // If a syntax or compile error has occurred.
-    bool hasError = false;
-
-    // The maximum length of an identifier. The only real reason for this limitation
-    // is so that error messages mentioning variables can be stack allocated.
-    static const int MAX_VARIABLE_NAME = 64;
-    // The buffer size used to format a compile error message, excluding the header
-    // with the module name and error location. Using a hardcoded buffer for this
-    // is kind of hairy, but fortunately we can control what the longest possible
-    // message is and handle that. Ideally, we'd use `snprintf()`, but that's not
-    // available in standard C++98.
-    static const int ERROR_MESSAGE_SIZE = (80 + Lexer::MAX_VARIABLE_NAME + 15);
+    bool m_hasError = false;
 };
-
-/************************************************************************
- * PARSING
- ************************************************************************
-*/
 
 // The parser is responsible for syntactic analysis of the source code. It takes
 // a series of tokens from the lexer and groups them into expressions, statements,
@@ -127,8 +100,12 @@ class Parser {
 public:
     Parser(const char* source, bool printErrors);
 
+    Token& previousToken() { return this->m_lexer.previousToken(); }
+    Token& currentToken() { return this->m_lexer.currentToken(); }
+    Token& nextToken() { return this->m_lexer.nextToken(); }
+
     // Advances the parser to the next token.
-    void nextToken();
+    void progressToken();
 
     // Returns the type of the current token.
     TokenType peek();
@@ -171,14 +148,8 @@ public:
 
     // Outputs a compile or syntax error. This also marks the compilation as having
     bool hasError();
-    // The most recently lexed token.
-    Token* current;
-    // The most recently consumed/advanced token.
-    Token* previous;
-    // The upcoming token.
-    Token* next;
 private:
     // The lexer for the source code.
-    Lexer lexer;
+    Lexer m_lexer;
 };
 } // namespace Cardinal
