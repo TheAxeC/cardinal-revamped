@@ -51,6 +51,7 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 ### Future additions
 
+python3 build.py -b -m sigil_test -c debug --run sigil_test test.sig -rc debug --cloc
 python3 build.py -b -m sigil_test --run sigil_test --cloc
 
 - adding a type system

@@ -49,25 +49,6 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
     return hasValue ? args[1] : NULL_VAL;
 }
 
-static Value continueFiber(PrimitiveInterface* meth, ObjFiber* fiber, Value* args, bool isCall, 
-                        bool hasValue, const char* verb) {
-    // Make copy of the caller's stack.
-    Value* stackStart = fiber->stack;
-    // copy the new stack pointer
-    Value* stackTop = fiber->stackTop;
-    // copy the frames
-    CallFrame* frame = fiber->frames;
-    // copy the upvalues address within the stack
-    ObjUpvalue* openUpvalues = fiber->openUpvalues;
-
-    // Call the fiber 
-    Value result = runFiber(meth, fiber, args, isCall, hasValue, verb);
-
-    // If the fiber is done, clean it up.
-
-    return result;
-}
-
 CRD_CODE primitiveMap fiberMetaMethods[] = {
     {"new(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Argument")) return NULL_VAL;

@@ -1,9 +1,8 @@
-#include "./test.h"
+#include "cardinal.h"
 
-#include <stdio.h>
-#include <string.h>
-
-#include <ctime>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
 
 void method(Cardinal::CardinalMethodHandler* handle) {
     double result = 0;
@@ -41,6 +40,62 @@ void call(Cardinal::CardinalMethodHandler* handle) {
     if (result == (1.0 + 2.0 + 3.0 + 4.0) * iterations) {
         handle->setReturn(elapsed);
     } else handle->setReturn(false);
+}
+
+// Exit codes used by the Cardinal binaries, following the BSD standard
+// The interpreter was used with an incorrect number of arguments
+#define CRD_EX_USAGE 64
+
+// Compilation error
+#define CRD_EX_DATAERR 65
+
+// Runtime error
+#define CRD_EX_SOFTWARE 70
+
+// Cannot open input file
+#define CRD_EX_NOINPUT 66
+
+// I/O Error
+#define CRD_EX_IOERR 74
+
+int handle_args(int argc, const char* argv[]) {
+    if (argc < 2) {
+        printf("This is a Cardinal test runner.\nUsage: cardinal_test [file]\n");
+        return CRD_EX_USAGE;
+    }
+    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+        printf("cardinal_test is running on Cardinal version %d\n", Cardinal::CardinalVM::getVersion());
+        return 1;
+    }
+    return 0;
+}
+
+std::string readFile(const std::string& path, bool& error) {
+    std::filesystem::path filePath(path);
+    std::ifstream fileStream(filePath);
+    if (fileStream) {
+        std::stringstream buffer;
+        buffer << fileStream.rdbuf();
+        return buffer.str();
+    } else {
+        error = true;
+        return "";
+    }
+}
+
+Cardinal::LangResult runFile(Cardinal::CardinalVM* vm, const char* path) {
+    bool error = false;
+    std::string source = readFile(path, error);
+    if (error) {
+        fprintf(stderr, "Could not find file \"%s\".\n", path);
+        exit(CRD_EX_NOINPUT);
+    }
+    // If it looks like a relative path, make it explicitly relative so that we
+    // can distinguish it from logical paths.
+    std::filesystem::path module(path);
+    module.replace_extension();
+    Cardinal::LangResult result = vm->interpret(module.c_str(), source.c_str());
+    return result;
 }
 
 int main(int argc, const char* argv[]) {
