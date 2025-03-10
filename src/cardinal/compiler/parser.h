@@ -38,7 +38,6 @@ public:
     // after that. That's so that we can try to find as many compilation errors in
     // one pass as possible instead of just bailing at the first one.
     void printError(int line, std::string_view str);
-
     // Outputs a lexical error.
     void lexError(std::string_view mes);
     // Returns the current character the parser is sitting on.

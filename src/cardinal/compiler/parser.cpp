@@ -530,8 +530,7 @@ CRD_CODE void Lexer::nextToken() {
  ************************************************************************
 */
 
-CRD_CODE Parser::Parser(const char* source, bool printErrors, std::string_view name, CardinalErrorFn error): m_lexer(source, printErrors, name, error) {
-}
+CRD_CODE Parser::Parser(const char* source, bool printErrors, std::string_view name, CardinalErrorFn error): m_lexer(source, printErrors, name, error) {}
 
 CRD_CODE void Parser::nextToken() {
     this->m_lexer.nextToken();
