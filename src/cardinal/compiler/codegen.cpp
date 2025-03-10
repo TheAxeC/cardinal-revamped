@@ -12,7 +12,7 @@ CRD_CODE const int CodeGenerator::MAX_CONSTANTS = (1 << 16);;
 
 CRD_CODE CodeGenerator::CodeGenerator() {}
 
-CRD_CODE void CodeGenerator::init(Parser* parser, CardinalInterpreter* obj) {
+CRD_CODE void CodeGenerator::init(Parser* parser, Interpreter* obj) {
     this->parser = parser;
     this->obj = obj;
 }

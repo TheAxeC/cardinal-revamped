@@ -5,7 +5,7 @@
 
 namespace Cardinal {
     
-CRD_CODE void Debug::debugPrintStackTrace(CardinalInterpreter* vm) {
+CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
     // Bail if the host doesn't enable printing errors.
     if (vm->config.errorFn == nullptr) return;
     ObjFiber* fiber = vm->fiber;
@@ -80,7 +80,7 @@ CRD_CODE void Debug::dumpValue(Value value) {
 #endif
 }
 
-CRD_CODE int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastLine) {
+CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* lastLine) {
   int start = i;
   u8* bytecode = fn->code.data;
   Opcode code = (Opcode)bytecode[i];
@@ -278,7 +278,7 @@ CRD_CODE int Debug::dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, i
   #undef READ_SHORT
 }
 
-CRD_CODE void Debug::dumpCode(CardinalInterpreter* vm, ObjFn* fn) {
+CRD_CODE void Debug::dumpCode(Interpreter* vm, ObjFn* fn) {
     printf("%s: %s\n",
           fn->module->name == nullptr ? "<core>" : fn->module->name->value,
           fn->debug->name);

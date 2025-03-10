@@ -1,19 +1,11 @@
 #pragma once
 
-#ifndef CARDINAL_API
-    #if defined(_MSC_VER) && defined(CARDINAL_API_DLLEXPORT)
-        #define CARDINAL_API __declspec(dllexport)
-    #else
-        #define CARDINAL_API
-    #endif
-#endif  // CARDINAL_API
-
 namespace Cardinal {
 
     // A single virtual machine for executing Cardinal code.
     // Cardinal has no global state, so all state stored by a running interpreter lives
     // here.
-    struct CardinalInterpreter;
+    struct Interpreter;
 
     /**********************************************************
      * BINDINGS
@@ -37,7 +29,7 @@ namespace Cardinal {
     // made for each line in the stack trace. Each of those has the resolved
     // [module] and [line] where the method or function is defined and [message] is
     // the name of the method or function.
-    typedef void (*CardinalErrorFn)(LangResult type, const char* module, int line, const char* message);
+    typedef void (*ErrorFn)(LangResult type, const char* module, int line, const char* message);
 
     // A generic allocation function that handles all explicit memory management
     // used by Cardinal. It's used like so:
@@ -54,14 +46,14 @@ namespace Cardinal {
     //
     // - To free memory, [memory] will be the memory to free and [newSize] will be
     //   zero. It should return NULL.
-    typedef void* (*CardinalReallocateFn)(void* memory, unsigned int newSize, void* userData);
+    typedef void* (*ReallocateFn)(void* memory, unsigned int newSize, void* userData);
 
     // Displays a string of text to the user.
-    typedef void (*CardinalWriteFn)(const char* text);
+    typedef void (*WriteFn)(const char* text);
 
-    class CardinalModuleLoader {
+    class ModuleLoader {
     public:
-        virtual ~CardinalModuleLoader() {};
+        virtual ~ModuleLoader() {};
         // Gives the host a chance to canonicalize the imported module name,
         // potentially taking into account the (previously resolved) name of the module
         // that contains the import. Typically, this is used to implement relative
@@ -113,24 +105,24 @@ namespace Cardinal {
      **********************************************************
     */
 
-    struct CardinalConfiguration {
+    struct Configuration {
         // The callback Cardinal will use to allocate, reallocate, and deallocate memory.
         // If `NULL`, defaults to a built-in function that uses `realloc` and `free`.
-        CardinalReallocateFn reallocateFn = nullptr;
+        ReallocateFn reallocateFn = nullptr;
 
         // The callback used to load a module.
-        CardinalModuleLoader* moduleLoader = nullptr;
+        ModuleLoader* moduleLoader = nullptr;
 
         // The callback Cardinal uses to display text when `System.print()` or the other
         // related functions are called.
         // If this is `NULL`, Cardinal discards any printed text.
-        CardinalWriteFn writeFn = nullptr;
+        WriteFn writeFn = nullptr;
 
         // The callback Cardinal uses to report errors.
         // When an error occurs, this will be called with the module name, line
         // number, and an error message. If this is `NULL`, Cardinal doesn't report any
         // errors.
-        CardinalErrorFn errorFn = nullptr;
+        ErrorFn errorFn = nullptr;
 
         // The number of bytes Cardinal will allocate before triggering the first garbage
         // collection.
@@ -175,13 +167,13 @@ namespace Cardinal {
     // This lets code outside of the VM hold a persistent reference to an object.
     // After a handle is acquired, and until it is released, this ensures the
     // garbage collector will not reclaim the object it references.
-    struct CardinalHandle;
+    struct Handle;
 
     // A Cardinal Value
     // This represents a basic value
-    struct CardinalValue {
-        CardinalHandle* obj;
-        CardinalInterpreter* vm;
+    struct ExternalValue {
+        Handle* obj;
+        Interpreter* vm;
 
         // Releases the reference stored in [obj]. After calling this, [obj] can
         // no longer be used.
@@ -213,8 +205,8 @@ namespace Cardinal {
         void makeMap();
     };
 
-    struct CardinalFunction : public CardinalValue {
-        CardinalFunction(CardinalInterpreter* vm, CardinalHandle* val);
+    struct Function : public ExternalValue {
+        Function(Interpreter* vm, Handle* val);
 
         // Calls [method], using the receiver and arguments previously set up on the
         // stack.
@@ -231,10 +223,10 @@ namespace Cardinal {
         void pushSlot(bool param);
         void pushSlot();
         void pushSlot(const char* param, int length=-1);
-        void pushSlot(CardinalValue* param);
+        void pushSlot(ExternalValue* param);
 
         // Get the result from a function call
-        CardinalValue getResult();
+        ExternalValue getResult();
         double getResultNum();
         bool getResultBool();
     };
@@ -245,22 +237,22 @@ namespace Cardinal {
      **********************************************************
     */
 
-    struct CardinalArguments;
+    struct Arguments;
 
-    struct CardinalMethodHandler {
-        CardinalInterpreter* vm;
-        CardinalArguments* args;
+    struct MethodHandler {
+        Interpreter* vm;
+        Arguments* args;
 
         double getSlotNum(int slot);
         bool getSlotBool(int slot);
-        CardinalValue getSlotValue(int slot);
+        ExternalValue getSlotValue(int slot);
         // TODO: add type function
 
         void setReturn(double val);
         void setReturn(bool val);
         void setReturn();
         void setReturn(const char* param, int length=-1);
-        void setReturn(CardinalValue* param);
+        void setReturn(ExternalValue* param);
 
         void interpret(const char* sourcePath, const char* source);
         // TODO: add compile function
@@ -272,7 +264,7 @@ namespace Cardinal {
         // call the allocator foreign method. In there, call this to create the object
         // and then the constructor will be invoked when the allocator returns.
         // Returns a pointer to the foreign object's data.
-        CardinalValue initForeign(int size);
+        ExternalValue initForeign(int size);
 
         // Creates a handle that can be used to invoke a method with [signature] on
         // using a receiver and arguments that are set up on the stack.
@@ -280,7 +272,7 @@ namespace Cardinal {
         // code using [call].
         // When you are done with this handle, it must be released using
         // [releaseHandle].
-        CardinalFunction createCallHandle(const char* signature);
+        Function createCallHandle(const char* signature);
 
         // Returns true if [module] has been imported/resolved before, false if not.
         bool hasModule(const char* module);
@@ -291,7 +283,7 @@ namespace Cardinal {
         bool hasVariable(const char* module, const char* name);
 
         // Looks up the top level variable with [name] in resolved [module]
-        CardinalValue getVariable(const char* module, const char* name);
+        ExternalValue getVariable(const char* module, const char* name);
     };
 
     /**********************************************************
@@ -302,38 +294,38 @@ namespace Cardinal {
     */
 
     // A function callable from Cardinal code, but implemented in C.
-    typedef void (*CardinalForeignMethodFn)(CardinalMethodHandler* handle);
+    typedef void (*ForeignMethodFn)(MethodHandler* handle);
 
     // A finalizer function for freeing resources owned by an instance of a foreign
     // class. Unlike most foreign methods, finalizers do not have access to the VM
     // and should not interact with it since it's in the middle of a garbage
     // collection.
-    typedef void (*CardinalFinalizerFn)(void* data);
+    typedef void (*FinalizerFn)(void* data);
 
-    struct CardinalForeignClassMethods {
+    struct ForeignClassMethods {
         // The callback invoked when the foreign object is created.
         // This must be provided.
-        CardinalForeignMethodFn allocate;
+        ForeignMethodFn allocate;
 
         // The callback invoked when the garbage collector is about to collect a
         // foreign object's memory.
         // This may be `NULL` if the foreign class does not need to finalize.
-        CardinalFinalizerFn finalize;
+        FinalizerFn finalize;
     };
 
-    struct CardinalForeignInterface {
-        CardinalInterpreter* vm;
+    struct ForeignInterface {
+        Interpreter* vm;
 
         // Returns a pointer to a foreign method on [className] in [module] with
         // [signature].
         // Foreign Methods can be used to call C methods in Cardinal
         void foreignMethod(const char* module, const char* className, bool isStatic, 
-                const char* signature, CardinalForeignMethodFn method);
+                const char* signature, ForeignMethodFn method);
         // Returns a pair of pointers to the foreign methods used to allocate and
         // finalize the data for instances of [className] in resolved [module].
         // Foreign Classes can be used to store C data in Cardinal
         void foreignClass(const char* module, const char* className, 
-                CardinalForeignClassMethods methods);
+                ForeignClassMethods methods);
     };
 
     /**********************************************************
@@ -341,19 +333,19 @@ namespace Cardinal {
      **********************************************************
     */
 
-    class CardinalVM {
+    class VirtualMachine {
     public:
-        CardinalVM();
-        CardinalVM(CardinalConfiguration config);
-        ~CardinalVM();
+        VirtualMachine();
+        VirtualMachine(Configuration config);
+        ~VirtualMachine();
 
         static int getVersion();
         LangResult interpret(const char* sourcePath, const char* source);
         void collectGarbage();
 
-        CardinalForeignInterface getForeignInterface();
+        ForeignInterface getForeignInterface();
     private: 
-        CardinalInterpreter* vm;
+        Interpreter* vm;
     };
 
 } // namespace Cardinal

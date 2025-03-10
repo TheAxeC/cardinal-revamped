@@ -3,7 +3,7 @@
 #include "vm/vm.h"
 
 namespace Cardinal {
-CRD_CODE CoreInterface::CoreInterface(CardinalInterpreter* vm): vm(vm) {}
+CRD_CODE CoreInterface::CoreInterface(Interpreter* vm): vm(vm) {}
 
 CRD_CODE void CoreInterface::registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type) {
     int symbol = this->vm->methodNames.ensure(this->vm, name, strlen(name));

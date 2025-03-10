@@ -2,7 +2,7 @@
 #include "value.h"
 
 namespace Cardinal {
-struct CardinalInterpreter;
+struct Interpreter;
 
 struct GarbageCollector {
     // The number of bytes that are known to be currently allocated. Includes all
@@ -46,44 +46,44 @@ struct GarbageCollector {
     // If zero, defaults to 50.
     u64 heapGrowthPercent;
 
-    void collectGarbage(CardinalInterpreter* vm);
+    void collectGarbage(Interpreter* vm);
     // Mark [obj] as reachable and still in use. This should only be called
     // during the sweep phase of a garbage collection.
-    void grayObj(CardinalInterpreter* vm, Obj* obj);
+    void grayObj(Interpreter* vm, Obj* obj);
     // Mark [value] as reachable and still in use. This should only be called
     // during the sweep phase of a garbage collection.
-    void grayValue(CardinalInterpreter* vm, Value value);
-    void freeAll(CardinalInterpreter* vm);
+    void grayValue(Interpreter* vm, Value value);
+    void freeAll(Interpreter* vm);
     // Reaches all of the heap-allocated objects in use by [compiler] (and all of
     // its parents) so that they are not collected by the GC.
-    void markCompiler(CardinalInterpreter* vm);
+    void markCompiler(Interpreter* vm);
 private:
-    void grayRootObjects(CardinalInterpreter* man);
-    void whiteOrFreeObjects(CardinalInterpreter* man);
+    void grayRootObjects(Interpreter* man);
+    void whiteOrFreeObjects(Interpreter* man);
 
     // Mark the values in [buffer] as reachable and still in use. This should only
     // be called during the sweep phase of a garbage collection.
-    void grayBuffer(CardinalInterpreter* vm, Buffer<Value>* buffer);
+    void grayBuffer(Interpreter* vm, Buffer<Value>* buffer);
     // Processes every object in the gray stack until all reachable objects have
     // been marked. After that, all objects are either white (freeable) or black
     // (in use and fully traversed).
-    void blackenObjects(CardinalInterpreter* vm);
+    void blackenObjects(Interpreter* vm);
     // Releases all memory owned by [obj], including [obj] itself.
-    void freeObj(CardinalInterpreter* vm, Obj* obj);
+    void freeObj(Interpreter* vm, Obj* obj);
 
-    void blackenObject(CardinalInterpreter* vm, Obj* obj);
-    void blackenUpvalue(CardinalInterpreter* vm, ObjUpvalue* upvalue);
-    void blackenString(CardinalInterpreter* vm, ObjString* string);
-    void blackenRange(CardinalInterpreter* vm, ObjRange* range);
-    void blackenModule(CardinalInterpreter* vm, ObjModule* module);
-    void blackenMap(CardinalInterpreter* vm, ObjMap* map);
-    void blackenList(CardinalInterpreter* vm, ObjList* list);
-    void blackenInstance(CardinalInterpreter* vm, ObjInstance* instance);
-    void blackenForeign(CardinalInterpreter* vm, ObjForeign* foreign);
-    void blackenFn(CardinalInterpreter* vm, ObjFn* fn);
-    void blackenFiber(CardinalInterpreter* vm, ObjFiber* fiber);
-    void blackenClosure(CardinalInterpreter* vm, ObjClosure* closure);
-    void blackenClass(CardinalInterpreter* vm, ObjClass* classObj);
-    void blackenForeignClass(CardinalInterpreter* vm, ObjForeignClass* classObj);
+    void blackenObject(Interpreter* vm, Obj* obj);
+    void blackenUpvalue(Interpreter* vm, ObjUpvalue* upvalue);
+    void blackenString(Interpreter* vm, ObjString* string);
+    void blackenRange(Interpreter* vm, ObjRange* range);
+    void blackenModule(Interpreter* vm, ObjModule* module);
+    void blackenMap(Interpreter* vm, ObjMap* map);
+    void blackenList(Interpreter* vm, ObjList* list);
+    void blackenInstance(Interpreter* vm, ObjInstance* instance);
+    void blackenForeign(Interpreter* vm, ObjForeign* foreign);
+    void blackenFn(Interpreter* vm, ObjFn* fn);
+    void blackenFiber(Interpreter* vm, ObjFiber* fiber);
+    void blackenClosure(Interpreter* vm, ObjClosure* closure);
+    void blackenClass(Interpreter* vm, ObjClass* classObj);
+    void blackenForeignClass(Interpreter* vm, ObjForeignClass* classObj);
 };
 } // namespace Cardinal

@@ -4,7 +4,7 @@
 #include <fstream>
 #include <sstream>
 
-void method(Cardinal::CardinalMethodHandler* handle) {
+void method(Cardinal::MethodHandler* handle) {
     double result = 0;
     result += handle->getSlotNum(1);
     result += handle->getSlotNum(2);
@@ -18,11 +18,11 @@ const char* testScript =
     "  static method(a, b, c, d) { a + b + c + d }\n"
     "}\n";
 
-void call(Cardinal::CardinalMethodHandler* handle) {
+void call(Cardinal::MethodHandler* handle) {
     int iterations = handle->getSlotNum(1);
     handle->interpret("main", testScript);
-    Cardinal::CardinalFunction testMethod = handle->createCallHandle("method(_,_,_,_)");
-    Cardinal::CardinalValue test = handle->getVariable("main", "Test");
+    Cardinal::Function testMethod = handle->createCallHandle("method(_,_,_,_)");
+    Cardinal::ExternalValue test = handle->getVariable("main", "Test");
     double startTime = (double)clock() / CLOCKS_PER_SEC;
     double result = 0;
     for (int i = 0; i < iterations; i++) {
@@ -64,7 +64,7 @@ int handle_args(int argc, const char* argv[]) {
         return CRD_EX_USAGE;
     }
     if (argc == 2 && strcmp(argv[1], "--version") == 0) {
-        printf("cardinal_test is running on Cardinal version %d\n", Cardinal::CardinalVM::getVersion());
+        printf("cardinal_test is running on Cardinal version %d\n", Cardinal::VirtualMachine::getVersion());
         return 1;
     }
     return 0;
@@ -83,7 +83,7 @@ std::string readFile(const std::string& path, bool& error) {
     }
 }
 
-Cardinal::LangResult runFile(Cardinal::CardinalVM* vm, const char* path) {
+Cardinal::LangResult runFile(Cardinal::VirtualMachine* vm, const char* path) {
     bool error = false;
     std::string source = readFile(path, error);
     if (error) {
@@ -103,10 +103,10 @@ int main(int argc, const char* argv[]) {
     if (handled != 0) return handled;
     int exitCode = 0;
     const char* testName = argv[1];
-    Cardinal::CardinalConfiguration config;
+    Cardinal::Configuration config;
     // Since we're running in a standalone process, be generous with memory.
     config.initialHeapSize = 1024 * 1024 * 100;
-    Cardinal::CardinalVM vm(config);
+    Cardinal::VirtualMachine vm(config);
 
     vm.getForeignInterface().foreignMethod(nullptr, "Benchmark", true, "call(_)", call);
     vm.getForeignInterface().foreignMethod(nullptr, "Benchmark", true, "arguments(_,_,_,_)", method);

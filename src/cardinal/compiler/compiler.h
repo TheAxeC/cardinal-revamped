@@ -18,7 +18,7 @@ namespace Cardinal {
 // structures and destroy them after generating code.
 class Compiler {
 public:
-    Compiler(CardinalInterpreter* obj, bool isMethod = false, Compiler* parent = nullptr, Parser* parser = nullptr);
+    Compiler(Interpreter* obj, bool isMethod = false, Compiler* parent = nullptr, Parser* parser = nullptr);
 
     void init();
 
@@ -169,7 +169,7 @@ public:
     // The various compiler components
     CodeGenerator emit;
     Parser* parser;
-    CardinalInterpreter* obj;
+    Interpreter* obj;
 
     ObjModule* module;
     Compiler* parent = nullptr;

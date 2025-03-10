@@ -100,7 +100,7 @@ CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
         this->registerPrimitiveFunc(objectMetaclass, classMetaMethodList.list[i].name, classMetaMethodList.list[i].prim);
 }
 
-CRD_CODE CoreFunctionality::CoreFunctionality(CardinalInterpreter* vm): CoreInterface(vm) {
+CRD_CODE CoreFunctionality::CoreFunctionality(Interpreter* vm): CoreInterface(vm) {
     this->coreModule = ObjModule::create(vm, nullptr);
     vm->pushRoot((Obj*)this->coreModule);
     this->vm->modules->set(this->vm, NULL_VAL, OBJ_VAL(this->coreModule));

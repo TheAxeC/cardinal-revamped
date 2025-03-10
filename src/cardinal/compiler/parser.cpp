@@ -94,7 +94,7 @@ CRD_CODE const Keyword Lexer::keywords[] = {
     {NULL, 0, TokenType::TOKEN_EOF}  // Sentinel to mark the end of the array.
 };
 
-CRD_CODE Lexer::Lexer(const char* source, bool printErrors, std::string_view name, CardinalErrorFn error): m_tokenStart(source), m_currentChar(source), m_printErrors(printErrors), m_name(name), m_errorFn(error) {
+CRD_CODE Lexer::Lexer(const char* source, bool printErrors, std::string_view name, ErrorFn error): m_tokenStart(source), m_currentChar(source), m_printErrors(printErrors), m_name(name), m_errorFn(error) {
     for(int i=0; i<Lexer::s_MAX_INTERPOLATION_NESTING; i++) 
         this->m_parens[i] = 0;
     // Skip the UTF-8 BOM if there is one.
@@ -530,7 +530,7 @@ CRD_CODE void Lexer::nextToken() {
  ************************************************************************
 */
 
-CRD_CODE Parser::Parser(const char* source, bool printErrors, std::string_view name, CardinalErrorFn error): m_lexer(source, printErrors, name, error) {}
+CRD_CODE Parser::Parser(const char* source, bool printErrors, std::string_view name, ErrorFn error): m_lexer(source, printErrors, name, error) {}
 
 CRD_CODE void Parser::nextToken() {
     this->m_lexer.nextToken();

@@ -23,7 +23,7 @@ public:
     // The table of reserved words and their associated token types.
     static const Keyword keywords[];
 
-    Lexer(const char* source, bool printErrors, std::string_view name, CardinalErrorFn error);
+    Lexer(const char* source, bool printErrors, std::string_view name, ErrorFn error);
 
     Token& seePrevious() { return m_previous; }
     Token& seeCurrent() { return m_current; }
@@ -93,7 +93,7 @@ private:
     // The name of the source file being lexed.
     std::string_view m_name;
     // The error function to call when an error occurs.
-    CardinalErrorFn m_errorFn;
+    ErrorFn m_errorFn;
     // The maximum depth that interpolation can nest. For example, this string has
     // three levels:
     //      "outside %(one + "%(two + "%(three)")")"
@@ -122,7 +122,7 @@ private:
 // and declarations.
 class Parser {
 public:
-    Parser(const char* source, bool printErrors, std::string_view name, CardinalErrorFn error);
+    Parser(const char* source, bool printErrors, std::string_view name, ErrorFn error);
 
     Token& seePrevious() { return this->m_lexer.seePrevious(); }
     Token& seeCurrent() { return this->m_lexer.seeCurrent(); }

@@ -6,20 +6,20 @@ namespace Cardinal {
 
 // A handle to a value, basically just a linked list of extra GC roots.
 // Note that even non-heap-allocated values can be stored here.
-struct CardinalHandle {
+struct Handle {
     Value value;
-    CardinalHandle* prev;
-    CardinalHandle* next;
+    Handle* prev;
+    Handle* next;
 };
 
-struct CardinalArguments {
+struct Arguments {
     Value* args;
     int numargs;
 };
 
 class Compiler;
 
-struct CardinalInterpreter {
+struct Interpreter {
     static const int VERSION_MAJOR = 0;
     static const int VERSION_MINOR = 0;
     static const int VERSION_PATCH = 0;
@@ -73,15 +73,15 @@ struct CardinalInterpreter {
     // They are organized as a stack of pointers stored in this array. This
     // implies that temporary roots need to have stack semantics: only the most
     // recently pushed object can be released.
-    Obj* tempRoots[CardinalInterpreter::MAX_TEMP_ROOTS];
+    Obj* tempRoots[Interpreter::MAX_TEMP_ROOTS];
     int numTempRoots = 0;
 
     // Pointer to the first node in the linked list of active handles or NULL if
     // there are none.
-    CardinalHandle* handles = nullptr;
+    Handle* handles = nullptr;
 
     // Config of the Virtual Machine
-    CardinalConfiguration config;
+    Configuration config;
     bool allocModuleLoader = false;
 
     LangResult interpret(const char* module, const char* source);
@@ -101,7 +101,7 @@ struct CardinalInterpreter {
     ObjClosure* compileSource(const char* module, const char* source, 
                                 bool isExpression, bool printErrors);
 
-    CardinalHandle* makeHandle(Value value);
+    Handle* makeHandle(Value value);
 
     ObjModule* makeModule(Value name);
 
@@ -247,9 +247,11 @@ public:
     }
 };
 
+using Environment = Interpreter;
+
 class PrimitiveInterface {
 public:
-    PrimitiveInterface(CardinalInterpreter* vm) : vm(vm) {}
+    PrimitiveInterface(Interpreter* vm) : vm(vm) {}
     Value setError(const char* msg) {
         this->vm->fiber->error = ObjString::create(this->vm, msg, strlen(msg));
         this->status = false;
@@ -264,10 +266,10 @@ public:
     bool hasError() { return this->status; }
     ObjClass* getClass(Value val) { return this->vm->getClass(val); }
 
-    CardinalInterpreter* vm = nullptr;
-    CardinalWriteFn writeFn = nullptr;
+    Interpreter* vm = nullptr;
+    WriteFn writeFn = nullptr;
     bool status = true;
 };
 
-extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize);
+extern void* cardinalRealloc(Interpreter* vm, void* memory, u32 oldSize, u32 newSize);
 } // namespace Cardinal

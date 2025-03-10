@@ -39,12 +39,12 @@ public:
         this->capacity = 0;
     }
 
-    void clear(CardinalInterpreter* vm) {
+    void clear(Interpreter* vm) {
         cardinalRealloc(vm, this->data, 0, 0);
         this->init();
     }
 
-    void fill(CardinalInterpreter* vm, T data, int count) {
+    void fill(Interpreter* vm, T data, int count) {
         if (this->capacity < this->count + count) {
             int capacity = Utils::powerOf2Ceil(this->count + count);
             this->data = (T*) cardinalRealloc(vm, this->data, this->capacity * sizeof(T), capacity * sizeof(T));
@@ -55,7 +55,7 @@ public:
         }
     }
 
-    void write(CardinalInterpreter* vm, T data) {
+    void write(Interpreter* vm, T data) {
         this->fill(vm, data, 1);
     }
 };
@@ -63,14 +63,14 @@ public:
 class SymbolTable : public Buffer<ObjString*> {
 public:
     // Adds name to the symbol table. Returns the index of it in the table.
-    int add(CardinalInterpreter* vm, const char* name, u32 length);
+    int add(Interpreter* vm, const char* name, u32 length);
     // Adds name to the symbol table. Returns the index of it in the table. Will
     // use an existing symbol if already present.
-    int ensure(CardinalInterpreter* vm, const char* name, u32 length);
+    int ensure(Interpreter* vm, const char* name, u32 length);
     // Looks up name in the symbol table. Returns its index if found or -1 if not.
     int find(const char* name, u32 length) const;
     // blacken the elements in the symbol table.
-    void blacken(CardinalInterpreter* vm);
+    void blacken(Interpreter* vm);
 };
 
 class UTF8Coder {

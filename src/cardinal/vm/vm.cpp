@@ -19,7 +19,7 @@
 
 namespace Cardinal {
 
-CRD_CODE extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32 oldSize, u32 newSize) {
+CRD_CODE extern void* cardinalRealloc(Interpreter* vm, void* memory, u32 oldSize, u32 newSize) {
     return vm->reallocate(memory, oldSize, newSize);
 }
 
@@ -28,12 +28,12 @@ CRD_CODE extern void* cardinalRealloc(CardinalInterpreter* vm, void* memory, u32
  **********************************************************
 */
 
-CRD_CODE CardinalVM::CardinalVM(): CardinalVM(CardinalConfiguration()) {}
+CRD_CODE VirtualMachine::VirtualMachine(): VirtualMachine(Configuration()) {}
 
-CRD_CODE CardinalVM::CardinalVM(CardinalConfiguration config) {
+CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
     void* userData = config.userData;
-    CardinalReallocateFn reallocate = config.reallocateFn ? config.reallocateFn : defaultReallocate;
-    this->vm = new (reallocate(NULL, sizeof(*vm), userData)) CardinalInterpreter();
+    ReallocateFn reallocate = config.reallocateFn ? config.reallocateFn : defaultReallocate;
+    this->vm = new (reallocate(NULL, sizeof(*vm), userData)) Interpreter();
     // Copy the configuration if given one.
     this->vm->config = config;
     // We choose to set this after copying,
@@ -54,7 +54,7 @@ CRD_CODE CardinalVM::CardinalVM(CardinalConfiguration config) {
     CoreFunctionality core(this->vm);
 }
 
-CRD_CODE CardinalVM::~CardinalVM() {
+CRD_CODE VirtualMachine::~VirtualMachine() {
     ASSERT(this->vm->methodNames.count > 0, "VM appears to have already been freed.");
     // Free all of the GC objects.
     this->vm->gc.freeAll(this->vm);
@@ -68,19 +68,19 @@ CRD_CODE CardinalVM::~CardinalVM() {
     this->vm->config.reallocateFn(this->vm, 0, this->vm->config.userData);
 }
 
-CRD_CODE LangResult CardinalVM::interpret(const char* module, const char* source) {
+CRD_CODE LangResult VirtualMachine::interpret(const char* module, const char* source) {
     return vm->interpret(module, source);
 }
 
-CRD_CODE void CardinalVM::collectGarbage() {
+CRD_CODE void VirtualMachine::collectGarbage() {
     this->vm->gc.collectGarbage(this->vm);
 }
 
-CRD_CODE int CardinalVM::getVersion() {
-    return CardinalInterpreter::VERSION;
+CRD_CODE int VirtualMachine::getVersion() {
+    return Interpreter::VERSION;
 }
 
-CRD_CODE CardinalForeignInterface CardinalVM::getForeignInterface() {
+CRD_CODE ForeignInterface VirtualMachine::getForeignInterface() {
     return {this->vm};
 }
 
@@ -89,10 +89,10 @@ CRD_CODE CardinalForeignInterface CardinalVM::getForeignInterface() {
  **********************************************************
 */
 
-CRD_CODE CardinalHandle* CardinalInterpreter::makeHandle(Value value) {
+CRD_CODE Handle* Interpreter::makeHandle(Value value) {
     if (IS_OBJ(value)) this->pushRoot(AS_OBJ(value));
     // Make a handle for it.
-    CardinalHandle* handle = this->allocate<CardinalHandle>();
+    Handle* handle = this->allocate<Handle>();
     handle->value = value;
     if (IS_OBJ(value)) this->popRoot();
     // Add it to the front of the linked list of handles.
@@ -103,7 +103,7 @@ CRD_CODE CardinalHandle* CardinalInterpreter::makeHandle(Value value) {
     return handle;
 }
 
-CRD_CODE ObjModule* CardinalInterpreter::makeModule(Value name) {
+CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
         module = ObjModule::create(this, AS_STRING(name));
@@ -136,23 +136,23 @@ CRD_CODE ObjModule* CardinalInterpreter::makeModule(Value name) {
     return module;
 }
 
-CRD_CODE ObjModule* CardinalInterpreter::getModule(Value name) {
+CRD_CODE ObjModule* Interpreter::getModule(Value name) {
     Value moduleValue = this->modules->get(name);
     return !IS_UNDEFINED(moduleValue) ? AS_MODULE(moduleValue) : NULL;
 }
 
-CRD_CODE void CardinalInterpreter::pushRoot(Obj* obj) {
+CRD_CODE void Interpreter::pushRoot(Obj* obj) {
     ASSERT(obj != NULL, "Can't root NULL.");
-    ASSERT(this->numTempRoots < CardinalInterpreter::MAX_TEMP_ROOTS, "Too many temporary roots.");
+    ASSERT(this->numTempRoots < Interpreter::MAX_TEMP_ROOTS, "Too many temporary roots.");
     this->tempRoots[this->numTempRoots++] = obj;
 }
 
-CRD_CODE void CardinalInterpreter::popRoot() {
+CRD_CODE void Interpreter::popRoot() {
     ASSERT(this->numTempRoots > 0, "No temporary roots to release.");
     this->numTempRoots--;
 }
 
-CRD_CODE void* CardinalInterpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
+CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
 #if DEBUG_TRACE_MEMORY
     // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
     // we need a consistent type for the format string.
@@ -173,7 +173,7 @@ CRD_CODE void* CardinalInterpreter::reallocate(void* memory, size_t oldSize, siz
     return this->config.reallocateFn(memory, newSize, this->config.userData);
 }
 
-CRD_CODE Value CardinalInterpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
+CRD_CODE Value Interpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
     // Make sure the superclass is a class.
     if (!IS_CLASS(superclassValue)) {
         return ObjString::format(this,
@@ -217,7 +217,7 @@ CRD_CODE Value CardinalInterpreter::validateSuperclass(Value name, Value supercl
     return NULL_VAL;
 }
 
-CRD_CODE void CardinalInterpreter::runtimeError() {
+CRD_CODE void Interpreter::runtimeError() {
     ASSERT(this->fiber->hasError(), "Should only call this after an error.");
     ObjFiber* current = this->fiber;
     Value error = current->error;
@@ -243,7 +243,7 @@ CRD_CODE void CardinalInterpreter::runtimeError() {
     this->fiber = nullptr;
 }
 
-CRD_CODE ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature) {
+CRD_CODE ObjFiber* Interpreter::createFunctionCall(const char* signature) {
     int signatureLength = (int)strlen(signature);
     int numParams = 0;
     if (signature[signatureLength - 1] == ')') {
@@ -285,7 +285,7 @@ CRD_CODE ObjFiber* CardinalInterpreter::createFunctionCall(const char* signature
  **********************************************************
 */
 
-CRD_CODE LangResult CardinalInterpreter::interpret(const char* module, const char* source) {
+CRD_CODE LangResult Interpreter::interpret(const char* module, const char* source) {
     ObjClosure* closure = this->compileSource(module, source, false, true);
     if (closure == NULL) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
@@ -294,7 +294,7 @@ CRD_CODE LangResult CardinalInterpreter::interpret(const char* module, const cha
     return this->runInterpreter(fiber);
 }
 
-CRD_CODE ObjClosure* CardinalInterpreter::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
+CRD_CODE ObjClosure* Interpreter::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
     Value nameValue = NULL_VAL;
     if (module != NULL) {
         nameValue = ObjString::create(this, module);
@@ -305,7 +305,7 @@ CRD_CODE ObjClosure* CardinalInterpreter::compileSource(const char* module, cons
     return closure;
 }
 
-CRD_CODE ObjClosure* CardinalInterpreter::compileInModule(Value name, const char* source,
+CRD_CODE ObjClosure* Interpreter::compileInModule(Value name, const char* source,
                                 bool isExpression, bool printErrors) {
     // See if the module has already been loaded.
     ObjModule* module = this->makeModule(name);
@@ -319,7 +319,7 @@ CRD_CODE ObjClosure* CardinalInterpreter::compileInModule(Value name, const char
     return closure;
 }
 
-CRD_CODE void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
+CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
     ObjString* className = classObj->name;
     if (methodType == (u8)Opcode::METHOD_STATIC) classObj = classObj->obj.classObj;
     Method method;
@@ -346,7 +346,7 @@ CRD_CODE void CardinalInterpreter::bindMethod(int methodType, int symbol, ObjMod
     classObj->bindMethod(this, symbol, method);
 }
 
-CRD_CODE void CardinalInterpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
+CRD_CODE void Interpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
     // Retrieve the clsmethods alloc and finalize from the 
     //  foreign grouping and bind them to the cls 
     ObjForeignClass* cls = module->getForeignClass(this, classObj->name);
@@ -364,12 +364,12 @@ CRD_CODE void CardinalInterpreter::bindForeignClass(ObjClass* classObj, ObjModul
     // symbol itself is always in the symbol table.
     symbol = this->methodNames.ensure(this, "<finalize>", 10);
     if (cls->classMethod.finalize != nullptr) {
-        method.as.foreign = (CardinalForeignMethodFn) cls->classMethod.finalize;
+        method.as.foreign = (ForeignMethodFn) cls->classMethod.finalize;
         classObj->bindMethod(this, symbol, method);
     }
 }
 
-CRD_CODE void CardinalInterpreter::createClass(int numFields, ObjModule* module) {
+CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
     // Pull the name and superclass off the stack.
     Value name = this->fiber->stackTop[-2];
     Value superclass = this->fiber->stackTop[-1];
@@ -384,7 +384,7 @@ CRD_CODE void CardinalInterpreter::createClass(int numFields, ObjModule* module)
     if (numFields == -1) this->bindForeignClass(classObj, module);
 }
 
-CRD_CODE void CardinalInterpreter::createForeign(Value* stack) {
+CRD_CODE void Interpreter::createForeign(Value* stack) {
     ObjClass* classObj = AS_CLASS(stack[0]);
     ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
     int symbol = this->methodNames.find("<allocate>", 10);
@@ -394,12 +394,12 @@ CRD_CODE void CardinalInterpreter::createForeign(Value* stack) {
     ASSERT(method->type == MethodType::METHOD_FOREIGN, "Allocator should be foreign.");
     // Wrap arguments into a foreign-friendly buffer
     int numArgs = fiber->stackTop - stack;
-    CardinalArguments args = {stack, numArgs};
-    CardinalMethodHandler handle = {this, &args};
+    Arguments args = {stack, numArgs};
+    MethodHandler handle = {this, &args};
     method->as.foreign(&handle);
 }
 
-CRD_CODE Value CardinalInterpreter::resolveModule(Value name) {
+CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
     ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->fn;
     ObjString* importer = fn->module->name;
@@ -419,7 +419,7 @@ CRD_CODE Value CardinalInterpreter::resolveModule(Value name) {
     return name;
 }
 
-CRD_CODE Value CardinalInterpreter::importModule(Value name) {
+CRD_CODE Value Interpreter::importModule(Value name) {
     name = this->resolveModule(name);
     // If the module is already loaded, we don't need to do anything.
     Value existing = this->modules->get(name);
@@ -447,15 +447,15 @@ CRD_CODE Value CardinalInterpreter::importModule(Value name) {
 
 // The main bytecode interpreter loop. This is where the magic happens. It is
 // also, as you can imagine, highly performance critical.
-CRD_CODE LangResult CardinalInterpreter::runInterpreter(ObjFiber* fiber) {
+CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     // Remember the current fiber so we can find it if a GC happens.
     this->fiber = fiber;
     fiber->state = FiberState::FIBER_ROOT;
     // Hoist these into local variables. They are accessed frequently in the loop
     // but assigned less frequently. Keeping them in locals and updating them when
     // a call frame has been pushed or popped gives a large speed boost.
-    CardinalArguments args = {nullptr, 0};
-    CardinalMethodHandler handle = {this, &args};
+    Arguments args = {nullptr, 0};
+    MethodHandler handle = {this, &args};
     CallFrame* frame;
     Value* stackStart;
     u8* ip;

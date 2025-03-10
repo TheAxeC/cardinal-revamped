@@ -33,7 +33,7 @@ struct Signature;
 
 // Bookkeeping information for compiling a class definition.
 struct ClassInfo {
-    ClassInfo(CardinalInterpreter* obj) {}
+    ClassInfo(Interpreter* obj) {}
     // The name of the class.
     ObjString* name;
     // Symbol table for the fields of the class.
@@ -54,7 +54,7 @@ struct ClassInfo {
 class CodeGenerator {
 public:
     CodeGenerator();
-    void init(Parser* parser, CardinalInterpreter* obj);
+    void init(Parser* parser, Interpreter* obj);
 
     void setFunction(ObjFn* fn);
 
@@ -93,7 +93,7 @@ public:
     // The constants for the function being compiled.
     ObjMap* constants = nullptr;
 private:
-    CardinalInterpreter* obj;
+    Interpreter* obj;
     Parser* parser;
 
     // The current number of slots (locals and temporaries) in use.

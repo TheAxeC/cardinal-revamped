@@ -2,7 +2,7 @@
 #include "vm/vm.h"
 
 namespace Cardinal {
-CRD_CODE int SymbolTable::add(CardinalInterpreter* vm, const char* name, u32 length) {
+CRD_CODE int SymbolTable::add(Interpreter* vm, const char* name, u32 length) {
     ObjString* symbol = AS_STRING(ObjString::create(vm, name, length));
     vm->pushRoot(&symbol->obj);
     this->write(vm, symbol);
@@ -10,7 +10,7 @@ CRD_CODE int SymbolTable::add(CardinalInterpreter* vm, const char* name, u32 len
     return this->count - 1;
 }
 
-CRD_CODE int SymbolTable::ensure(CardinalInterpreter* vm, const char* name, u32 length) {
+CRD_CODE int SymbolTable::ensure(Interpreter* vm, const char* name, u32 length) {
     // See if the symbol is already defined.
     int existing = this->find(name, length);
     if (existing != -1) return existing;
@@ -25,7 +25,7 @@ CRD_CODE int SymbolTable::find(const char* name, u32 length) const {
     return -1;
 }
 
-CRD_CODE void SymbolTable::blacken(CardinalInterpreter* vm) {
+CRD_CODE void SymbolTable::blacken(Interpreter* vm) {
     for (int i = 0; i < this->count; i++) {
         vm->gc.grayObj(vm, &this->data[i]->obj);
     }

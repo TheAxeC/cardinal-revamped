@@ -46,7 +46,7 @@ namespace Cardinal {
 // language.
 class CoreFunctionality : public CoreInterface {
 public:
-    CoreFunctionality(CardinalInterpreter* vm);
+    CoreFunctionality(Interpreter* vm);
 private:
     void setupClassDiagram(ObjModule* coreModule);
 };

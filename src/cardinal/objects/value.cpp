@@ -112,7 +112,7 @@ CRD_CODE bool ValueUtils::valuesEqual(Value a, Value b) {
  **********************************************************
 */
 
-CRD_CODE void Obj::init(CardinalInterpreter* vm, ObjType type, ObjClass* classObj) {
+CRD_CODE void Obj::init(Interpreter* vm, ObjType type, ObjClass* classObj) {
     this->type = type;
     this->isDark = false;
     this->classObj = classObj;
@@ -125,7 +125,7 @@ CRD_CODE void Obj::init(CardinalInterpreter* vm, ObjType type, ObjClass* classOb
  **********************************************************
 */
 
-CRD_CODE ObjString* ObjString::allocate(CardinalInterpreter* vm, size_t length) {
+CRD_CODE ObjString* ObjString::allocate(Interpreter* vm, size_t length) {
     ObjString* string = vm->allocateFlex<ObjString, char>(length + 1);
     string->obj.init(vm, ObjType::OBJ_STRING, vm->stringClass);
     string->length = (int)length;
@@ -147,7 +147,7 @@ CRD_CODE void ObjString::hashString() {
     this->hash = hash;
 }
 
-CRD_CODE Value ObjString::create(CardinalInterpreter* vm, const char* text, int length) {
+CRD_CODE Value ObjString::create(Interpreter* vm, const char* text, int length) {
     if (length < 0) length = strlen(text);
     // Allow NULL if the string is empty since byte buffers don't allocate any
     // characters for a zero-length string.
@@ -159,7 +159,7 @@ CRD_CODE Value ObjString::create(CardinalInterpreter* vm, const char* text, int 
     return OBJ_VAL(string);
 }
 
-CRD_CODE Value ObjString::createFromRange(CardinalInterpreter* vm, int start, u32 count, int step) {
+CRD_CODE Value ObjString::createFromRange(Interpreter* vm, int start, u32 count, int step) {
     u8* from = (u8*)this->value;
     int length = 0;
     for (u32 i = 0; i < count; i++) {
@@ -179,7 +179,7 @@ CRD_CODE Value ObjString::createFromRange(CardinalInterpreter* vm, int start, u3
     return OBJ_VAL(result);
 }
 
-CRD_CODE Value ObjString::createNum(CardinalInterpreter* vm, double value) {
+CRD_CODE Value ObjString::createNum(Interpreter* vm, double value) {
     // Edge case: If the value is NaN or infinity, different versions of libc
     // produce different outputs (some will format it signed and some won't). To
     // get reliable output, handle it ourselves.
@@ -206,7 +206,7 @@ CRD_CODE Value ObjString::createNum(CardinalInterpreter* vm, double value) {
     return ObjString::create(vm, buffer, length);
 }
 
-CRD_CODE Value ObjString::createFromCodePoint(CardinalInterpreter* vm, int value) {
+CRD_CODE Value ObjString::createFromCodePoint(Interpreter* vm, int value) {
     int length = UTF8Coder::encodeNumBytes(value);
     ASSERT(length != 0, "Value out of range.");
     ObjString* string = ObjString::allocate(vm, length);
@@ -215,7 +215,7 @@ CRD_CODE Value ObjString::createFromCodePoint(CardinalInterpreter* vm, int value
     return OBJ_VAL(string);
 }
 
-CRD_CODE Value ObjString::createFromByte(CardinalInterpreter* vm, u8 value) {
+CRD_CODE Value ObjString::createFromByte(Interpreter* vm, u8 value) {
     int length = 1;
     ObjString* string = ObjString::allocate(vm, length);
     string->value[0] = value;
@@ -223,7 +223,7 @@ CRD_CODE Value ObjString::createFromByte(CardinalInterpreter* vm, u8 value) {
     return OBJ_VAL(string);
 }
 
-CRD_CODE Value ObjString::format(CardinalInterpreter* vm, const char* format, ...) {
+CRD_CODE Value ObjString::format(Interpreter* vm, const char* format, ...) {
     va_list argList;
     // Calculate the length of the result string. Do this up front so we can
     // create the final string with a single allocation.
@@ -272,7 +272,7 @@ CRD_CODE Value ObjString::format(CardinalInterpreter* vm, const char* format, ..
     return OBJ_VAL(result);
 }
 
-CRD_CODE Value ObjString::createCodePointAt(CardinalInterpreter* vm, u32 index) {
+CRD_CODE Value ObjString::createCodePointAt(Interpreter* vm, u32 index) {
     ASSERT(index < this->length, "Index out of bounds.");
     int codePoint = UTF8Coder::decode((u8*)this->value + index,
                                     this->length - index);
@@ -338,7 +338,7 @@ CRD_CODE u32 ObjString::find(ObjString* needle, u32 start) {
  **********************************************************
 */
 
-CRD_CODE ObjUpvalue* ObjUpvalue::create(CardinalInterpreter* vm, Value* value) {
+CRD_CODE ObjUpvalue* ObjUpvalue::create(Interpreter* vm, Value* value) {
     ObjUpvalue* upvalue = vm->allocate<ObjUpvalue>();
     // Upvalues are never used as first-class objects, so don't need a class.
     upvalue->obj.init(vm, ObjType::OBJ_UPVALUE, NULL);
@@ -353,7 +353,7 @@ CRD_CODE ObjUpvalue* ObjUpvalue::create(CardinalInterpreter* vm, Value* value) {
  **********************************************************
 */
 
-CRD_CODE ObjForeignClass* ObjForeignClass::create(CardinalInterpreter* vm) {
+CRD_CODE ObjForeignClass* ObjForeignClass::create(Interpreter* vm) {
     ObjForeignClass* cls = vm->allocate<ObjForeignClass>();
     // Upvalues are never used as first-class objects, so don't need a class.
     cls->obj.init(vm, ObjType::OBJ_FOREIGNCLASS, NULL);
@@ -363,13 +363,13 @@ CRD_CODE ObjForeignClass* ObjForeignClass::create(CardinalInterpreter* vm) {
     return cls;
 }
 
-CRD_CODE CardinalForeignMethodFn ObjForeignClass::getMethod(bool isStatic, int symbol) {
-    Buffer<CardinalForeignMethodFn>* buff = (isStatic) ? &this->staticMethods : &this->methods;
+CRD_CODE ForeignMethodFn ObjForeignClass::getMethod(bool isStatic, int symbol) {
+    Buffer<ForeignMethodFn>* buff = (isStatic) ? &this->staticMethods : &this->methods;
     if (symbol >= buff->count) return nullptr;
     return buff->data[symbol];
 }
 
-CRD_CODE void ObjForeignClass::addMethod(CardinalInterpreter* vm, bool isStatic, int symbol, CardinalForeignMethodFn method) {
+CRD_CODE void ObjForeignClass::addMethod(Interpreter* vm, bool isStatic, int symbol, ForeignMethodFn method) {
     if (isStatic && symbol >= this->staticMethods.count) 
         this->staticMethods.fill(vm, nullptr, symbol - this->staticMethods.count + 1);
     if (!isStatic && symbol >= this->methods.count) 
@@ -383,7 +383,7 @@ CRD_CODE void ObjForeignClass::addMethod(CardinalInterpreter* vm, bool isStatic,
  **********************************************************
 */
 
-CRD_CODE ObjModule* ObjModule::create(CardinalInterpreter* vm, ObjString* name) {
+CRD_CODE ObjModule* ObjModule::create(Interpreter* vm, ObjString* name) {
     ObjModule* module = vm->allocate<ObjModule>();
     // Modules are never used as first-class objects, so don't need a class.
     module->obj.init(vm, ObjType::OBJ_MODULE, NULL);
@@ -396,12 +396,12 @@ CRD_CODE ObjModule* ObjModule::create(CardinalInterpreter* vm, ObjString* name) 
     return module;
 }
 
-CRD_CODE Value ObjModule::findVariable(CardinalInterpreter* vm, const char* name) {
+CRD_CODE Value ObjModule::findVariable(Interpreter* vm, const char* name) {
     int symbol = this->variableNames.find(name, strlen(name));
     return this->variables.data[symbol];
 }
 
-CRD_CODE int ObjModule::declareVariable(CardinalInterpreter* vm, const char* name, size_t length, int line) {
+CRD_CODE int ObjModule::declareVariable(Interpreter* vm, const char* name, size_t length, int line) {
     if (this->variables.count == ObjModule::MAX_MODULE_VARS) return -2;
     // Implicitly defined variables get a "value" that is the line where the
     // variable is first used. We'll use that later to report an error on the
@@ -410,7 +410,7 @@ CRD_CODE int ObjModule::declareVariable(CardinalInterpreter* vm, const char* nam
     return this->variableNames.add(vm, name, length);
 }
 
-CRD_CODE int ObjModule::defineVariable(CardinalInterpreter* vm, const char* name, size_t length, Value value, int* line) {
+CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line) {
     if (this->variables.count == ObjModule::MAX_MODULE_VARS) return -2;
     if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
     // See if the variable is already explicitly or implicitly declared.
@@ -435,19 +435,19 @@ CRD_CODE int ObjModule::defineVariable(CardinalInterpreter* vm, const char* name
     return symbol;
 }
 
-CRD_CODE void ObjModule::defineForeignClass(CardinalInterpreter* vm, const char* className, 
-            CardinalForeignClassMethods methods) {
+CRD_CODE void ObjModule::defineForeignClass(Interpreter* vm, const char* className, 
+            ForeignClassMethods methods) {
     ObjForeignClass* foreign = this->ensureForeignClass(vm, className);
     foreign->classMethod = methods;
 }
 
-CRD_CODE void ObjModule::defineForeignMethod(CardinalInterpreter* vm, const char* className, 
-            int symbol, bool isStatic, CardinalForeignMethodFn method) {
+CRD_CODE void ObjModule::defineForeignMethod(Interpreter* vm, const char* className, 
+            int symbol, bool isStatic, ForeignMethodFn method) {
     ObjForeignClass* foreign = this->ensureForeignClass(vm, className);
     foreign->addMethod(vm, isStatic, symbol, method);
 }
 
-CRD_CODE ObjForeignClass* ObjModule::ensureForeignClass(CardinalInterpreter* vm, const char* className) {
+CRD_CODE ObjForeignClass* ObjModule::ensureForeignClass(Interpreter* vm, const char* className) {
     if (this->foreignCls == nullptr) this->foreignCls = ObjMap::create(vm);
     Value name = ObjString::create(vm, className);
     vm->pushRoot(AS_OBJ(name));
@@ -461,7 +461,7 @@ CRD_CODE ObjForeignClass* ObjModule::ensureForeignClass(CardinalInterpreter* vm,
     return AS_FOREIGNCLASS(key);
 }
 
-CRD_CODE ObjForeignClass* ObjModule::getForeignClass(CardinalInterpreter* vm, ObjString* className) {
+CRD_CODE ObjForeignClass* ObjModule::getForeignClass(Interpreter* vm, ObjString* className) {
     if (this->foreignCls == nullptr) return nullptr;
     Value res = this->foreignCls->get(OBJ_VAL(className));
     if (!IS_UNDEFINED(res)) return AS_FOREIGNCLASS(res);
@@ -473,7 +473,7 @@ CRD_CODE ObjForeignClass* ObjModule::getForeignClass(CardinalInterpreter* vm, Ob
  **********************************************************
 */
 
-CRD_CODE ObjFn* ObjFn::create(CardinalInterpreter* vm, ObjModule* module, int maxSlots) {
+CRD_CODE ObjFn* ObjFn::create(Interpreter* vm, ObjModule* module, int maxSlots) {
     FnDebug* debug = vm->allocate<FnDebug>();
     debug->name = NULL;
     debug->sourceLines.init();
@@ -489,7 +489,7 @@ CRD_CODE ObjFn* ObjFn::create(CardinalInterpreter* vm, ObjModule* module, int ma
     return fn;
 }
 
-CRD_CODE void ObjFn::bindName(CardinalInterpreter* vm, const char* name, int length) {
+CRD_CODE void ObjFn::bindName(Interpreter* vm, const char* name, int length) {
     this->debug->name = vm->allocateArray<char>(length + 1);
     memcpy(this->debug->name, name, length);
     this->debug->name[length] = '\0';
@@ -500,7 +500,7 @@ CRD_CODE void ObjFn::bindName(CardinalInterpreter* vm, const char* name, int len
  **********************************************************
 */
 
-CRD_CODE ObjClosure* ObjClosure::create(CardinalInterpreter* vm, ObjFn* fn) {
+CRD_CODE ObjClosure* ObjClosure::create(Interpreter* vm, ObjFn* fn) {
     ObjClosure* closure = vm->allocateFlex<ObjClosure, ObjUpvalue>(fn->numUpvalues);
     closure->obj.init(vm, ObjType::OBJ_CLOSURE, vm->fnClass);
     closure->fn = fn;
@@ -515,7 +515,7 @@ CRD_CODE ObjClosure* ObjClosure::create(CardinalInterpreter* vm, ObjFn* fn) {
  **********************************************************
 */
 
-CRD_CODE ObjFiber* ObjFiber::create(CardinalInterpreter* vm, ObjClosure* closure) {
+CRD_CODE ObjFiber* ObjFiber::create(Interpreter* vm, ObjClosure* closure) {
     // Allocate the arrays before the fiber in case it triggers a GC.
     CallFrame* frames = vm->allocateArray<CallFrame>(ObjFiber::INITIAL_CALL_FRAMES);
     // Add one slot for the unused implicit receiver slot that the compiler
@@ -545,7 +545,7 @@ CRD_CODE ObjFiber* ObjFiber::create(CardinalInterpreter* vm, ObjClosure* closure
     return fiber;
 }
 
-CRD_CODE void ObjFiber::ensureStack(CardinalInterpreter* vm, int needed) {
+CRD_CODE void ObjFiber::ensureStack(Interpreter* vm, int needed) {
     if (this->stackCapacity >= needed) return;
     int capacity = Utils::powerOf2Ceil(needed);
     Value* oldStack = this->stack;
@@ -574,7 +574,7 @@ CRD_CODE void ObjFiber::ensureStack(CardinalInterpreter* vm, int needed) {
     }
 }
 
-CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(CardinalInterpreter* vm, Value* local) {
+CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(Interpreter* vm, Value* local) {
     // If there are no open upvalues at all, we must need a new one.
     if (this->openUpvalues == NULL) {
         this->openUpvalues = ObjUpvalue::create(vm, local);
@@ -617,7 +617,7 @@ CRD_CODE void ObjFiber::closeUpvalues(Value* last) {
  **********************************************************
 */
 
-CRD_CODE ObjClass* ObjClass::createSingleClass(CardinalInterpreter* vm, int numFields, ObjString* name) {
+CRD_CODE ObjClass* ObjClass::createSingleClass(Interpreter* vm, int numFields, ObjString* name) {
     ObjClass* classObj = vm->allocate<ObjClass>();
     classObj->obj.init(vm, ObjType::OBJ_CLASS, NULL);
     classObj->superclass = NULL;
@@ -630,7 +630,7 @@ CRD_CODE ObjClass* ObjClass::createSingleClass(CardinalInterpreter* vm, int numF
     return classObj;
 }
 
-CRD_CODE void ObjClass::bindSuperclass(CardinalInterpreter* vm, ObjClass* superclass) {
+CRD_CODE void ObjClass::bindSuperclass(Interpreter* vm, ObjClass* superclass) {
     ASSERT(superclass != NULL, "Must have superclass.");
     this->superclass = superclass;
     // Include the superclass in the total number of fields.
@@ -646,7 +646,7 @@ CRD_CODE void ObjClass::bindSuperclass(CardinalInterpreter* vm, ObjClass* superc
     }
 }
 
-CRD_CODE ObjClass* ObjClass::create(CardinalInterpreter* vm, ObjClass* superclass, int numFields, ObjString* name) {
+CRD_CODE ObjClass* ObjClass::create(Interpreter* vm, ObjClass* superclass, int numFields, ObjString* name) {
     // Create the metaclass.
     Value metaclassName = ObjString::format(vm, "@ metaclass", OBJ_VAL(name));
     vm->pushRoot(AS_OBJ(metaclassName));
@@ -669,7 +669,7 @@ CRD_CODE ObjClass* ObjClass::create(CardinalInterpreter* vm, ObjClass* superclas
     return classObj;
 }
 
-CRD_CODE void ObjClass::bindMethod(CardinalInterpreter* vm, int symbol, Method method) {
+CRD_CODE void ObjClass::bindMethod(Interpreter* vm, int symbol, Method method) {
     // Make sure the buffer is big enough to contain the symbol's index.
     if (symbol >= this->methods.count) {
         this->methods.fill(vm, Method(), symbol - this->methods.count + 1);
@@ -684,7 +684,7 @@ const int ObjClass::MAX_FIELDS = 255;
  **********************************************************
 */
 
-CRD_CODE ObjForeign* ObjForeign::create(CardinalInterpreter* vm, ObjClass* classObj, size_t size) {
+CRD_CODE ObjForeign* ObjForeign::create(Interpreter* vm, ObjClass* classObj, size_t size) {
     ObjForeign* object = vm->allocateFlex<ObjForeign, u8>(size);
     object->obj.init(vm, ObjType::OBJ_FOREIGN, classObj);
     object->size = size;
@@ -693,7 +693,7 @@ CRD_CODE ObjForeign* ObjForeign::create(CardinalInterpreter* vm, ObjClass* class
     return object;
 }
 
-CRD_CODE void ObjForeign::freeForeign(CardinalInterpreter* vm) {
+CRD_CODE void ObjForeign::freeForeign(Interpreter* vm) {
     int symbol = vm->methodNames.find("<finalize>", 10);
     ASSERT(symbol != -1, "Should have defined <finalize> symbol.");
     // If there are no finalizers, don't finalize it.
@@ -704,7 +704,7 @@ CRD_CODE void ObjForeign::freeForeign(CardinalInterpreter* vm) {
     Method* method = &classObj->methods.data[symbol];
     if (method->type == MethodType::METHOD_NONE) return;
     ASSERT(method->type == MethodType::METHOD_FOREIGN, "Finalizer should be foreign.");
-    CardinalFinalizerFn finalizer = (CardinalFinalizerFn)method->as.foreign;
+    FinalizerFn finalizer = (FinalizerFn)method->as.foreign;
     finalizer(this->data);
 }
 
@@ -713,7 +713,7 @@ CRD_CODE void ObjForeign::freeForeign(CardinalInterpreter* vm) {
  **********************************************************
 */
 
-CRD_CODE ObjInstance* ObjInstance::create(CardinalInterpreter* vm, ObjClass* classObj) {
+CRD_CODE ObjInstance* ObjInstance::create(Interpreter* vm, ObjClass* classObj) {
     ObjInstance* instance = vm->allocateFlex<ObjInstance, Value>(classObj->numFields);
     instance->obj.init(vm, ObjType::OBJ_INSTANCE, classObj);
     // Initialize fields to null.
@@ -726,7 +726,7 @@ CRD_CODE ObjInstance* ObjInstance::create(CardinalInterpreter* vm, ObjClass* cla
  **********************************************************
 */
 
-CRD_CODE ObjList* ObjList::create(CardinalInterpreter* vm, u32 numElements) {
+CRD_CODE ObjList* ObjList::create(Interpreter* vm, u32 numElements) {
     // Allocate this before the list object in case it triggers a GC which would
     // free the list.
     Value* elements = NULL;
@@ -741,7 +741,7 @@ CRD_CODE ObjList* ObjList::create(CardinalInterpreter* vm, u32 numElements) {
     return list;
 }
 
-CRD_CODE void ObjList::insert(CardinalInterpreter* vm, Value value, u32 index) {
+CRD_CODE void ObjList::insert(Interpreter* vm, Value value, u32 index) {
     if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
     // Add a slot at the end of the list.
     this->elements.write(vm, NULL_VAL);
@@ -754,7 +754,7 @@ CRD_CODE void ObjList::insert(CardinalInterpreter* vm, Value value, u32 index) {
     this->elements.data[index] = value;
 }
 
-CRD_CODE int ObjList::indexOf(CardinalInterpreter* vm, Value value) {
+CRD_CODE int ObjList::indexOf(Interpreter* vm, Value value) {
     int count = this->elements.count;
     for (int i = 0; i < count; i++) {
         Value item = this->elements.data[i];
@@ -763,7 +763,7 @@ CRD_CODE int ObjList::indexOf(CardinalInterpreter* vm, Value value) {
     return -1;
 }
 
-CRD_CODE Value ObjList::removeAt(CardinalInterpreter* vm, u32 index) {
+CRD_CODE Value ObjList::removeAt(Interpreter* vm, u32 index) {
     Value removed = this->elements.data[index];
     if (IS_OBJ(removed)) vm->pushRoot(AS_OBJ(removed));
     // Shift items up.
@@ -787,7 +787,7 @@ CRD_CODE Value ObjList::removeAt(CardinalInterpreter* vm, u32 index) {
  **********************************************************
 */
 
-CRD_CODE ObjMap* ObjMap::create(CardinalInterpreter* vm) {
+CRD_CODE ObjMap* ObjMap::create(Interpreter* vm) {
     ObjMap* map = vm->allocate<ObjMap>();
     map->obj.init(vm, ObjType::OBJ_MAP, vm->mapClass);
     map->capacity = 0;
@@ -854,7 +854,7 @@ CRD_CODE bool ObjMap::insertEntry(Value key, Value value) {
     }
 }
 
-CRD_CODE void ObjMap::resizeMap(CardinalInterpreter* vm, u32 capacity) {
+CRD_CODE void ObjMap::resizeMap(Interpreter* vm, u32 capacity) {
     // Create the new empty hash table.
     MapEntry* entries = vm->allocateArray<MapEntry>(capacity);
     for (u32 i = 0; i < capacity; i++) {
@@ -884,7 +884,7 @@ CRD_CODE Value ObjMap::get(Value key) {
     return UNDEFINED_VAL;
 }
 
-CRD_CODE void ObjMap::set(CardinalInterpreter* vm, Value key, Value value) {
+CRD_CODE void ObjMap::set(Interpreter* vm, Value key, Value value) {
     // If the map is getting too full, make room first.
     if (this->count + 1 > this->capacity * ObjMap::MAP_LOAD_PERCENT / 100) {
         // Figure out the new hash table size.
@@ -896,14 +896,14 @@ CRD_CODE void ObjMap::set(CardinalInterpreter* vm, Value key, Value value) {
     if (this->insertEntry(key, value)) this->count++;
 }
 
-CRD_CODE void ObjMap::clear(CardinalInterpreter* vm) {
+CRD_CODE void ObjMap::clear(Interpreter* vm) {
     vm->deallocate<MapEntry>(this->entries);
     this->entries = NULL;
     this->capacity = 0;
     this->count = 0;
 }
 
-CRD_CODE Value ObjMap::removeKey(CardinalInterpreter* vm, Value key) {
+CRD_CODE Value ObjMap::removeKey(Interpreter* vm, Value key) {
     MapEntry* entry;
     if (!this->findEntry(key, &entry)) return NULL_VAL;
     // Remove the entry from the map. Set this value to true, which marks it as a
@@ -932,7 +932,7 @@ CRD_CODE Value ObjMap::removeKey(CardinalInterpreter* vm, Value key) {
  **********************************************************
 */
 
-CRD_CODE ObjRange* ObjRange::create(CardinalInterpreter* vm, double from, double to, bool isInclusive) {
+CRD_CODE ObjRange* ObjRange::create(Interpreter* vm, double from, double to, bool isInclusive) {
     ObjRange* range = vm->allocate<ObjRange>();
     range->obj.init(vm, ObjType::OBJ_RANGE, vm->rangeClass);
     range->from = from;

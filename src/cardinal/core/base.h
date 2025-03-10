@@ -15,14 +15,14 @@ struct primitiveFuncList {
 
 class CoreInterface {
 public:
-    CoreInterface(CardinalInterpreter* vm);
+    CoreInterface(Interpreter* vm);
 
     ObjClass* setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
     void registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type = MethodType::METHOD_PRIMITIVE);  
     ObjClass* defineClass(const char* name);
     ObjClass* defineFullClass(ObjClass* cls, const char* name);
 
-    CardinalInterpreter* vm;
+    Interpreter* vm;
     ObjModule* coreModule;
     primitiveFuncList empty = {0, nullptr};
 };

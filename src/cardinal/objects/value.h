@@ -222,7 +222,7 @@ struct Obj {
     // The next object in the linked list of all currently allocated objects.
     Obj* next;
 
-    void init(CardinalInterpreter* vm, ObjType type, ObjClass* classObj);
+    void init(Interpreter* vm, ObjType type, ObjClass* classObj);
 };
 
 // A union to let us reinterpret a double as raw bits and back.
@@ -385,20 +385,20 @@ struct ObjString {
     //
     // The caller is expected to fill in the buffer and then calculate the string's
     // hash.
-    static ObjString* allocate(CardinalInterpreter* vm, size_t length);
+    static ObjString* allocate(Interpreter* vm, size_t length);
 
     // Creates a new string object of [length] and copies [text] into it.
     //
     // [text] may be NULL if [length] is zero.
-    static Value create(CardinalInterpreter* vm, const char* text, int length = -1);
+    static Value create(Interpreter* vm, const char* text, int length = -1);
 
     // Creates a new string object by taking a range of characters from [source].
     // The range starts at [start], contains [count] bytes, and increments by
     // [step].
-    Value createFromRange(CardinalInterpreter* vm, int start, u32 count, int step);
+    Value createFromRange(Interpreter* vm, int start, u32 count, int step);
 
     // Produces a string representation of [value].
-    static Value createNum(CardinalInterpreter* vm, double value);
+    static Value createNum(Interpreter* vm, double value);
 
     // Creates a new formatted string from [format] and any additional arguments
     // used in the format string.
@@ -409,18 +409,18 @@ struct ObjString {
     //
     // $ - A C string.
     // @ - A string object.
-    static Value format(CardinalInterpreter* vm, const char* format, ...);
+    static Value format(Interpreter* vm, const char* format, ...);
 
     // Creates a new string containing the UTF-8 encoding of [value].
-    static Value createFromCodePoint(CardinalInterpreter* vm, int value);
+    static Value createFromCodePoint(Interpreter* vm, int value);
 
     // Creates a new string from the integer representation of a byte
-    static Value createFromByte(CardinalInterpreter* vm, u8 value);
+    static Value createFromByte(Interpreter* vm, u8 value);
 
     // Creates a new string containing the code point in [string] starting at byte
     // [index]. If [index] points into the middle of a UTF-8 sequence, returns an
     // empty string.
-    Value createCodePointAt(CardinalInterpreter* vm, u32 index);
+    Value createCodePointAt(Interpreter* vm, u32 index);
 
     // Search for the first occurence of [needle] within [haystack] and returns its
     // zero-based offset. Returns `UINT32_MAX` if [haystack] does not contain
@@ -468,7 +468,7 @@ struct ObjUpvalue {
     ObjUpvalue* next;
 
     // Creates a new open upvalue pointing to [value] on the stack.
-    static ObjUpvalue* create(CardinalInterpreter* vm, Value* value);
+    static ObjUpvalue* create(Interpreter* vm, Value* value);
 };
 
 /**********************************************************
@@ -480,14 +480,14 @@ struct ObjMap;
 
 struct ObjForeignClass {
     Obj obj;
-    CardinalForeignClassMethods classMethod;
+    ForeignClassMethods classMethod;
 
-    Buffer<CardinalForeignMethodFn> methods;
-    Buffer<CardinalForeignMethodFn> staticMethods;
+    Buffer<ForeignMethodFn> methods;
+    Buffer<ForeignMethodFn> staticMethods;
 
-    static ObjForeignClass* create(CardinalInterpreter* vm);
-    CardinalForeignMethodFn getMethod(bool isStatic, int symbol);
-    void addMethod(CardinalInterpreter* vm, bool isStatic, int symbol, CardinalForeignMethodFn method);
+    static ObjForeignClass* create(Interpreter* vm);
+    ForeignMethodFn getMethod(bool isStatic, int symbol);
+    void addMethod(Interpreter* vm, bool isStatic, int symbol, ForeignMethodFn method);
 };
 
 /**********************************************************
@@ -512,11 +512,11 @@ struct ObjModule {
     ObjMap* foreignCls;
 
     // Creates a new module.
-    static ObjModule* create(CardinalInterpreter* vm, ObjString* name);
+    static ObjModule* create(Interpreter* vm, ObjString* name);
 
     // Returns the value of the module-level variable named [name] in the main
     // module.
-    Value findVariable(CardinalInterpreter* vm, const char* name);
+    Value findVariable(Interpreter* vm, const char* name);
 
     // Adds a new implicitly declared top-level variable named [name] to [module]
     // based on a use site occurring on [line].
@@ -524,7 +524,7 @@ struct ObjModule {
     // Does not check to see if a variable with that name is already declared or
     // defined. Returns the symbol for the new variable or -2 if there are too many
     // variables defined.
-    int declareVariable(CardinalInterpreter* vm, const char* name, size_t length, int line);
+    int declareVariable(Interpreter* vm, const char* name, size_t length, int line);
 
     // Adds a new top-level variable named [name] to [module], and optionally
     // populates line with the line of the implicit first use (line can be NULL).
@@ -533,17 +533,17 @@ struct ObjModule {
     // is already defined, or -2 if there are too many variables defined.
     // Returns -3 if this is a top-level lowercase variable (localname) that was
     // used before being defined.
-    int defineVariable(CardinalInterpreter* vm, const char* name, size_t length, Value value, int* line);
+    int defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line);
 
-    void defineForeignClass(CardinalInterpreter* vm, const char* className, 
-            CardinalForeignClassMethods methods);
+    void defineForeignClass(Interpreter* vm, const char* className, 
+            ForeignClassMethods methods);
         
-    void defineForeignMethod(CardinalInterpreter* vm, const char* className, 
-            int symbol, bool isStatic, CardinalForeignMethodFn method);
+    void defineForeignMethod(Interpreter* vm, const char* className, 
+            int symbol, bool isStatic, ForeignMethodFn method);
     
-    ObjForeignClass* ensureForeignClass(CardinalInterpreter* vm, const char* className);
+    ObjForeignClass* ensureForeignClass(Interpreter* vm, const char* className);
     
-    ObjForeignClass* getForeignClass(CardinalInterpreter* vm, ObjString* className);
+    ObjForeignClass* getForeignClass(Interpreter* vm, ObjString* className);
 
     // The maximum number of module-level variables that may be defined at one time.
     // This limitation comes from the 16 bits used for the arguments to
@@ -593,9 +593,9 @@ struct ObjFn {
 
     // Creates a new empty function. Before being used, it must have code,
     // constants, etc. added to it.
-    static ObjFn* create(CardinalInterpreter* vm, ObjModule* module, int maxSlots);
+    static ObjFn* create(Interpreter* vm, ObjModule* module, int maxSlots);
 
-    void bindName(CardinalInterpreter* vm, const char* name, int length);
+    void bindName(Interpreter* vm, const char* name, int length);
 };
 
 /**********************************************************
@@ -614,7 +614,7 @@ struct ObjClosure {
 
     // Creates a new closure object that invokes [fn]. Allocates room for its
     // upvalues, but assumes outside code will populate it.
-    static ObjClosure* create(CardinalInterpreter* vm, ObjFn* fn);
+    static ObjClosure* create(Interpreter* vm, ObjFn* fn);
 };
 
 /**********************************************************
@@ -679,11 +679,11 @@ struct ObjFiber {
     FiberState state;
 
     // Creates a new fiber object that will invoke [closure].
-    static ObjFiber* create(CardinalInterpreter* vm, ObjClosure* closure);
+    static ObjFiber* create(Interpreter* vm, ObjClosure* closure);
 
     // Adds a new [CallFrame] to [fiber] invoking [closure] whose stack starts at
     // [stackStart].
-    inline void appendCallFrame(CardinalInterpreter* vm, ObjClosure* closure, Value* stackStart) {
+    inline void appendCallFrame(Interpreter* vm, ObjClosure* closure, Value* stackStart) {
         // The caller should have ensured we already have enough capacity.
         ASSERT(this->frameCapacity > this->numFrames, "No memory for call frame.");
 
@@ -694,14 +694,14 @@ struct ObjFiber {
     }
 
     // Ensures [fiber]'s stack has at least [needed] slots.
-    void ensureStack(CardinalInterpreter* vm, int needed);
+    void ensureStack(Interpreter* vm, int needed);
 
     // Captures the local variable [local] into an [Upvalue]. If that local is
     // already in an upvalue, the existing one will be used. (This is important to
     // ensure that multiple closures closing over the same variable actually see
     // the same variable.) Otherwise, it will create a new open upvalue and add it
     // the fiber's list of upvalues.
-    ObjUpvalue* captureUpvalue(CardinalInterpreter* vm, Value* local);
+    ObjUpvalue* captureUpvalue(Interpreter* vm, Value* local);
 
     // Closes any open upvalues that have been created for stack slots at [last]
     // and above.
@@ -756,7 +756,7 @@ struct Method {
     // is used.
     union {
         Primitive primitive;
-        CardinalForeignMethodFn foreign;
+        ForeignMethodFn foreign;
         ObjClosure* closure;
     } as;
 };
@@ -787,14 +787,14 @@ struct ObjClass {
     // Creates a new "raw" class. It has no metaclass or superclass whatsoever.
     // This is only used for bootstrapping the initial Object and Class classes,
     // which are a little special.
-    static ObjClass* createSingleClass(CardinalInterpreter* vm, int numFields, ObjString* name);
+    static ObjClass* createSingleClass(Interpreter* vm, int numFields, ObjString* name);
     // Creates a new class object as well as its associated metaclass.
-    static ObjClass* create(CardinalInterpreter* vm, ObjClass* superclass, int numFields, ObjString* name);
+    static ObjClass* create(Interpreter* vm, ObjClass* superclass, int numFields, ObjString* name);
     // Makes [superclass] the superclass of [this], and causes subclass to
     // inherit its methods. This should be called before any methods are defined
     // on subclass.
-    void bindSuperclass(CardinalInterpreter* vm, ObjClass* superclass);
-    void bindMethod(CardinalInterpreter* vm, int symbol, Method method);
+    void bindSuperclass(Interpreter* vm, ObjClass* superclass);
+    void bindMethod(Interpreter* vm, int symbol, Method method);
     // The maximum number of fields a class can have, including inherited fields.
     // This is explicit in the bytecode since `CODE_CLASS` and `CODE_SUBCLASS` take
     // a single byte for the number of fields. Note that it's 255 and not 256
@@ -813,8 +813,8 @@ struct ObjForeign {
     u32 size;
     u8 data[FLEXIBLE_ARRAY];
     // Creates a new instance of the given [classObj].
-    static ObjForeign* create(CardinalInterpreter* vm, ObjClass* classObj, size_t size);
-    void freeForeign(CardinalInterpreter* vm);
+    static ObjForeign* create(Interpreter* vm, ObjClass* classObj, size_t size);
+    void freeForeign(Interpreter* vm);
 };
 
 /**********************************************************
@@ -826,7 +826,7 @@ struct ObjInstance {
     Obj obj;
     Value fields[FLEXIBLE_ARRAY];
     // Creates a new instance of the given [classObj].
-    static ObjInstance* create(CardinalInterpreter* vm, ObjClass* classObj);
+    static ObjInstance* create(Interpreter* vm, ObjClass* classObj);
 };
 
 /**********************************************************
@@ -840,13 +840,13 @@ struct ObjList {
     Buffer<Value> elements;
     // Creates a new list with [numElements] elements (which are left
     // uninitialized.)
-    static ObjList* create(CardinalInterpreter* vm, u32 numElements);
+    static ObjList* create(Interpreter* vm, u32 numElements);
     // Inserts [value] in [list] at [index], shifting down the other elements.
-    void insert(CardinalInterpreter* vm, Value value, u32 index);
+    void insert(Interpreter* vm, Value value, u32 index);
     // Removes and returns the item at [index] from [list].
-    Value removeAt(CardinalInterpreter* vm, u32 index);
+    Value removeAt(Interpreter* vm, u32 index);
     // Searches for [value] in [list], returns the index or -1 if not found.
-    int indexOf(CardinalInterpreter* vm, Value value);
+    int indexOf(Interpreter* vm, Value value);
     // The rate at which a collection's capacity grows when the size exceeds the
     // current capacity. The new capacity will be determined by *multiplying* the
     // old capacity by this. Growing geometrically is necessary to ensure that
@@ -894,7 +894,7 @@ struct ObjMap {
     // Pointer to a contiguous array of [capacity] entries.
     MapEntry* entries;
     // Creates a new empty map.
-    static ObjMap* create(CardinalInterpreter* vm);
+    static ObjMap* create(Interpreter* vm);
     // Validates that [arg] is a valid object for use as a map key. Returns true if
     // it is and returns false otherwise. Use validateKey usually, for a runtime error.
     // This separation exists to aid the API in surfacing errors to the developer as well.
@@ -905,12 +905,12 @@ struct ObjMap {
     // `UNDEFINED_VAL`.
     Value get(Value key);
     // Associates [key] with [value] in [map].
-    void set(CardinalInterpreter* vm, Value key, Value value);
+    void set(Interpreter* vm, Value key, Value value);
 
-    void clear(CardinalInterpreter* vm);
+    void clear(Interpreter* vm);
     // Removes [key] from [map], if present. Returns the value for the key if found
     // or `NULL_VAL` otherwise.
-    Value removeKey(CardinalInterpreter* vm, Value key);
+    Value removeKey(Interpreter* vm, Value key);
     // The rate at which a collection's capacity grows when the size exceeds the
     // current capacity. The new capacity will be determined by *multiplying* the
     // old capacity by this. Growing geometrically is necessary to ensure that
@@ -924,7 +924,7 @@ struct ObjMap {
     static const int MAP_LOAD_PERCENT = 75;
 private:
     // Updates [map]'s entry array to [capacity].
-    void resizeMap(CardinalInterpreter* vm, u32 capacity);
+    void resizeMap(Interpreter* vm, u32 capacity);
     // Inserts [key] and [value] in the array of [entries] with the given
     // [capacity].
     // Returns `true` if this is the first time [key] was added to the map.
@@ -950,7 +950,7 @@ struct ObjRange {
     // True if [to] is included in the range.
     bool isInclusive;
     // Creates a new range from [from] to [to].
-    static ObjRange* create(CardinalInterpreter* vm, double from, double to, bool isInclusive);
+    static ObjRange* create(Interpreter* vm, double from, double to, bool isInclusive);
 };
 
 };  // namespace cardinal

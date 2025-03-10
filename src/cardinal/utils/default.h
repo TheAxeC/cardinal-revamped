@@ -36,7 +36,7 @@ enum class CardinalPathType {
     PATH_TYPE_SIMPLE,
 };
 
-class DefaultModuleLoader: public CardinalModuleLoader {
+class DefaultModuleLoader: public ModuleLoader {
 public:
     // Gives the host a chance to canonicalize the imported module name,
     // potentially taking into account the (previously resolved) name of the module

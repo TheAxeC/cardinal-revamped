@@ -9,15 +9,15 @@ class Debug {
 public:
     // Prints the stack trace for the current fiber.
     // Used when a fiber throws a runtime error which is not caught.
-    static void debugPrintStackTrace(CardinalInterpreter* vm);
+    static void debugPrintStackTrace(Interpreter* vm);
     // Prints a representation of [object] to stdout.
     static void dumpObject(Obj* obj);
     // Prints a representation of [value] to stdout.
     static void dumpValue(Value value);
     // Prints a representation of the bytecode for [fn] at instruction [i].
-    static int dumpInstruction(CardinalInterpreter* vm, ObjFn* fn, int i, int* lastLine = nullptr);
+    static int dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* lastLine = nullptr);
     // Prints the disassembled code for [fn] to stdout.
-    static void dumpCode(CardinalInterpreter* vm, ObjFn* fn);
+    static void dumpCode(Interpreter* vm, ObjFn* fn);
     // Prints the contents of the current stack for [fiber] to stdout.
     static void dumpStack(ObjFiber* fiber);
 };

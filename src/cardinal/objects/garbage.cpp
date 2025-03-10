@@ -11,7 +11,7 @@
 
 namespace Cardinal {
 
-    CRD_CODE void GarbageCollector::freeAll(CardinalInterpreter* vm) {
+    CRD_CODE void GarbageCollector::freeAll(Interpreter* vm) {
         Obj* obj = this->first;
         while (obj != nullptr) {
             Obj* next = obj->next;
@@ -22,7 +22,7 @@ namespace Cardinal {
         vm->config.reallocateFn(this->gray, 0, vm->config.userData);
     }
 
-    CRD_CODE void GarbageCollector::collectGarbage(CardinalInterpreter* vm) {
+    CRD_CODE void GarbageCollector::collectGarbage(Interpreter* vm) {
     #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
         printf("-- gc --\n");
         size_t before = this->bytesAllocated;
@@ -61,7 +61,7 @@ namespace Cardinal {
     #endif
     }
 
-    CRD_CODE void GarbageCollector::grayRootObjects(CardinalInterpreter* vm) {
+    CRD_CODE void GarbageCollector::grayRootObjects(Interpreter* vm) {
         this->grayObj(vm, (Obj*)vm->modules);
         // Temporary roots.
         for (int i = 0; i < vm->numTempRoots; i++) {
@@ -70,7 +70,7 @@ namespace Cardinal {
         // The current fiber.
         this->grayObj(vm, (Obj*)vm->fiber);
         // The handles.
-        for (CardinalHandle* handle = vm->handles;
+        for (Handle* handle = vm->handles;
             handle != nullptr;
             handle = handle->next) {
             this->grayValue(vm, handle->value);
@@ -81,7 +81,7 @@ namespace Cardinal {
         vm->methodNames.blacken(vm);
     }
 
-    CRD_CODE void GarbageCollector::whiteOrFreeObjects(CardinalInterpreter* vm) {
+    CRD_CODE void GarbageCollector::whiteOrFreeObjects(Interpreter* vm) {
         Obj** obj = &this->first;
         while (*obj != nullptr) {
             if (!((*obj)->isDark)) {
@@ -98,7 +98,7 @@ namespace Cardinal {
         }
     }
 
-    CRD_CODE void GarbageCollector::grayObj(CardinalInterpreter* vm, Obj* obj) {
+    CRD_CODE void GarbageCollector::grayObj(Interpreter* vm, Obj* obj) {
         if (obj == nullptr) return;
         // Stop if the object is already darkened so we don't get stuck in a cycle.
         if (obj->isDark) return;
@@ -115,16 +115,16 @@ namespace Cardinal {
         this->gray[this->grayCount++] = obj;
     }
 
-    CRD_CODE void GarbageCollector::grayValue(CardinalInterpreter* vm, Value value) {
+    CRD_CODE void GarbageCollector::grayValue(Interpreter* vm, Value value) {
         if (!IS_OBJ(value)) return;
         this->grayObj(vm, AS_OBJ(value));
     }
 
-    CRD_CODE void GarbageCollector::grayBuffer(CardinalInterpreter* vm, Buffer<Value>* buffer) {
+    CRD_CODE void GarbageCollector::grayBuffer(Interpreter* vm, Buffer<Value>* buffer) {
         for (int i = 0; i < buffer->count; i++) this->grayValue(vm, buffer->data[i]);
     }
 
-    CRD_CODE void GarbageCollector::blackenClass(CardinalInterpreter* vm, ObjClass* classObj) {
+    CRD_CODE void GarbageCollector::blackenClass(Interpreter* vm, ObjClass* classObj) {
         // The metaclass.
         this->grayObj(vm, (Obj*)classObj->obj.classObj);
         // The superclass.
@@ -142,7 +142,7 @@ namespace Cardinal {
         this->bytesAllocated += classObj->methods.capacity * sizeof(Method);
     }
 
-    CRD_CODE void GarbageCollector::blackenClosure(CardinalInterpreter* vm, ObjClosure* closure) {
+    CRD_CODE void GarbageCollector::blackenClosure(Interpreter* vm, ObjClosure* closure) {
         // Mark the function.
         this->grayObj(vm, (Obj*)closure->fn);
         // Mark the upvalues.
@@ -154,7 +154,7 @@ namespace Cardinal {
         this->bytesAllocated += sizeof(ObjUpvalue*) * closure->fn->numUpvalues;
     }
 
-    CRD_CODE void GarbageCollector::blackenFiber(CardinalInterpreter* vm, ObjFiber* fiber) {
+    CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
         // Stack functions.
         for (int i = 0; i < fiber->numFrames; i++) {
             this->grayObj(vm, (Obj*)fiber->frames[i].closure);
@@ -178,7 +178,7 @@ namespace Cardinal {
         this->bytesAllocated += fiber->stackCapacity * sizeof(Value);
     }
 
-    CRD_CODE void GarbageCollector::blackenFn(CardinalInterpreter* vm, ObjFn* fn) {
+    CRD_CODE void GarbageCollector::blackenFn(Interpreter* vm, ObjFn* fn) {
         // Mark the constants.
         this->grayBuffer(vm, &fn->constants);
         // Keep track of how much memory is still in use.
@@ -189,7 +189,7 @@ namespace Cardinal {
         this->bytesAllocated += sizeof(int) * fn->code.capacity;
     }
 
-    CRD_CODE void GarbageCollector::blackenForeign(CardinalInterpreter* vm, ObjForeign* foreign) {
+    CRD_CODE void GarbageCollector::blackenForeign(Interpreter* vm, ObjForeign* foreign) {
         // Keep track of how much memory the foreign object uses. We can store
         // this in each foreign object, but it will balloon the size. We may not want
         // that much overhead. One option would be to let the foreign class register
@@ -199,7 +199,7 @@ namespace Cardinal {
         this->bytesAllocated += sizeof(u8) * foreign->size;
     }
 
-    CRD_CODE void GarbageCollector::blackenInstance(CardinalInterpreter* vm, ObjInstance* instance) {
+    CRD_CODE void GarbageCollector::blackenInstance(Interpreter* vm, ObjInstance* instance) {
         this->grayObj(vm, (Obj*)instance->obj.classObj);
         // Mark the fields.
         for (int i = 0; i < instance->obj.classObj->numFields; i++) {
@@ -210,7 +210,7 @@ namespace Cardinal {
         this->bytesAllocated += sizeof(Value) * instance->obj.classObj->numFields;
     }
 
-    CRD_CODE void GarbageCollector::blackenList(CardinalInterpreter* vm, ObjList* list) {
+    CRD_CODE void GarbageCollector::blackenList(Interpreter* vm, ObjList* list) {
         // Mark the elements.
         this->grayBuffer(vm, &list->elements);
         // Keep track of how much memory is still in use.
@@ -218,7 +218,7 @@ namespace Cardinal {
         this->bytesAllocated += sizeof(Value) * list->elements.capacity;
     }
 
-    CRD_CODE void GarbageCollector::blackenMap(CardinalInterpreter* vm, ObjMap* map) {
+    CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
         // Mark the entries.
         for (u32 i = 0; i < map->capacity; i++) {
             MapEntry* entry = &map->entries[i];
@@ -231,7 +231,7 @@ namespace Cardinal {
         this->bytesAllocated += sizeof(MapEntry) * map->capacity;
     }
 
-    CRD_CODE void GarbageCollector::blackenModule(CardinalInterpreter* vm, ObjModule* module) {
+    CRD_CODE void GarbageCollector::blackenModule(Interpreter* vm, ObjModule* module) {
         // Top-level variables.
         for (int i = 0; i < module->variables.count; i++) {
             this->grayValue(vm, module->variables.data[i]);
@@ -243,31 +243,31 @@ namespace Cardinal {
         this->bytesAllocated += sizeof(ObjModule);
     }
 
-    CRD_CODE void GarbageCollector::blackenRange(CardinalInterpreter* vm, ObjRange* range) {
+    CRD_CODE void GarbageCollector::blackenRange(Interpreter* vm, ObjRange* range) {
         // Keep track of how much memory is still in use.
         this->bytesAllocated += sizeof(ObjRange);
     }
 
-    CRD_CODE void GarbageCollector::blackenString(CardinalInterpreter* vm, ObjString* string) {
+    CRD_CODE void GarbageCollector::blackenString(Interpreter* vm, ObjString* string) {
         // Keep track of how much memory is still in use.
         this->bytesAllocated += sizeof(ObjString) + string->length + 1;
     }
 
-    CRD_CODE void GarbageCollector::blackenUpvalue(CardinalInterpreter* vm, ObjUpvalue* upvalue) {
+    CRD_CODE void GarbageCollector::blackenUpvalue(Interpreter* vm, ObjUpvalue* upvalue) {
         // Mark the closed-over object (in case it is closed).
         this->grayValue(vm, upvalue->closed);
         // Keep track of how much memory is still in use.
         this->bytesAllocated += sizeof(ObjUpvalue);
     }
 
-    CRD_CODE void GarbageCollector::blackenForeignClass(CardinalInterpreter* vm, ObjForeignClass* classObj) {
+    CRD_CODE void GarbageCollector::blackenForeignClass(Interpreter* vm, ObjForeignClass* classObj) {
         // Keep track of how much memory is still in use.
         this->bytesAllocated += sizeof(ObjForeignClass);
-        this->bytesAllocated += sizeof(CardinalForeignMethodFn) * classObj->methods.capacity;
-        this->bytesAllocated += sizeof(CardinalForeignMethodFn) * classObj->staticMethods.capacity;
+        this->bytesAllocated += sizeof(ForeignMethodFn) * classObj->methods.capacity;
+        this->bytesAllocated += sizeof(ForeignMethodFn) * classObj->staticMethods.capacity;
     }
 
-    CRD_CODE void GarbageCollector::blackenObject(CardinalInterpreter* vm, Obj* obj) {
+    CRD_CODE void GarbageCollector::blackenObject(Interpreter* vm, Obj* obj) {
     #if DEBUG_TRACE_MEMORY
         printf("mark ");
         Debug::dumpValue(OBJ_VAL(obj));
@@ -317,7 +317,7 @@ namespace Cardinal {
         }
     }
 
-    CRD_CODE void GarbageCollector::blackenObjects(CardinalInterpreter* vm) {
+    CRD_CODE void GarbageCollector::blackenObjects(Interpreter* vm) {
         while (this->grayCount > 0) {
             // Pop an item from the gray stack.
             Obj* obj = this->gray[--this->grayCount];
@@ -325,7 +325,7 @@ namespace Cardinal {
         }
     }
 
-    CRD_CODE void GarbageCollector::freeObj(CardinalInterpreter* vm, Obj* obj) {
+    CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
     #if DEBUG_TRACE_MEMORY
         printf("free ");
         Debug::dumpValue(OBJ_VAL(obj));
@@ -374,7 +374,7 @@ namespace Cardinal {
         vm->deallocate<Obj>(obj);
     }
 
-    CRD_CODE void GarbageCollector::markCompiler(CardinalInterpreter* vm) {
+    CRD_CODE void GarbageCollector::markCompiler(Interpreter* vm) {
         Compiler* compiler = vm->compiler;
         // this->grayValue(vm, compiler->parser->current->value);
         // this->grayValue(vm, compiler->parser->previous->value);
