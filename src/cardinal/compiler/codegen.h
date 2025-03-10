@@ -66,7 +66,7 @@ private:
     // The maximum number of distinct constants that a function can contain. This
     // value is explicit in the bytecode since `CODE_CONSTANT` only takes a single
     // two-byte argument.
-    static const int MAX_CONSTANTS = (1 << 16);
+    static const int MAX_CONSTANTS;;
 
     // The maximum distance a CODE_JUMP or CODE_JUMP_IF instruction can move the
     // instruction pointer.

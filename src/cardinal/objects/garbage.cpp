@@ -376,23 +376,16 @@ namespace Cardinal {
 
     CRD_CODE void GarbageCollector::markCompiler(CardinalInterpreter* vm) {
         Compiler* compiler = vm->compiler;
-        this->grayValue(vm, compiler->parser->current->value);
-        this->grayValue(vm, compiler->parser->previous->value);
-        this->grayValue(vm, compiler->parser->next->value);
+        // this->grayValue(vm, compiler->parser->current->value);
+        // this->grayValue(vm, compiler->parser->previous->value);
+        // this->grayValue(vm, compiler->parser->next->value);
         // Walk up the parent chain to mark the outer compilers too. The VM only
         // tracks the innermost one.
         do {
             this->grayObj(vm, (Obj*)compiler->emit.fn);
             this->grayObj(vm, (Obj*)compiler->emit.constants);
-            this->grayObj(vm, (Obj*)compiler->attributes);
             if (compiler->enclosingClass != NULL) {
                 compiler->enclosingClass->fields.blacken(vm);
-                if (compiler->enclosingClass->methodAttributes != NULL) {
-                    this->grayObj(vm, (Obj*)compiler->enclosingClass->methodAttributes);
-                }
-                if (compiler->enclosingClass->classAttributes != NULL) {
-                    this->grayObj(vm, (Obj*)compiler->enclosingClass->classAttributes);
-                }
             }
             compiler = compiler->parent;
         } while (compiler != NULL);

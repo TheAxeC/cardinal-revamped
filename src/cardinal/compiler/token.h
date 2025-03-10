@@ -1,8 +1,9 @@
 #pragma once
 
-// #include <variant>
+#include <variant>
 #include <string>
-#include "objects/value.h"
+#include <vector>
+#include "common.h"
 
 namespace Cardinal {
 
@@ -23,7 +24,7 @@ enum class TokenType {
     SUPER, THIS, TRUE, VAR, WHILE,
 
     FIELD, STATIC_FIELD, NAME,
-    NUMBER, STRING, LINE, INTERPOLATION,
+    NUMBER, STRING, LINE, 
     // A portion of a string literal preceding an interpolated expression. This
     // string:
     //     "a %(b) c %(d) e"
@@ -33,29 +34,29 @@ enum class TokenType {
     //     TOKEN_INTERPOLATION " c "
     //     TOKEN_NAME          d
     //     TOKEN_STRING        " e"
-    
-    ERROR, TOKEN_EOF
+    INTERPOLATION, ERROR, TOKEN_EOF
 };
 
 // Represents a value that can be lexed from the source code.
-// struct LexValue {
-//     // The type of the lexed value.
-//     enum class LexType {
-//         NUMBER, // Represents a numeric value.
-//         BOOL,   // Represents a boolean value.
-//         STRING,  // Represents a string value.
-//         NIL,    // Represents the nil value.
-//     };
-//     LexType type; // The type of the lexed value.
-//     // The actual value, which can be either a double (for numbers) or a string.
-//     std::variant<double, bool, std::string> value;
-// };
+struct LexValue {
+    using str_type = std::string;
+    // The type of the lexed value.
+    enum class LexType {
+        NUMBER, // Represents a numeric value.
+        BOOL,   // Represents a boolean value.
+        STRING,  // Represents a string value.
+        NIL,    // Represents the nil value.
+    };
+    LexType type; // The type of the lexed value.
+    // The actual value, which can be either a double (for numbers) or a string.
+    std::variant<double, bool, str_type> value;
+};
 
 struct Token {
     Token() = default;
     TokenType type = TokenType::ERROR;
     // The beginning of the token, pointing directly into the source.
-    std::string_view str;
+    // std::string_view str;
     // The beginning of the token, pointing directly into the source.
     const char* start = nullptr;
     // The length of the token in characters.
@@ -63,7 +64,7 @@ struct Token {
     // The 1-based line where the token appears.
     int line = 1;
     // The parsed value if the token is a literal.
-    Value value = NULL_VAL;
+    LexValue value;
 };
 
 } // namespace

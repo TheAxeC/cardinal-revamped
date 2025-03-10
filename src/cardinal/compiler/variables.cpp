@@ -2,19 +2,22 @@
 
 #include "parser.h"
 #include "compiler.h"
+#include <format>
 
 namespace Cardinal {
+
+CRD_CODE const int Signature::MAX_PARAMETERS = 16;
+
 CRD_CODE Signature::Signature(Compiler* comp, SignatureType type) {
     // Get the token for the method name.
-    Token* token = comp->parser->previous;
-    this->name = token->start;
-    this->length = token->length;
+    Token& token = comp->parser->seePrevious();
+    this->name = token.start;
+    this->length = token.length;
     this->type = type;
     this->arity = 0;
     this->comp = comp;
     if (this->length > Signature::MAX_METHOD_NAME) {
-        comp->parser->parseError("Method names cannot be longer than %d characters.",
-              Signature::MAX_METHOD_NAME);
+        comp->parser->parseError(std::format("Method names cannot be longer than {} characters.", Signature::MAX_METHOD_NAME));
         this->length = Signature::MAX_METHOD_NAME;
     }
 }
@@ -156,7 +159,7 @@ CRD_CODE void Signature::finishArgOrParamList(bool isArgList) {
 CRD_CODE void Signature::validateNumParameters(int numArgs) {
     // Only show an error at exactly max + 1 so that we can keep parsing the
     // parameters and minimize cascaded errors.
-    if (numArgs == Signature::MAX_PARAMETERS + 1) this->comp->parser->parseError("Methods cannot have more than %d parameters.", Signature::MAX_PARAMETERS);
+    if (numArgs == Signature::MAX_PARAMETERS + 1) this->comp->parser->parseError(std::format("Methods cannot have more than {} parameters.", Signature::MAX_PARAMETERS));
 }
 
 // Compiles an optional setter parameter in a method [signature].
@@ -256,64 +259,4 @@ CRD_CODE Variable Variable::resolveName(Compiler* comp, const char* name, int le
     return variable;
 }
 
-// Emit the final ClassAttributes that exists at runtime
-CRD_CODE void ClassInfo::emitClassAttributes(Compiler* compiler, CodeGenerator* emit) {
-    compiler->loadCoreVariable("ClassAttributes");
-    (this->classAttributes != nullptr) ? this->emitAttributes(compiler, emit, this->classAttributes) : emit->emitOp(Opcode::NIL);
-    (this->methodAttributes != nullptr) ? this->emitAttributeMethods(compiler, emit, this->methodAttributes) : emit->emitOp(Opcode::NIL);
-    emit->callMethod(2, "new(_,_)", 8);
-}
-
-// Methods are stored as method <-> attributes, so we have to have
-// an indirection to resolve for methods
-CRD_CODE void ClassInfo::emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
-    // Instantiate a new map for the attributes
-    compiler->loadCoreVariable("Map");
-    emit->callMethod(0, "new()", 5);
-    for (u32 methodIdx = 0; methodIdx < attributes->capacity; methodIdx++) {
-        const MapEntry* methodEntry = &attributes->entries[methodIdx];
-        if (IS_UNDEFINED(methodEntry->key)) continue;
-        emit->emitConstant(methodEntry->key);
-        ObjMap* attributeMap = AS_MAP(methodEntry->value);
-        this->emitAttributes(compiler, emit, attributeMap);
-        emit->callMethod(2, "addCore_(_,_)", 13);
-    }
-}
-
-// Emit the attributes in the give map onto the stack
-CRD_CODE void ClassInfo::emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes) {
-    // Instantiate a new map for the attributes
-    compiler->loadCoreVariable("Map");
-    emit->callMethod(0, "new()", 5);
-    // The attributes are stored as group = { key:[value, value, ...] }
-    // so our first level is the group map
-    for (u32 groupIdx = 0; groupIdx < attributes->capacity; groupIdx++) {
-        const MapEntry* groupEntry = &attributes->entries[groupIdx];
-        if (IS_UNDEFINED(groupEntry->key)) continue;
-        // group key
-        emit->emitConstant(groupEntry->key);
-        // group value is gonna be a map
-        compiler->loadCoreVariable("Map");
-        emit->callMethod(0, "new()", 5);
-        ObjMap* groupItems = AS_MAP(groupEntry->value);
-        for (u32 itemIdx = 0; itemIdx < groupItems->capacity; itemIdx++) {
-            const MapEntry* itemEntry = &groupItems->entries[itemIdx];
-            if (IS_UNDEFINED(itemEntry->key)) continue;
-            emit->emitConstant(itemEntry->key);
-            // Attribute key value, key = []
-            compiler->loadCoreVariable("List");
-            emit->callMethod(0, "new()", 5);
-            // Add the items to the key list
-            ObjList* items = AS_LIST(itemEntry->value);
-            for (int itemIdx = 0; itemIdx < items->elements.count; ++itemIdx) {
-                emit->emitConstant(items->elements.data[itemIdx]);
-                emit->callMethod(1, "addCore_(_)", 11);
-            }
-            // Add the list to the map
-            emit->callMethod(2, "addCore_(_,_)", 13);
-        }
-        // Add the key/value to the map
-        emit->callMethod(2, "addCore_(_,_)", 13);
-    }
-}
 } // namespace Cardinal

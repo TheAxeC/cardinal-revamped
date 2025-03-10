@@ -1,12 +1,15 @@
 #include "compiler.h"
 
 #include "opcodes.h"
-
+#include <format>
 #if DEBUG_DUMP_COMPILED_CODE
     #include "utils/debug.h"
 #endif
 
 namespace Cardinal {
+
+CRD_CODE const int Compiler::MAX_LOCALS = 256;
+
 CRD_CODE Compiler::Compiler(CardinalInterpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser), parent(parent)  {
     if (isMethod) this->locals[0] = Local{"this", 4, -1, false};
     else this->locals[0] = Local{nullptr, 0, -1, false};
@@ -19,19 +22,18 @@ CRD_CODE void Compiler::init() {
     this->module = this->parent->module;
     this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
     this->emit.init(this->parser, this->obj);
-    this->attributes = ObjMap::create(this->obj);
 }
 
 CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
     // Skip the UTF-8 BOM if there is one.
-    if (strncmp(source, "\xEF\xBB\xBF", 3) == 0) source += 3;
-    Parser p(this->obj, module, source, printErrors);
+    // if (strncmp(source, "\xEF\xBB\xBF", 3) == 0) source += 3;
+    std::string_view name = module->name ? std::string_view((const char*) &module->name->value) : "<unknown>";
+    Parser p(source, printErrors, name, this->obj->config.errorFn);
     this->obj->compiler = this;
     this->parser = &p;
     this->module = module;
     this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
     this->emit.init(this->parser, this->obj);
-    this->attributes = ObjMap::create(this->obj);
     // Read the first token into next
     this->parser->nextToken();
     // Copy next -> current
@@ -60,10 +62,10 @@ CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool is
     for (int i = numExistingVariables; i < this->module->variables.count; i++) {
         if (IS_NUM(this->module->variables.data[i])) {
             // Synthesize a token for the original use site.
-            this->parser->previous->type = TokenType::NAME;
-            this->parser->previous->start = this->module->variableNames.data[i]->value;
-            this->parser->previous->length = this->module->variableNames.data[i]->length;
-            this->parser->previous->line = (int) AS_NUM(this->module->variables.data[i]);
+            this->parser->seePrevious().type = TokenType::NAME;
+            this->parser->seePrevious().start = this->module->variableNames.data[i]->value;
+            this->parser->seePrevious().length = this->module->variableNames.data[i]->length;
+            this->parser->seePrevious().line = (int) AS_NUM(this->module->variables.data[i]);
             this->parser->parseError("Variable is used but not defined.");
         }
     }
@@ -108,10 +110,6 @@ CRD_CODE void Compiler::expression() {
 }
 
 CRD_CODE void Compiler::definition() {
-    if(this->parser->matchAttribute(this)) {
-        this->definition();
-        return;
-    }
     if (this->parser->match(TokenType::CLASS)) {
         ClassDefinition clsdef(this, false);
         clsdef.compile();
@@ -122,7 +120,6 @@ CRD_CODE void Compiler::definition() {
         clsdef.compile();
         return;
     }
-    this->disallowAttributes();
     if (this->parser->match(TokenType::IMPORT)) {
         ImportDefinition importdef(this);
         importdef.compile();
@@ -207,7 +204,7 @@ CRD_CODE void Compiler::statement() {
 
 CRD_CODE void Compiler::parsePrecedence(Precedence precedence) {
     this->parser->nextToken();
-    GrammarRule* rule = this->getRule(this->parser->previous->type);
+    GrammarRule* rule = this->getRule(this->parser->seePrevious().type);
     if (rule->prefix == nullptr) {
         this->parser->parseError("Expected expression.");
         return;
@@ -222,9 +219,9 @@ CRD_CODE void Compiler::parsePrecedence(Precedence precedence) {
     bool canAssign = precedence <= PREC_CONDITIONAL;
     rule->init(this);
     rule->prefix(rule, canAssign);
-    while (precedence <= this->getRule(this->parser->current->type)->precedence) {
+    while (precedence <= this->getRule(this->parser->seeCurrent().type)->precedence) {
         this->parser->nextToken();
-        rule = this->getRule(this->parser->previous->type);
+        rule = this->getRule(this->parser->seePrevious().type);
         rule->init(this);
         rule->infix(rule, canAssign);
     }
@@ -279,17 +276,15 @@ CRD_CODE int Compiler::addLocal(const char* name, int length) {
 }
 
 CRD_CODE int Compiler::declareVariable(Token* token) {
-    if (token == nullptr) token = this->parser->previous;
-    if (token->length > Compiler::MAX_VARIABLE_NAME) this->parser->parseError("Variable name cannot be longer than %d characters.",
-              Compiler::MAX_VARIABLE_NAME);
+    if (token == nullptr) token = &this->parser->seePrevious();
+    if (token->length > Compiler::MAX_VARIABLE_NAME) this->parser->parseError(std::format("Variable name cannot be longer than {} characters.", Compiler::MAX_VARIABLE_NAME));
     // Top-level module scope.
     if (this->scopeDepth == -1) {
         int line = -1;
         int symbol = this->module->defineVariable(this->obj, token->start, token->length, NULL_VAL, &line);
         if (symbol == -1) this->parser->parseError("Module variable is already defined.");
         else if (symbol == -2) this->parser->parseError("Too many module variables defined.");
-        else if (symbol == -3) this->parser->parseError("Variable '%.*s' referenced before this definition (first use at line %d).",
-                  token->length, token->start, line);
+        else if (symbol == -3) this->parser->parseError(std::format("Variable '{}' referenced before this definition (first use at line {}).", std::string_view(token->start, token->length), line));
         return symbol;
     }
     // See if there is already a variable with this name declared in the current
@@ -305,8 +300,7 @@ CRD_CODE int Compiler::declareVariable(Token* token) {
         }
     }
     if (this->numLocals == Compiler::MAX_LOCALS) {
-        this->parser->parseError("Cannot declare more than %d variables in one scope.",
-              Compiler::MAX_LOCALS);
+        this->parser->parseError(std::format("Cannot declare more than {} variables in one scope.", Compiler::MAX_LOCALS));
         return -1;
     }
     return this->addLocal(token->start, token->length);
@@ -422,81 +416,6 @@ CRD_CODE int Compiler::discardLocals(int depth) {
         local--;
     }
     return this->numLocals - local - 1;
-}
-
-CRD_CODE void Compiler::disallowAttributes() {
-    if (this->numAttributes > 0) {
-        this->parser->parseError("Attributes can only specified before a class or a method");
-        this->attributes->clear(this->obj);
-        this->numAttributes = 0;
-    }
-}
-
-CRD_CODE void Compiler::addToAttributeGroup(Value group, Value key, Value value) {
-    CardinalInterpreter* vm = this->obj;
-    if (IS_OBJ(group)) vm->pushRoot(AS_OBJ(group));
-    if (IS_OBJ(key)) vm->pushRoot(AS_OBJ(key));
-    if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
-    Value groupMapValue = this->attributes->get(group);
-    if (IS_UNDEFINED(groupMapValue)) {
-        groupMapValue = OBJ_VAL(ObjMap::create(vm));
-        this->attributes->set(vm, group, groupMapValue);
-    }
-    // we store them as a map per so we can maintain duplicate keys
-    // group = { key:[value, ...], }
-    ObjMap* groupMap = AS_MAP(groupMapValue);
-    // var keyItems = group[key]
-    // if(!keyItems) keyItems = group[key] = []
-    Value keyItemsValue = groupMap->get(key);
-    if (IS_UNDEFINED(keyItemsValue)) {
-        keyItemsValue = OBJ_VAL(ObjList::create(vm, 0));
-        groupMap->set(vm, key, keyItemsValue);
-    }
-    // keyItems.add(value)
-    ObjList* keyItems = AS_LIST(keyItemsValue);
-    keyItems->elements.write(vm, value);
-    if (IS_OBJ(group)) vm->popRoot();
-    if (IS_OBJ(key)) vm->popRoot();
-    if (IS_OBJ(value)) vm->popRoot();
-}
-
-CRD_CODE void Compiler::copyMethodAttributes(bool isForeign, bool isStatic, const char* fullSignature, i32 length, ClassInfo* encl) {
-    this->numAttributes = 0;
-    if(this->attributes->count == 0) return;
-    ObjMap* methodAttr = ObjMap::create(this->obj);
-    this->obj->pushRoot((Obj*)methodAttr);
-    this->copyAttributes(methodAttr);
-    // Include 'foreign static ' in front as needed
-    i32 fullLength = length;
-    if (isForeign) fullLength += 8;
-    if (isStatic) fullLength += 7;
-    char fullSignatureWithPrefix[Signature::MAX_METHOD_SIGNATURE + 8 + 7];
-    const char* foreignPrefix = isForeign ? "foreign " : "";
-    const char* staticPrefix = isStatic ? "static " : "";
-    sprintf(fullSignatureWithPrefix, "%s%s%.*s", foreignPrefix, staticPrefix,
-            length, fullSignature);
-    fullSignatureWithPrefix[fullLength] = '\0';
-    if (encl->methodAttributes == nullptr) {
-        encl->methodAttributes = ObjMap::create(this->obj);
-    }
-    // Store the method attributes in the class map
-    Value key = ObjString::create(this->obj, fullSignatureWithPrefix, fullLength);
-    encl->methodAttributes->set(this->obj, key, OBJ_VAL(methodAttr));
-    this->obj->popRoot();
-}
-
-CRD_CODE void Compiler::copyAttributes(ObjMap* into) {
-    this->numAttributes = 0;
-    if(this->attributes->count == 0) return;
-    if (into == nullptr) return;
-    // Note we copy the actual values as is since we'll take ownership
-    // and clear the original map
-    for (u32 attrIdx = 0; attrIdx < this->attributes->capacity; attrIdx++) {
-        const MapEntry* attrEntry = &this->attributes->entries[attrIdx];
-        if (IS_UNDEFINED(attrEntry->key)) continue;
-        into->set(this->obj, attrEntry->key, attrEntry->value);
-    }
-    this->attributes->clear(this->obj);
 }
 
 CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {

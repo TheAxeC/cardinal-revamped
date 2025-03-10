@@ -133,19 +133,6 @@ public:
     // temporaries are still on the stack.
     void popScope();
 
-    // Throw an error if any attributes were found preceding, 
-    // and clear the attributes so the error doesn't keep happening.
-    void disallowAttributes();
-    // Add an attribute to a given group in the compiler attribues map
-    void addToAttributeGroup(Value group, Value key, Value value);
-    // Copy the current attributes stored in the compiler into the method specific
-    // attributes for the current enclosingClass.
-    // This also resets the counter, since the intent is to consume the attributes
-    void copyMethodAttributes(bool isForeign, bool isStatic, const char* fullSignature, i32 length, ClassInfo* encl);
-    // Copy the current attributes stored in the compiler into a destination map
-    // This also resets the counter, since the intent is to consume the attributes
-    void copyAttributes(ObjMap* into);
-
     // The maximum length of an identifier. The only real reason for this limitation
     // is so that error messages mentioning variables can be stack allocated.
     static const int MAX_VARIABLE_NAME = 64;
@@ -156,12 +143,12 @@ public:
     // Note that this limitation is also explicit in the bytecode. Since
     // `CODE_LOAD_LOCAL` and `CODE_STORE_LOCAL` use a single argument byte to
     // identify the local, only 256 can be in scope at one time.
-    static const int MAX_LOCALS = 256;
+    static const int MAX_LOCALS;
     // The maximum number of upvalues (i.e. variables from enclosing functions)
     // that a function can close over.
     static const int MAX_UPVALUES = 256;
     // The currently in scope local variables.
-    Local locals[Compiler::MAX_LOCALS];
+    Local locals[256];
     // The number of local variables currently in scope.
     int numLocals = 1;
     // The upvalues that this function has captured from outer scopes. The count
@@ -178,15 +165,6 @@ public:
     ClassInfo* enclosingClass = nullptr;
     // Whether or not the compiler is for a constructor initializer
     bool isInitializer = false;
-
-    // The number of attributes seen while parsing.
-    // We track this separately as compile time attributes
-    // are not stored, so we can't rely on attributes->count
-    // to enforce an error message when attributes are used
-    // anywhere other than methods or classes.
-    int numAttributes = 0;
-    // Attributes for the next class or method.
-    ObjMap* attributes = nullptr;
 
     // The various compiler components
     CodeGenerator emit;

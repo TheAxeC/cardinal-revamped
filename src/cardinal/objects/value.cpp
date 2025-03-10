@@ -677,6 +677,8 @@ CRD_CODE void ObjClass::bindMethod(CardinalInterpreter* vm, int symbol, Method m
     this->methods.data[symbol] = method;
 }
 
+const int ObjClass::MAX_FIELDS = 255;
+
 /**********************************************************
  * OBJFOREIGN
  **********************************************************

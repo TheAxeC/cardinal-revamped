@@ -1,6 +1,7 @@
 #pragma once
 
 #include "codegen.h"
+#include "token.h"
 
 namespace Cardinal {
 class Compiler;
@@ -28,13 +29,14 @@ struct Signature {
     const char* name;
     int length;
     SignatureType type;
+    Token token;
     int arity;
     Compiler* comp;
 
     // The maximum number of arguments that can be passed to a method. Note that
     // this limitation is hardcoded in other places in the VM, in particular, the
     // `CODE_CALL_XX` instructions assume a certain maximum number.
-    static const int MAX_PARAMETERS = 16;
+    static const int MAX_PARAMETERS;
     // The maximum name of a method, not including the signature. This is an
     // arbitrary but enforced maximum just so we know how long the method name
     // strings need to be in the parser.
@@ -48,7 +50,7 @@ struct Signature {
     //         init foo()   // Constructor initializer.
     // The maximum signature length takes into account the longest method name, the
     // maximum number of parameters with separators between them, "init ", and "()".
-    static const int MAX_METHOD_SIGNATURE = (MAX_METHOD_NAME + (MAX_PARAMETERS * 2) + 6);
+    static const int MAX_METHOD_SIGNATURE = (MAX_METHOD_NAME + (16 * 2) + 6);
 
     Signature(const char* name, int length, SignatureType type, int arity, Compiler* p): name(name), length(length), type(type), arity(arity), comp(p) {};
     Signature(Compiler* p): comp(p) {}
@@ -140,10 +142,6 @@ struct ClassInfo {
     ClassInfo(CardinalInterpreter* obj) {}
     // The name of the class.
     ObjString* name;
-    // Attributes for the class itself
-    ObjMap* classAttributes = nullptr;
-    // Attributes for methods in this class
-    ObjMap* methodAttributes = nullptr;
     // Symbol table for the fields of the class.
     SymbolTable fields;
     // Symbols for the methods defined by the class. Used to detect duplicate
@@ -157,12 +155,5 @@ struct ClassInfo {
     // The signature of the method being compiled.
     Signature* signature;
 
-    // Emit the final ClassAttributes that exists at runtime
-    void emitClassAttributes(Compiler* compiler, CodeGenerator* emit);
-    // Methods are stored as method <-> attributes, so we have to have
-    // an indirection to resolve for methods
-    void emitAttributeMethods(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes);
-    // Emit the attributes in the give map onto the stack
-    void emitAttributes(Compiler* compiler, CodeGenerator* emit, ObjMap* attributes);
 };
 } // namespace Cardinal

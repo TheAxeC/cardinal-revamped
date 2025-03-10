@@ -800,7 +800,7 @@ struct ObjClass {
     // a single byte for the number of fields. Note that it's 255 and not 256
     // because creating a class takes the *number* of fields, not the *highest
     // field index*.
-    static const int MAX_FIELDS = 255;
+    static const int MAX_FIELDS;
 };
 
 /**********************************************************

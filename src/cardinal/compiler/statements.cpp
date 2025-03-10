@@ -1,5 +1,6 @@
 #include "statements.h"
 
+#include <format>
 #include "compiler.h"
 #include "parser.h"
 
@@ -71,8 +72,13 @@ CRD_CODE void signature_unary(GrammarRule* rule, Signature* sign) {
 }
 
 CRD_CODE void prefix_constant(GrammarRule* rule, bool canAssign, Opcode code) {
-    Token* prev = rule->parser->previous;
-    if (prev->type == TokenType::NUMBER || prev->type == TokenType::STRING) rule->comp->emit.emitConstant(prev->value);
+    Token& prev = rule->parser->seePrevious();
+    if (prev.type == TokenType::NUMBER) rule->comp->emit.emitConstant(NUM_VAL(std::get<double>(prev.value.value)));
+    else if (prev.type == TokenType::STRING) {
+        const char* str = std::get<LexValue::str_type>(prev.value.value).data();
+        int len = std::get<LexValue::str_type>(prev.value.value).length();
+        rule->comp->emit.emitConstant(OBJ_VAL(ObjString::create(rule->comp->obj, str, len)));
+    }
     else rule->comp->emit.emitOp(code);
 }
 
@@ -212,9 +218,9 @@ CRD_CODE void prefix_field(GrammarRule* rule, bool canAssign) {
     else if (enclosingClass->inStatic) rule->parser->parseError("Cannot use an instance field in a static method.");
     else {
         // Look up the field, or implicitly define it.
-        field = enclosingClass->fields.ensure(rule->comp->obj, rule->parser->previous->start, rule->parser->previous->length);
+        field = enclosingClass->fields.ensure(rule->comp->obj, rule->parser->seePrevious().start, rule->parser->seePrevious().length);
 
-        if (field >= ObjClass::MAX_FIELDS) rule->parser->parseError("A class can only have %d fields.", ObjClass::MAX_FIELDS);
+        if (field >= ObjClass::MAX_FIELDS) rule->parser->parseError(std::format("A class can only have {} fields.", ObjClass::MAX_FIELDS));
     }
     // If there's an "=" after a field name, it's an assignment.
     bool isLoad = true;
@@ -242,7 +248,7 @@ CRD_CODE void prefix_staticfield(GrammarRule* rule, bool canAssign) {
         return;
     }
     // Look up the name in the scope chain.
-    Token token = *rule->parser->previous;
+    Token token = rule->parser->seePrevious();
     // If this is the first time we've seen this static field, implicitly
     // define it as a variable in the scope surrounding the class definition.
     if (classCompiler->resolveLocal(token.start, token.length) == -1) {
@@ -261,7 +267,7 @@ CRD_CODE void prefix_staticfield(GrammarRule* rule, bool canAssign) {
 // Compiles a variable name or method call with an implicit receiver.
 CRD_CODE void prefix_name(GrammarRule* rule, bool canAssign) {
     // Look for the name in the scope chain up to the nearest enclosing method.
-    Token token = *rule->parser->previous;
+    Token token = rule->parser->seePrevious();
     Variable variable(rule->comp, token.start, token.length);
     if (variable.index != -1) {
         variable.bareName(canAssign);
@@ -316,7 +322,9 @@ CRD_CODE static void stringInterpolation(GrammarRule* rule, bool canAssign) {
     rule->comp->emit.callMethod(0, "new()", 5);
     do {
         // The opening string part.
-        rule->comp->emit.emitConstant(rule->parser->previous->value);
+        const char* val = (const char*) std::get<LexValue::str_type>(rule->parser->seePrevious().value.value).data();
+        int len = (int) std::get<LexValue::str_type>(rule->parser->seePrevious().value.value).length();
+        rule->comp->emit.emitConstant(OBJ_VAL(ObjString::create(rule->comp->obj, val, len)));
         rule->comp->emit.callMethod(1, "addCore_(_)", 11);
         // The interpolated expression.
         rule->parser->ignoreNewlines();
@@ -326,7 +334,9 @@ CRD_CODE static void stringInterpolation(GrammarRule* rule, bool canAssign) {
     } while (rule->parser->match(TokenType::INTERPOLATION));
     // The trailing string part.
     rule->parser->consume(TokenType::STRING, "Expect end of string interpolation.");
-    rule->comp->emit.emitConstant(rule->parser->previous->value);
+    const char* val = (const char*) std::get<LexValue::str_type>(rule->parser->seePrevious().value.value).data();
+    int len = (int) std::get<LexValue::str_type>(rule->parser->seePrevious().value.value).length();
+    rule->comp->emit.emitConstant(OBJ_VAL(ObjString::create(rule->comp->obj, val, len)));
     rule->comp->emit.callMethod(1, "addCore_(_)", 11);
     // The list of interpolated parts.
     rule->comp->emit.callMethod(0, "join()", 6);
@@ -516,8 +526,8 @@ CRD_CODE void ForStatement::compile() {
     this->compiler->parser->consume(TokenType::LEFT_PAREN, "Expect '(' after 'for'.");
     this->compiler->parser->consume(TokenType::NAME, "Expect for loop variable name.");
     // Remember the name of the loop variable.
-    const char* name = this->compiler->parser->previous->start;
-    int nameLength = this->compiler->parser->previous->length;
+    const char* name = this->compiler->parser->seePrevious().start;
+    int nameLength = this->compiler->parser->seePrevious().length;
     this->compiler->parser->consume(TokenType::IN, "Expect 'in' after loop variable.");
     this->compiler->parser->ignoreNewlines();
     // Evaluate the sequence expression and store it in a hidden local variable.
@@ -528,7 +538,7 @@ CRD_CODE void ForStatement::compile() {
     // Note that we expect only two addLocal calls next to each other in the
     // following code.
     if (compiler->numLocals + 2 > Compiler::MAX_LOCALS) {
-        this->compiler->parser->parseError("Cannot declare more than %d variables in one scope. (Not enough space for for-loops internal variables)", Compiler::MAX_LOCALS);
+        this->compiler->parser->parseError(std::format("Cannot declare more than {} variables in one scope. (Not enough space for for-loops internal variables)", Compiler::MAX_LOCALS));
         return;
     }
     int seqSlot = this->compiler->addLocal("seq ", 4);
@@ -564,7 +574,7 @@ CRD_CODE void VariableDefinition::compile() {
     // Grab its name, but don't declare it yet. A (local) variable shouldn't be
     // in scope in its own initializer.
     this->compiler->parser->consume(TokenType::NAME, "Expect variable name.");
-    Token nameToken = *this->compiler->parser->previous;
+    Token nameToken = this->compiler->parser->seePrevious();
     // Compile the initializer.
     if (this->compiler->parser->match(TokenType::EQ)) {
         this->compiler->parser->ignoreNewlines();
@@ -582,7 +592,9 @@ CRD_CODE void VariableDefinition::compile() {
 CRD_CODE void ImportDefinition::compile() {
     this->compiler->parser->ignoreNewlines();
     this->compiler->parser->consume(TokenType::STRING, "Expect a string after 'import'.");
-    int moduleConstant = this->compiler->emit.addConstant(this->compiler->parser->previous->value);
+    const char* module = (const char*) std::get<LexValue::str_type>(this->compiler->parser->seePrevious().value.value).data();
+    int len = (int) std::get<LexValue::str_type>(this->compiler->parser->seePrevious().value.value).length();
+    int moduleConstant = this->compiler->emit.addConstant(OBJ_VAL(ObjString::create(this->compiler->obj, module, len)));
     // Load the module.
     this->compiler->emit.emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
     // Discard the unused result value from calling the module body's closure.
@@ -595,9 +607,9 @@ CRD_CODE void ImportDefinition::compile() {
         this->compiler->parser->consume(TokenType::NAME, "Expect variable name.");
         // We need to hold onto the source variable,
         // in order to reference it in the import later
-        Token* sourceVariableToken = this->compiler->parser->previous;
+        Token& sourceVariableToken = this->compiler->parser->seePrevious();
         // Define a string constant for the original variable name.
-        Value obj = ObjString::create(this->compiler->obj, sourceVariableToken->start, sourceVariableToken->length);
+        Value obj = ObjString::create(this->compiler->obj, sourceVariableToken.start, sourceVariableToken.length);
         int sourceVariableConstant = this->compiler->emit.addConstant(obj);
         // Store the symbol we care about for the variable
         int slot = -1;
@@ -609,7 +621,7 @@ CRD_CODE void ImportDefinition::compile() {
         } else {
             // import "module" for Source
             // Uses 'Source' as the name directly
-            slot = this->compiler->declareVariable(sourceVariableToken);
+            slot = this->compiler->declareVariable(&sourceVariableToken);
         }
         // Load the variable from the other module.
         this->compiler->emit.emitShortArg(Opcode::IMPORT_VARIABLE, sourceVariableConstant);
@@ -624,7 +636,7 @@ CRD_CODE void ClassDefinition::compile() {
     classVariable.scope = this->compiler->scopeDepth == -1 ? SCOPE_MODULE : SCOPE_LOCAL;
     classVariable.index = this->compiler->declareNamedVariable();
     // Create shared class name value
-    Value obj = ObjString::create(this->compiler->obj, this->compiler->parser->previous->start, this->compiler->parser->previous->length);
+    Value obj = ObjString::create(this->compiler->obj, this->compiler->parser->seePrevious().start, this->compiler->parser->seePrevious().length);
     // Make a string constant for the name.
     this->compiler->emit.emitConstant(obj);
     // Load the superclass (if there is one).
@@ -649,15 +661,6 @@ CRD_CODE void ClassDefinition::compile() {
     ClassInfo classInfo(this->compiler->obj);
     classInfo.isForeign = isForeign;
     classInfo.name = AS_STRING(obj);
-    // Allocate attribute maps if necessary.
-    // A method will allocate the methods one if needed
-    // Copy any existing attributes into the class
-    // We use count instead of numAttributes to distinguish between compiletime 
-    // attributes and runtime attributes
-    classInfo.classAttributes = this->compiler->attributes->count > 0
-                                    ? ObjMap::create(this->compiler->obj)
-                                    : NULL;
-    this->compiler->copyAttributes(classInfo.classAttributes);
     // Set up a symbol table for the class's fields. We'll initially compile
     // them to slots starting at zero. When the method is bound to the class, the
     // bytecode will be adjusted by [bindMethod] to take inherited fields
@@ -675,18 +678,6 @@ CRD_CODE void ClassDefinition::compile() {
         // Don't require a newline after the last definition.
         if (this->compiler->parser->match(TokenType::RIGHT_BRACE)) break;
         this->compiler->parser->consumeLine("Expect newline after definition in class.");
-    }
-    // If any attributes are present,
-    // instantiate a ClassAttributes instance for the class
-    // and send it over to Opcode::END_CLASS
-    bool hasAttr = classInfo.classAttributes != nullptr || classInfo.methodAttributes != nullptr;
-    if (hasAttr) {
-        classInfo.emitClassAttributes(this->compiler, &this->compiler->emit);
-        classVariable.loadVariable();
-        // At the moment, we don't have other uses for Opcode::END_CLASS,
-        // so we put it inside this condition. Later, we can always
-        // emit it and use it as needed.
-        this->compiler->emit.emitOp(Opcode::END_CLASS);
     }
     // Update the class with the number of fields.
     if (!this->isForeign) this->compiler->emit.fn->code.data[numFieldsInstruction] = (u8) classInfo.fields.count;
@@ -732,8 +723,8 @@ CRD_CODE int ClassDefinition::declareMethod(Signature* signature, const char* na
     for (int i = 0; i < methods->count; i++) {
         if (methods->data[i] == symbol) {
             const char* staticPrefix = classInfo->inStatic ? "static " : "";
-            this->compiler->parser->parseError("Class %s already defines a %smethod '%s'.",
-                  &compiler->enclosingClass->name->value, staticPrefix, name);
+            this->compiler->parser->parseError(std::format("Class {} already defines a {}method '{}'.",
+                  (const char*) &compiler->enclosingClass->name->value, staticPrefix, name));
             break;
         }
     }
@@ -742,14 +733,10 @@ CRD_CODE int ClassDefinition::declareMethod(Signature* signature, const char* na
 }
 
 CRD_CODE bool ClassDefinition::method(Variable classVariable) {
-    // Parse any attributes before the method and store them
-    if (this->compiler->parser->matchAttribute(this->compiler)) {
-        return this->method(classVariable);
-    }
     bool isForeignMethod = this->compiler->parser->match(TokenType::FOREIGN);
     bool isStatic = this->compiler->parser->match(TokenType::STATIC);
     compiler->enclosingClass->inStatic = isStatic;
-    GrammarRule* signatureFn = this->compiler->getRule(this->compiler->parser->current->type);
+    GrammarRule* signatureFn = this->compiler->getRule(this->compiler->parser->seeCurrent().type);
     this->compiler->parser->nextToken();
     if (signatureFn->method == nullptr) {
         this->compiler->parser->parseError("Expect method definition.");
@@ -771,8 +758,6 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
     char fullSignature[Signature::MAX_METHOD_SIGNATURE];
     int length;
     signature.signatureToString(fullSignature, &length);
-    // Copy any attributes the compiler collected into the enclosing class
-    this->compiler->copyMethodAttributes(isForeignMethod, isStatic, fullSignature, length, this->compiler->enclosingClass);
     // Check for duplicate methods. Doesn't matter that it's already been
     // defined, error will discard bytecode anyway.
     // Check if the method table already contains this symbol

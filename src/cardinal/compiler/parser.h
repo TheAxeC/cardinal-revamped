@@ -1,10 +1,9 @@
 #pragma once
 
-#include <cstdio>
-
 #include "token.h"
-#include "objects/value.h"
-#include "vm/vm.h"
+#include "common.h"
+#include "cardinal.h"
+#include <vector>
 
 namespace Cardinal {
 
@@ -24,34 +23,28 @@ public:
     // The table of reserved words and their associated token types.
     static const Keyword keywords[];
 
-    Lexer(CardinalInterpreter* manager, ObjModule* module, const char* source, bool printErrors);
+    Lexer(const char* source, bool printErrors, std::string_view name, CardinalErrorFn error);
 
-    template<typename... Args>
-    void printError(int line, const char* label,
-                           const char* format, Args... args) {
-        this->hasError = true;
-        if (!this->printErrors) return;
-        // Only report errors if there is a ErrorFn to handle them.
-        if (this->vm->config.errorFn == NULL) return;
-        // Format the label and message.
-        char message[Lexer::ERROR_MESSAGE_SIZE];
-        int length = sprintf(message, "%s: ", label);
-        length += sprintf(message + length, format, args...);
-        ASSERT(length < ERROR_MESSAGE_SIZE, "Error should not exceed buffer.");
-        ObjString* module = this->module->name;
-        const char* module_name = module ? module->value : "<unknown>";
-        this->vm->config.errorFn(LangResult::COMPILE_ERROR,
-                                   module_name, line, message);
-    }
+    Token& seePrevious() { return m_previous; }
+    Token& seeCurrent() { return m_current; }
+    Token& seeNext() { return m_next; }
+    bool hadError() { return m_hasError; }
+
+    // Outputs a compile or syntax error. This also marks the compilation as having
+    // an error, which ensures that the resulting code will be discarded and never
+    // run. This means that after calling error(), it's fine to generate whatever
+    // invalid bytecode you want since it won't be used.
+    // You'll note that most places that call error() continue to parse and compile
+    // after that. That's so that we can try to find as many compilation errors in
+    // one pass as possible instead of just bailing at the first one.
+    void printError(int line, std::string_view str);
 
     // Outputs a lexical error.
-    template<typename... Args>
-    void lexError(const char* mes, Args... args) {
-        printError(this->currentLine, "Error", mes, args...);
-    }
-
+    void lexError(std::string_view mes);
     // Returns the current character the parser is sitting on.
     char nextChar(bool peek=false, int next=0);
+    // Matches the current character against [c]. If it matches, consumes it and
+    // returns `true`. Otherwise, returns `false`.
     bool matchChar(char c);
     // Sets the parser's current token to the given [type] and current character
     // range.
@@ -73,7 +66,7 @@ public:
     // Reads [digits] hex digits in a string literal and returns their number value.
     int readHexEscape(int digits, const char* description);
     // Reads a hex digit Unicode escape sequence in a string literal.
-    void readUnicodeEscape(Buffer<u8>* string, int length);
+    void readUnicodeEscape(LexValue::str_type& string, int length);
     // Finishes lexing a raw """ """ string literal.
     void readRawString();
     // Finishes lexing a string literal.
@@ -81,27 +74,31 @@ public:
     // Lex the next token and store it in [parser.next].
     void nextToken();
 
-public:
-    ObjModule* module;
-    const char* source;
+private:
     // The beginning of the currently-being-lexed token in [source].
-    const char* tokenStart;
+    const char* m_tokenStart;
     // The current character being lexed in [source].
-    const char* currentChar;
+    const char* m_currentChar;
     // The 1-based line number of [currentChar].
-    int currentLine = 1;
+    int m_currentLine = 1;
     // The upcoming token.
-    Token next;
+    Token m_next;
     // The most recently lexed token.
-    Token current;
+    Token m_current;
     // The most recently consumed/advanced token.
-    Token previous;
-    // Needed to create String values
-    CardinalInterpreter* vm;
+    Token m_previous;
+    // Whether compile errors should be printed to stderr or discarded.
+    bool m_printErrors;
+    // If a syntax or compile error has occurred.
+    bool m_hasError = false;
+    // The name of the source file being lexed.
+    std::string_view m_name;
+    // The error function to call when an error occurs.
+    CardinalErrorFn m_errorFn;
     // The maximum depth that interpolation can nest. For example, this string has
     // three levels:
     //      "outside %(one + "%(two + "%(three)")")"
-    static const int MAX_INTERPOLATION_NESTING = 8;
+    static const int s_MAX_INTERPOLATION_NESTING;
     // Tracks the lexing state when tokenizing interpolated strings.
     // Interpolated strings make the lexer not strictly regular: we don't know
     // whether a ")" should be treated as a RIGHT_PAREN token or as ending an
@@ -112,22 +109,8 @@ public:
     // This tracks that state. The parser maintains a stack of ints, one for each
     // level of current interpolation nesting. Each value is the number of
     // unmatched "(" that are waiting to be closed.
-    int parens[Lexer::MAX_INTERPOLATION_NESTING];
-    int numParens = 0;
-    // Whether compile errors should be printed to stderr or discarded.
-    bool printErrors;
-    // If a syntax or compile error has occurred.
-    bool hasError = false;
-
-    // The maximum length of an identifier. The only real reason for this limitation
-    // is so that error messages mentioning variables can be stack allocated.
-    static const int MAX_VARIABLE_NAME = 64;
-    // The buffer size used to format a compile error message, excluding the header
-    // with the module name and error location. Using a hardcoded buffer for this
-    // is kind of hairy, but fortunately we can control what the longest possible
-    // message is and handle that. Ideally, we'd use `snprintf()`, but that's not
-    // available in standard C++98.
-    static const int ERROR_MESSAGE_SIZE = (80 + Lexer::MAX_VARIABLE_NAME + 15);
+    int m_parens[8];
+    int m_numParens = 0;
 };
 
 /************************************************************************
@@ -135,26 +118,48 @@ public:
  ************************************************************************
 */
 
-class Compiler;
-
+// The parser is responsible for syntactic analysis of the source code. It takes
+// a series of tokens from the lexer and groups them into expressions, statements,
+// and declarations.
 class Parser {
 public:
-    Parser(CardinalInterpreter* vm, ObjModule* module, const char* source, bool printErrors);
+    Parser(const char* source, bool printErrors, std::string_view name, CardinalErrorFn error);
 
+    Token& seePrevious() { return this->m_lexer.seePrevious(); }
+    Token& seeCurrent() { return this->m_lexer.seeCurrent(); }
+    Token& seeNext() { return this->m_lexer.seeNext(); }
+
+    // Advances the parser to the next token.
     void nextToken();
+
+    // Returns the type of the current token.
     TokenType peek();
+
+    // Returns the type of the upcoming token.
     TokenType peekNext();
 
+    // Match with a token type.
     bool match(TokenType expected);
-    void consume(TokenType expected, const char* errorMessage);
+
+    // Consumes the current token if it is of the expected type. Emits an error
+    void consume(TokenType expected, std::string_view errorMessage);
+
+    // Match with a line token.
     bool matchLine();
+
     // Discards any newlines starting at the current token.
     void ignoreNewlines();
+
     // Consumes the current token. Emits an error if it is not a newline. Then discards any duplicate newlines following it.
-    void consumeLine(const char* errorMessage);
+    void consumeLine(std::string_view errorMessage);
+
+    // Allows a newline to appear before a "." in a method call.
     void allowLineBeforeDot();
-    Value consumeLiteral(const char* message);
-    bool matchAttribute(Compiler* comp);
+
+    // Consumes the current token if it is a literal token. Returns the value of the
+    LexValue consumeLiteral(std::string_view message);
+
+    // Returns the current line number in the source code.
     int getLine();
 
     // Outputs a compile or syntax error. This also marks the compilation as having
@@ -164,35 +169,12 @@ public:
     // You'll note that most places that call error() continue to parse and compile
     // after that. That's so that we can try to find as many compilation errors in
     // one pass as possible instead of just bailing at the first one.
-    template<typename... Args>
-    void parseError(const char* format, Args... args) {
-        Token* token = &this->lexer.previous;
-        // If the parse error was caused by an error token, the lexer has already
-        // reported it.
-        if (token->type == TokenType::ERROR) return;
-        if (token->type == TokenType::LINE) 
-            this->lexer.printError(token->line, "Error at newline", format, args...);
-        else if (token->type == TokenType::TOKEN_EOF) 
-            this->lexer.printError(token->line, "Error at end of file", format, args...);
-        else {
-            // Make sure we don't exceed the buffer with a very long token.
-            char label[10 + Lexer::MAX_VARIABLE_NAME + 4 + 1];
-            if (token->length <= Lexer::MAX_VARIABLE_NAME) {
-                sprintf(label, "Error at '%.*s'", token->length, token->start);
-            } else {
-                sprintf(label, "Error at '%.*s...'", Lexer::MAX_VARIABLE_NAME, token->start);
-            }
-            this->lexer.printError(token->line, label, format, args...);
-        }
-    }
+    void parseError(std::string_view error);
+
+    // Outputs a compile or syntax error. This also marks the compilation as having
     bool hasError();
-    // The most recently lexed token.
-    Token* current;
-    // The most recently consumed/advanced token.
-    Token* previous;
-    // The upcoming token.
-    Token* next;
 private:
-    Lexer lexer;
+    // The lexer for the source code.
+    Lexer m_lexer;
 };
 } // namespace Cardinal

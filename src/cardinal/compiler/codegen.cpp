@@ -1,8 +1,11 @@
 #include "codegen.h"
 
 #include "parser.h"
+#include <format>
 
 namespace Cardinal {
+
+CRD_CODE const int CodeGenerator::MAX_CONSTANTS = (1 << 16);;
 
 CRD_CODE CodeGenerator::CodeGenerator() {}
 
@@ -100,8 +103,7 @@ CRD_CODE int CodeGenerator::addConstant(Value constant) {
         }
         this->constants->set(this->obj, constant, NUM_VAL(this->fn->constants.count - 1));
     }
-    else this->parser->parseError("A function may only contain %d unique constants.",
-              CodeGenerator::MAX_CONSTANTS);
+    else this->parser->parseError(std::format("A function may only contain {} unique constants.", CodeGenerator::MAX_CONSTANTS));
 
     return this->fn->constants.count - 1;
 }
