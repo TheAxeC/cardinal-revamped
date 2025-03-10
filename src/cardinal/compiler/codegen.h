@@ -6,6 +6,51 @@
 namespace Cardinal {
 class Parser;
 
+
+struct Local {
+    // The name of the local variable. This points directly into the original
+    // source code string.
+    const char* name;
+    // The length of the local variable's name.
+    int length;
+    // The depth in the scope chain that this variable was declared at. Zero is
+    // the outermost scope--parameters for a method, or the first local block in
+    // top level code. One is the scope within that, etc.
+    int depth;
+    // If this local variable is being used as an upvalue.
+    bool isUpvalue;
+};
+
+struct CompilerUpvalue {
+    // True if this upvalue is capturing a local variable from the enclosing
+    // function. False if it's capturing an upvalue.
+    bool isLocal;
+    // The index of the local or upvalue being captured in the enclosing function.
+    int index;
+};
+
+struct Signature;
+
+// Bookkeeping information for compiling a class definition.
+struct ClassInfo {
+    ClassInfo(CardinalInterpreter* obj) {}
+    // The name of the class.
+    ObjString* name;
+    // Symbol table for the fields of the class.
+    SymbolTable fields;
+    // Symbols for the methods defined by the class. Used to detect duplicate
+    // method definitions.
+    Buffer<int> methods;
+    Buffer<int> staticMethods;
+    // True if the class being compiled is a foreign class.
+    bool isForeign;
+    // True if the current method being compiled is static.
+    bool inStatic;
+    // The signature of the method being compiled.
+    Signature* signature;
+
+};
+
 class CodeGenerator {
 public:
     CodeGenerator();
@@ -72,4 +117,41 @@ private:
     // instruction pointer.
     static const int MAX_JUMP = (1 << 16);
 };
+
+
+// Describes where a variable is declared.
+enum Scope {
+    // A local variable in the current function.
+    SCOPE_LOCAL,
+    // A local variable declared in an enclosing function.
+    SCOPE_UPVALUE,
+    // A top-level module variable.
+    SCOPE_MODULE
+} ;
+
+// A reference to a variable and the scope where it is defined. This contains
+// enough information to emit correct code to load or store the variable.
+struct Variable {
+    // The stack slot, upvalue slot, or module symbol defining the variable.
+    int index;
+    // Where the variable is declared.
+    Scope scope;
+    Compiler* comp;
+
+    Variable(Compiler* comp) : comp(comp) {}
+    // Look up [name] in the current scope to see what variable it refers to.
+    // Returns the variable either in local scope, or the enclosing function's
+    // upvalue list. Does not search the module scope. Returns a variable with
+    // index -1 if not found.
+    Variable(Compiler* comp, const char* name, int length);
+    // Emits the code to load [variable] onto the stack.
+    void loadVariable();
+    // Compiles a read or assignment to [variable].
+    void bareName(bool canAssign);
+    // Look up [name] in the current scope to see what variable it refers to.
+    // Returns the variable either in module scope, local scope, or the enclosing
+    // function's upvalue list. Returns a variable with index -1 if not found.
+    static Variable resolveName(Compiler* comp, const char* name, int length);
+};
+
 } // namespace Cardinal

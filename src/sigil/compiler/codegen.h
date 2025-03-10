@@ -35,7 +35,7 @@ struct Local {
     }
 };
 
-class Signature;
+struct Signature;
 
 // Bookkeeping information for compiling a class definition.
 struct ClassInfo {

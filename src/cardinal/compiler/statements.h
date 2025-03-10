@@ -1,11 +1,94 @@
 #pragma once
 
-#include "variables.h"
+#include "opcodes.h"
+#include "objects/value.h"
+#include "codegen.h"
+#include "token.h"
 
 namespace Cardinal {
+
 // Returns the number of bytes for the arguments to the instruction 
 // at [ip] in [fn]'s bytecode.
 extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
+
+/************************************************************************
+ * SIGNATURES
+ ************************************************************************
+*/
+
+// The different signature syntaxes for different kinds of methods.
+enum SignatureType {
+    // A name followed by a (possibly empty) parenthesized parameter list. Also
+    // used for binary operators.
+    SIG_METHOD,
+    // Just a name. Also used for unary operators.
+    SIG_GETTER,
+    // A name followed by "=".
+    SIG_SETTER,
+    // A square bracketed parameter list.
+    SIG_SUBSCRIPT,
+    // A square bracketed parameter list followed by "=".
+    SIG_SUBSCRIPT_SETTER,
+    // A constructor initializer function. This has a distinct signature to
+    // prevent it from being invoked directly outside of the constructor on the
+    // metaclass.
+    SIG_INITIALIZER
+};
+
+struct Signature {
+    const char* name;
+    int length;
+    SignatureType type;
+    Token token;
+    int arity;
+    Compiler* comp;
+
+    // The maximum number of arguments that can be passed to a method. Note that
+    // this limitation is hardcoded in other places in the VM, in particular, the
+    // `CODE_CALL_XX` instructions assume a certain maximum number.
+    static const int MAX_PARAMETERS;
+    // The maximum name of a method, not including the signature. This is an
+    // arbitrary but enforced maximum just so we know how long the method name
+    // strings need to be in the parser.
+    static const int MAX_METHOD_NAME = 64;
+
+    // The maximum length of a method signature. Signatures look like:
+    //         foo          // Getter.
+    //         foo()        // No-argument method.
+    //         foo(_)       // One-argument method.
+    //         foo(_,_)     // Two-argument method.
+    //         init foo()   // Constructor initializer.
+    // The maximum signature length takes into account the longest method name, the
+    // maximum number of parameters with separators between them, "init ", and "()".
+    static const int MAX_METHOD_SIGNATURE = (MAX_METHOD_NAME + (16 * 2) + 6);
+
+    Signature(const char* name, int length, SignatureType type, int arity, Compiler* p): name(name), length(length), type(type), arity(arity), comp(p) {};
+    Signature(Compiler* p): comp(p) {}
+    Signature(Compiler*p, SignatureType type);
+
+    void call(Opcode instruction);
+    // Compiles an (optional) argument list for a method call with [methodSignature]
+    // and then calls it.
+    void methodCall(Opcode instruction);
+    // Parses a comma-separated list of arguments. Modifies [signature] to include
+    // the arity of the argument list.
+    // Parses the rest of a comma-separated parameter list after the opening
+    // delimeter. Updates `arity` in [signature] with the number of parameters
+    void finishArgOrParamList(bool isArgList = true);
+    // The VM can only handle a certain number of parameters, so check that we
+    // haven't exceeded that and give a usable error. 
+    void validateNumParameters(int numArgs);
+    // Compiles an optional setter parameter in a method [signature].
+    // Returns `true` if it was a setter.
+    bool maybeSetter();
+    // Compiles a call whose name is the previously consumed token. This includes
+    // getters, method calls with arguments, and setter calls.
+    static void namedCall(Compiler* comp, bool canAssign, Opcode instruction);
+
+    int signatureSymbol();
+    void signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length);
+    void signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length, int numParams, char leftBracket, char rightBracket);
+};
 
 /************************************************************************
  * EXPRESSIONS

@@ -56,8 +56,6 @@ struct Token {
     Token() = default;
     TokenType type = TokenType::ERROR;
     // The beginning of the token, pointing directly into the source.
-    // std::string_view str;
-    // The beginning of the token, pointing directly into the source.
     const char* start = nullptr;
     // The length of the token in characters.
     int length = 0;
