@@ -108,25 +108,25 @@ CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length)
 }
 
 CRD_CODE void Compiler::expression() {
-    this->parsePrecedence(PREC_LOWEST);
+    this->parsePrecedence(Precedence::LOWEST);
 }
 
 CRD_CODE void Compiler::definition() {
     if (this->parser->match(TokenType::CLASS)) {
-        ClassDefinition clsdef(this, false);
+        ClassDefinition clsdef(*this, *this->parser, this->emit, false);
         clsdef.compile();
         return;
     } else if (this->parser->match(TokenType::FOREIGN)) {
         this->parser->consume(TokenType::CLASS, "Expect 'class' after 'foreign'.");
-        ClassDefinition clsdef(this, true);
+        ClassDefinition clsdef(*this, *this->parser, this->emit, true);
         clsdef.compile();
         return;
     }
     if (this->parser->match(TokenType::IMPORT)) {
-        ImportDefinition importdef(this);
+        ImportDefinition importdef(*this, *this->parser, this->emit);
         importdef.compile();
     } else if (this->parser->match(TokenType::VAR)) {
-        VariableDefinition vardef(this);
+        VariableDefinition vardef(*this, *this->parser, this->emit);
         vardef.compile();
     } else this->statement();
 }
@@ -139,7 +139,7 @@ CRD_CODE void Compiler::statement() {
         }
         // Since we will be jumping out of the scope, make sure any locals in it
         // are discarded first.
-        this->discardLocals(this->loop->scopeDepth + 1);
+        this->discardLocals(this->loop->getScopeDepth() + 1);
         // Emit a placeholder instruction for the jump to the end of the body. When
         // we're done compiling the loop body and know where the end is, we'll
         // replace these with `(u8)Opcode::JUMP` instructions with appropriate offsets.
@@ -154,17 +154,17 @@ CRD_CODE void Compiler::statement() {
         }
         // Since we will be jumping out of the scope, make sure any locals in it
         // are discarded first.
-        this->discardLocals(this->loop->scopeDepth + 1);
+        this->discardLocals(this->loop->getScopeDepth() + 1);
         // emit a jump back to the top of the loop
-        int loopOffset = this->emit.fn->code.count - this->loop->start + 2;
+        int loopOffset = this->emit.fn->code.count - this->loop->getStart() + 2;
         this->emit.emitShortArg(Opcode::LOOP, loopOffset);
     }
     else if (this->parser->match(TokenType::FOR)) {
-        ForStatement forstat(this);
+        ForStatement forstat(*this, *this->parser, this->emit);
         forstat.compile();
     }
     else if (this->parser->match(TokenType::IF)) {
-        IfStatement ifstat(this);
+        IfStatement ifstat(*this, *this->parser, this->emit);
         ifstat.compile();
     }
     else if (this->parser->match(TokenType::RETURN)) {
@@ -185,7 +185,7 @@ CRD_CODE void Compiler::statement() {
         this->emit.emitOp(Opcode::RETURN);
     }
     else if (this->parser->match(TokenType::WHILE)) {
-        WhileStatement whilestat(this);
+        WhileStatement whilestat(*this, *this->parser, this->emit);
         whilestat.compile();
     }
     else if (this->parser->match(TokenType::LEFT_BRACE)) {
@@ -218,19 +218,17 @@ CRD_CODE void Compiler::parsePrecedence(Precedence precedence) {
     // expressions that are valid lvalues -- names, subscripts, fields, etc. --
     // we pass in whether or not it appears in a context loose enough to allow
     // "=". If so, it will parse the "=" itself and handle it appropriately.
-    bool canAssign = precedence <= PREC_CONDITIONAL;
-    rule->init(this);
-    rule->prefix(rule, canAssign);
+    bool canAssign = precedence <= Precedence::CONDITIONAL;
+    rule->prefix(*this, *this->parser, this->emit, *rule, canAssign);
     while (precedence <= this->getRule(this->parser->seeCurrent().type)->precedence) {
         this->parser->nextToken();
         rule = this->getRule(this->parser->seePrevious().type);
-        rule->init(this);
-        rule->infix(rule, canAssign);
+        rule->infix(*this, *this->parser, this->emit, *rule, canAssign);
     }
 }
 
 CRD_CODE GrammarRule* Compiler::getRule(TokenType type) {
-    return &GrammarRule::rules[(u8)type];
+    return &GrammarRule::s_rules[(u8)type];
 }
 
 CRD_CODE bool Compiler::finishBlock() {

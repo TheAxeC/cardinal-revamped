@@ -173,5 +173,12 @@ public:
 
     ObjModule* module;
     Compiler* parent = nullptr;
+
+    CodeGenerator& getEmitter() { return emit; }
+
+    int getScopeDepth() const { return this->scopeDepth; }
+
+    void setLoop(Loop* loop) { this->loop = loop; }
+    Loop* getLoop() { return this->loop; }
 };
 }  // namespace Cardinal

@@ -123,23 +123,23 @@ CRD_CODE void CodeGenerator::popSlots(int popped) {
 
 CRD_CODE Variable::Variable(Compiler* comp, const char* name, int length) {
     this->comp = comp;
-    this->scope = SCOPE_LOCAL;
+    this->scope = Scope::LOCAL;
     this->index = comp->resolveLocal(name, length);
     if (this->index != -1) return;
     // Tt's not a local, so guess that it's an upvalue.
-    this->scope = SCOPE_UPVALUE;
+    this->scope = Scope::UPVALUE;
     this->index = comp->findUpvalue(name, length);
 }
 
 CRD_CODE void Variable::loadVariable() {
     switch (this->scope) {
-    case SCOPE_LOCAL:
+    case Scope::LOCAL:
         this->comp->emit.loadLocal(this->index);
         break;
-    case SCOPE_UPVALUE:
+    case Scope::UPVALUE:
         this->comp->emit.emitByteArg(Opcode::LOAD_UPVALUE, this->index);
         break;
-    case SCOPE_MODULE:
+    case Scope::MODULE:
         this->comp->emit.emitShortArg(Opcode::LOAD_MODULE_VAR, this->index);
         break;
     default:
@@ -155,13 +155,13 @@ CRD_CODE void Variable::bareName(bool canAssign) {
         this->comp->expression();
         // Emit the store instruction.
         switch (this->scope) {
-            case SCOPE_LOCAL:
+            case Scope::LOCAL:
                 this->comp->emit.emitByteArg(Opcode::STORE_LOCAL, this->index);
                 break;
-            case SCOPE_UPVALUE:
+            case Scope::UPVALUE:
                 this->comp->emit.emitByteArg(Opcode::STORE_UPVALUE, this->index);
                 break;
-            case SCOPE_MODULE:
+            case Scope::MODULE:
                 this->comp->emit.emitShortArg(Opcode::STORE_MODULE_VAR, this->index);
                 break;
             default:
@@ -177,7 +177,7 @@ CRD_CODE void Variable::bareName(bool canAssign) {
 CRD_CODE Variable Variable::resolveName(Compiler* comp, const char* name, int length) {
     Variable variable(comp, name, length);
     if (variable.index != -1) return variable;
-    variable.scope = SCOPE_MODULE;
+    variable.scope = Scope::MODULE;
     variable.index = comp->module->variableNames.find(name, length);
     return variable;
 }

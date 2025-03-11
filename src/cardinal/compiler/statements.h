@@ -107,50 +107,41 @@ private:
 // expressions in the grammar. Expressions are parsed using a Pratt parser.
 // See: http://journal.stuffwithstuff.com/2011/03/19/pratt-parsers-expression-parsing-made-easy/
 
-enum Precedence {
-    PREC_NONE,
-    PREC_LOWEST,
-    PREC_ASSIGNMENT,    // =
-    PREC_CONDITIONAL,   // ?:
-    PREC_LOGICAL_OR,    // ||
-    PREC_LOGICAL_AND,   // &&
-    PREC_EQUALITY,      // == !=
-    PREC_IS,            // is
-    PREC_COMPARISON,    // < > <= >=
-    PREC_BITWISE_OR,    // |
-    PREC_BITWISE_XOR,   // ^
-    PREC_BITWISE_AND,   // &
-    PREC_BITWISE_SHIFT, // << >>
-    PREC_RANGE,         // .. ...
-    PREC_TERM,          // + -
-    PREC_FACTOR,        // * / %
-    PREC_UNARY,         // unary - ! ~
-    PREC_CALL,          // . () []
-    PREC_PRIMARY
+enum class Precedence {
+    NONE,
+    LOWEST,
+    ASSIGNMENT,    // =
+    CONDITIONAL,   // ?:
+    LOGICAL_OR,    // ||
+    LOGICAL_AND,   // &&
+    EQUALITY,      // == !=
+    IS,            // is
+    COMPARISON,    // < > <= >=
+    BITWISE_OR,    // |
+    BITWISE_XOR,   // ^
+    BITWISE_AND,   // &
+    BITWISE_SHIFT, // << >>
+    RANGE,         // .. ...
+    TERM,          // + -
+    FACTOR,        // * / %
+    UNARY,         // unary - ! ~
+    CALL,          // . () []
+    PRIMARY
 };
 
 struct GrammarRule;
 
-typedef void (*GrammarFn)(GrammarRule*, bool canAssign);
-typedef void (*SignatureFn)(GrammarRule*, Signature* signature);
+typedef void (*GrammarFn)(Compiler&, Parser&, CodeGenerator&, GrammarRule&, bool canAssign);
+typedef void (*SignatureFn)(Compiler&, Parser&, CodeGenerator&, GrammarRule&, Signature& signature);
 
 struct GrammarRule {
-    Compiler* comp = nullptr;
-    Parser* parser = nullptr;
-
     GrammarFn prefix = nullptr;
     GrammarFn infix = nullptr;
     SignatureFn method = nullptr;
-    Precedence precedence = PREC_NONE;
+    Precedence precedence = Precedence::NONE;
     const char* name = nullptr;
 
-    GrammarRule() {}
-    GrammarRule(GrammarFn prefix, GrammarFn infix, SignatureFn sign, Precedence prec, const char* name):
-        prefix(prefix), infix(infix), method(sign), precedence(prec), name(name) {}
-
-    void init(Compiler* comp);
-
-    static GrammarRule rules[];
+    static GrammarRule s_rules[];
 };
 
 /************************************************************************
@@ -160,15 +151,17 @@ struct GrammarRule {
 
 class Statement {
 public:
-    Statement(Compiler* compiler);
+    Statement(Compiler& compiler, Parser& parser, CodeGenerator& emit);
     virtual void compile() {}
 protected:
-    Compiler* compiler;
+    Compiler& m_compiler;
+    Parser& m_parser;
+    CodeGenerator& m_emit;
 };
 
 class IfStatement : public Statement {
 public:
-    IfStatement(Compiler* compiler) : Statement(compiler) {};
+    IfStatement(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
     void compile();
 };
 
@@ -177,7 +170,10 @@ class Loop : public Statement {
 public:
     // Marks the beginning of a loop. Keeps track of the current instruction so we
     // know what to loop back to at the end of the body.
-    Loop(Compiler* compiler);
+    Loop(Compiler& compiler, Parser& parser, CodeGenerator& emit);
+
+    int getScopeDepth() { return m_scopeDepth; }
+    int getStart() { return m_start; }
 protected:
     // Emits the [CODE_JUMP_IF] instruction used to test the loop condition and
     // potentially exit the loop. Keeps track of the instruction so we can patch it
@@ -192,25 +188,33 @@ protected:
     // Marks the beginning of a loop. Keeps track of the current instruction so we
     // know what to loop back to at the end of the body.
     void startLoop();
+
     // Index of the argument for the CODE_JUMP_IF instruction used to exit the
     // loop. Stored so we can patch it once we know where the loop ends.
-    int exitJump;
+    int m_exitJump;
     // Index of the first instruction of the body of the loop.
-    int body;
+    int m_body;
     // The loop enclosing this one, or NULL if this is the outermost loop.
-    Loop* enclosing;
-    CodeGenerator* emit;
-public:
+    Loop* m_enclosing;
+private:
     // Index of the instruction that the loop should jump back to.
-    int start;
+    int m_start;
     // Depth of the scope(s) that need to be exited if a break is hit inside the
     // loop.
-    int scopeDepth;
+    int m_scopeDepth;
 };
 
+// A while statement like:
+//     while (condition.expression) {
+//       System.print("looping")
+//     }
+// The important parts are:
+// - The condition expression is only evaluated once.
+// - The body of the loop is a nested scope so that variables declared in the loop
+//   are redeclared each iteration.
 class WhileStatement: public Loop {
 public:
-    WhileStatement(Compiler* compiler) : Loop(compiler) {};
+    WhileStatement(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Loop(compiler, parser, emit) {};
     void compile();
 };
 
@@ -238,14 +242,14 @@ public:
 //   iterator position.
 class ForStatement: public Loop {
 public:
-    ForStatement(Compiler* compiler) : Loop(compiler) {};
+    ForStatement(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Loop(compiler, parser, emit) {};
     void compile();
 };
 
 // Compiles a "var" variable definition statement.
 class VariableDefinition : public Statement {
 public:
-    VariableDefinition(Compiler* compiler) : Statement(compiler) {};
+    VariableDefinition(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
     void compile();
 };
 
@@ -261,7 +265,7 @@ public:
 // * Compile the code to store that value in the variable in this scope.
 class ImportDefinition : public Statement {
 public:
-    ImportDefinition(Compiler* compiler) : Statement(compiler) {};
+    ImportDefinition(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
     void compile();
 };
 
@@ -269,7 +273,7 @@ public:
 // consumed (along with a possibly preceding "foreign" token).
 class ClassDefinition : public Statement {
 public:
-    ClassDefinition(Compiler* compiler, bool isForeign) : Statement(compiler), isForeign(isForeign) {};
+    ClassDefinition(Compiler& compiler, Parser& parser, CodeGenerator& emit, bool isForeign) : Statement(compiler, parser, emit), m_isForeign(isForeign) {};
     void compile();
     // Creates a matching constructor method for an initializer with [signature]
     // and [initializerSymbol].
@@ -281,19 +285,19 @@ public:
     //     CODE_CONSTRUCT - Replace the class in slot 0 with a new instance of it.
     //     CODE_CALL      - Invoke the initializer on the new instance.
     // This creates that method and calls the initializer with [initializerSymbol].
-    void createConstructor(Signature* signature, int initializerSymbol);
+    void createConstructor(Signature& signature, int initializerSymbol);
     // Loads the enclosing class onto the stack and then binds the function already
     // on the stack as a method on that class.
     void defineMethod(Variable classVariable, bool isStatic, int methodSymbol);
     // Declares a method in the enclosing class with [signature].
     // Reports an error if a method with that signature is already declared.
     // Returns the symbol for the method.
-    int declareMethod(Signature* signature, const char* name, int length);
+    int declareMethod(Signature& signature, std::string_view str);
     // Compiles a method definition inside a class body.
     // Returns `true` if it compiled successfully, or `false` if the method couldn't
     // be parsed.
     bool method(Variable classVariable);
 private:
-    bool isForeign;
+    bool m_isForeign;
 };
 } // namespace Cardinal

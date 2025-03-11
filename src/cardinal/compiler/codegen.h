@@ -33,7 +33,6 @@ struct Signature;
 
 // Bookkeeping information for compiling a class definition.
 struct ClassInfo {
-    ClassInfo(Interpreter* obj) {}
     // The name of the class.
     ObjString* name;
     // Symbol table for the fields of the class.
@@ -120,13 +119,13 @@ private:
 
 
 // Describes where a variable is declared.
-enum Scope {
+enum class Scope {
     // A local variable in the current function.
-    SCOPE_LOCAL,
+    LOCAL,
     // A local variable declared in an enclosing function.
-    SCOPE_UPVALUE,
+    UPVALUE,
     // A top-level module variable.
-    SCOPE_MODULE
+    MODULE
 } ;
 
 // A reference to a variable and the scope where it is defined. This contains
@@ -152,6 +151,12 @@ struct Variable {
     // Returns the variable either in module scope, local scope, or the enclosing
     // function's upvalue list. Returns a variable with index -1 if not found.
     static Variable resolveName(Compiler* comp, const char* name, int length);
+    
+    int getIndex() const { return index; }
+
+    void setIndex(int index) { this->index = index; }
+
+    void setScope(Scope scope) { this->scope = scope; }
 };
 
 } // namespace Cardinal
