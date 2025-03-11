@@ -10,6 +10,8 @@ namespace Cardinal {
 
 CRD_CODE const int Compiler::MAX_LOCALS = 256;
 
+CRD_CODE const int Compiler::MAX_VARIABLE_NAME = 64;
+
 CRD_CODE Compiler::Compiler(Interpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser), parent(parent)  {
     if (isMethod) this->locals[0] = Local{"this", 4, -1, false};
     else this->locals[0] = Local{nullptr, 0, -1, false};

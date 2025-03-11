@@ -2,8 +2,9 @@
 
 #include "opcodes.h"
 #include "objects/value.h"
-#include "codegen.h"
 #include "token.h"
+
+#include "codegen.h"
 
 namespace Cardinal {
 
@@ -11,60 +12,43 @@ namespace Cardinal {
 // at [ip] in [fn]'s bytecode.
 extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
 
+class Compiler;
+class Parser;
+class CodeGenerator;
+
 /************************************************************************
  * SIGNATURES
  ************************************************************************
 */
 
 // The different signature syntaxes for different kinds of methods.
-enum SignatureType {
+enum class SignatureType {
     // A name followed by a (possibly empty) parenthesized parameter list. Also
     // used for binary operators.
-    SIG_METHOD,
+    METHOD,
     // Just a name. Also used for unary operators.
-    SIG_GETTER,
+    GETTER,
     // A name followed by "=".
-    SIG_SETTER,
+    SETTER,
     // A square bracketed parameter list.
-    SIG_SUBSCRIPT,
+    SUBSCRIPT,
     // A square bracketed parameter list followed by "=".
-    SIG_SUBSCRIPT_SETTER,
+    SUBSCRIPT_SETTER,
     // A constructor initializer function. This has a distinct signature to
     // prevent it from being invoked directly outside of the constructor on the
     // metaclass.
-    SIG_INITIALIZER
+    INITIALIZER
 };
 
 struct Signature {
-    const char* name;
-    int length;
-    SignatureType type;
-    Token token;
-    int arity;
-    Compiler* comp;
+    Signature(std::string_view name, SignatureType type, int arity, Compiler& p, Parser& parser, CodeGenerator& emit);
+    Signature(Compiler& p, Parser& parser, CodeGenerator& emit): m_comp(p), m_emit(emit), m_parser(parser) {}
 
-    // The maximum number of arguments that can be passed to a method. Note that
-    // this limitation is hardcoded in other places in the VM, in particular, the
-    // `CODE_CALL_XX` instructions assume a certain maximum number.
-    static const int MAX_PARAMETERS;
-    // The maximum name of a method, not including the signature. This is an
-    // arbitrary but enforced maximum just so we know how long the method name
-    // strings need to be in the parser.
-    static const int MAX_METHOD_NAME = 64;
-
-    // The maximum length of a method signature. Signatures look like:
-    //         foo          // Getter.
-    //         foo()        // No-argument method.
-    //         foo(_)       // One-argument method.
-    //         foo(_,_)     // Two-argument method.
-    //         init foo()   // Constructor initializer.
-    // The maximum signature length takes into account the longest method name, the
-    // maximum number of parameters with separators between them, "init ", and "()".
-    static const int MAX_METHOD_SIGNATURE = (MAX_METHOD_NAME + (16 * 2) + 6);
-
-    Signature(const char* name, int length, SignatureType type, int arity, Compiler* p): name(name), length(length), type(type), arity(arity), comp(p) {};
-    Signature(Compiler* p): comp(p) {}
-    Signature(Compiler*p, SignatureType type);
+    void setType(SignatureType type) { m_type = type; }
+    SignatureType getType() { return m_type; }
+    void setArity(int arity) { m_arity = arity; }
+    int getArity() { return m_arity; }
+    void setName(std::string_view name) { m_name = name; }
 
     void call(Opcode instruction);
     // Compiles an (optional) argument list for a method call with [methodSignature]
@@ -77,17 +61,41 @@ struct Signature {
     void finishArgOrParamList(bool isArgList = true);
     // The VM can only handle a certain number of parameters, so check that we
     // haven't exceeded that and give a usable error. 
-    void validateNumParameters(int numArgs);
+    void validateNumParameters();
     // Compiles an optional setter parameter in a method [signature].
     // Returns `true` if it was a setter.
     bool maybeSetter();
     // Compiles a call whose name is the previously consumed token. This includes
     // getters, method calls with arguments, and setter calls.
-    static void namedCall(Compiler* comp, bool canAssign, Opcode instruction);
+    static void namedCall(Compiler& p, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction);
 
+    // Gets the symbol for a method with [signature].
     int signatureSymbol();
-    void signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length);
-    void signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length, int numParams, char leftBracket, char rightBracket);
+
+    // Fills [name] with the stringified version of [signature] and updates
+    // [length] to the resulting length.
+    std::string signatureToString();
+
+private:
+    std::string m_name = "";
+    SignatureType m_type;
+    int m_arity = 0;
+    Compiler& m_comp;
+    CodeGenerator& m_emit;
+    Parser& m_parser;
+
+    // The maximum number of arguments that can be passed to a method. Note that
+    // this limitation is hardcoded in other places in the VM, in particular, the
+    // `CODE_CALL_XX` instructions assume a certain maximum number.
+    static const int s_MAX_PARAMETERS; // = 16;
+    // The maximum name of a method, not including the signature. This is an
+    // arbitrary but enforced maximum just so we know how long the method name
+    // strings need to be in the parser.
+    static const int s_MAX_METHOD_NAME; // = 64;
+
+    // Appends characters to [name] (and updates [length]) for [numParams] "_"
+    // surrounded by [leftBracket] and [rightBracket].
+    std::string signatureParameterList(int numParams, char leftBracket, char rightBracket);
 };
 
 /************************************************************************

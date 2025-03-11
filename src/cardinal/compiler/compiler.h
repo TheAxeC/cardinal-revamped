@@ -135,7 +135,7 @@ public:
 
     // The maximum length of an identifier. The only real reason for this limitation
     // is so that error messages mentioning variables can be stack allocated.
-    static const int MAX_VARIABLE_NAME = 64;
+    static const int MAX_VARIABLE_NAME;
 
     // The maximum number of local (i.e. not module level) variables that can be
     // declared in a single function, method, or chunk of top level code. This is

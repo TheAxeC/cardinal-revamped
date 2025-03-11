@@ -1,10 +1,15 @@
 #include "statements.h"
 
-#include <format>
 #include "compiler.h"
 #include "parser.h"
 
+#include <format>
+
 namespace Cardinal {
+
+static inline bool isLocalName(std::string_view name) {
+    return name[0] >= 'a' && name[0] <= 'z';
+}
 
 // Returns the number of bytes for the arguments to the instruction 
 // at [ip] in [fn]'s bytecode.
@@ -20,84 +25,50 @@ CRD_CODE extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<
 };
 
 
-CRD_CODE const int Signature::MAX_PARAMETERS = 16;
+CRD_CODE const int Signature::s_MAX_PARAMETERS = 16;
 
-CRD_CODE Signature::Signature(Compiler* comp, SignatureType type) {
+CRD_CODE const int Signature::s_MAX_METHOD_NAME = 64;
+
+CRD_CODE Signature::Signature(std::string_view name, SignatureType type, int arity, Compiler& p, Parser& parser, CodeGenerator& emit): m_name(name), m_type(type), m_arity(arity), m_comp(p), m_emit(emit), m_parser(parser) {
     // Get the token for the method name.
-    Token& token = comp->parser->seePrevious();
-    this->name = token.start;
-    this->length = token.length;
-    this->type = type;
-    this->arity = 0;
-    this->comp = comp;
-    if (this->length > Signature::MAX_METHOD_NAME) {
-        comp->parser->parseError(std::format("Method names cannot be longer than {} characters.", Signature::MAX_METHOD_NAME));
-        this->length = Signature::MAX_METHOD_NAME;
+    if (this->m_name.length() > Signature::s_MAX_METHOD_NAME) {
+        this->m_parser.parseError(std::format("Method names cannot be longer than {} characters.", Signature::s_MAX_METHOD_NAME));
+        this->m_name = this->m_name.substr(0, Signature::s_MAX_METHOD_NAME);
     }
 }
 
-// Appends characters to [name] (and updates [length]) for [numParams] "_"
-// surrounded by [leftBracket] and [rightBracket].
-CRD_CODE void Signature::signatureParameterList(char name[Signature::MAX_METHOD_SIGNATURE], int* length,
-                                   int numParams, char leftBracket, char rightBracket) {
-    name[(*length)++] = leftBracket;
-    // This function may be called with too many parameters. When that happens,
-    // a compile error has already been reported, but we need to make sure we
-    // don't overflow the string too, hence the MAX_PARAMETERS check.
-    for (int i = 0; i < numParams && i < MAX_PARAMETERS; i++) {
-        if (i > 0) name[(*length)++] = ',';
-        name[(*length)++] = '_';
+CRD_CODE std::string Signature::signatureParameterList(int numParams, char leftBracket, char rightBracket) {
+    std::string signature = std::string(1, leftBracket);
+    for (int i = 0; i < numParams; i++) {
+        if (i > 0) signature += ',';
+        signature += '_';
     }
-    name[(*length)++] = rightBracket;
+    return signature + rightBracket;
 }
 
-// Fills [name] with the stringified version of [signature] and updates
-// [length] to the resulting length.
-CRD_CODE void Signature::signatureToString(char name[Signature::MAX_METHOD_SIGNATURE], int* length) {
-    *length = 0;
-    // Build the full name from the signature.
-    memcpy(name + *length, this->name, this->length);
-    *length += this->length;
-    switch (this->type) {
-    case SIG_METHOD:
-        this->signatureParameterList(name, length, this->arity, '(', ')');
-        break;
-    case SIG_GETTER:
-        // The signature is just the name.
-        break;
-    case SIG_SETTER:
-        name[(*length)++] = '=';
-        this->signatureParameterList(name, length, 1, '(', ')');
-        break;
-    case SIG_SUBSCRIPT:
-        this->signatureParameterList(name, length, this->arity, '[', ']');
-        break;
-    case SIG_SUBSCRIPT_SETTER:
-        this->signatureParameterList(name, length, this->arity - 1, '[', ']');
-        name[(*length)++] = '=';
-        this->signatureParameterList(name, length, 1, '(', ')');
-        break;
-    case SIG_INITIALIZER:
-        memcpy(name, "init ", 5);
-        memcpy(name + 5, this->name, this->length);
-        *length = 5 + this->length;
-        this->signatureParameterList(name, length, this->arity, '(', ')');
-        break;
+CRD_CODE std::string Signature::signatureToString() {
+    switch (this->m_type) {
+    case SignatureType::METHOD: return this->m_name + this->signatureParameterList(this->m_arity, '(', ')');
+    case SignatureType::GETTER: return this->m_name;
+    case SignatureType::SETTER: return this->m_name + "=" + this->signatureParameterList(1, '(', ')');
+    case SignatureType::SUBSCRIPT: return this->m_name + this->signatureParameterList(this->m_arity, '[', ']');
+    case SignatureType::SUBSCRIPT_SETTER: return this->m_name + this->signatureParameterList(this->m_arity - 1, '[', ']') + "=" + this->signatureParameterList(1, '(', ')');
+    case SignatureType::INITIALIZER: return "init " + this->m_name + this->signatureParameterList(this->m_arity, '(', ')');
     }
+    return "";
 }
+
 
 // Gets the symbol for a method with [signature].
 CRD_CODE int Signature::signatureSymbol() {
-    // Build the full name from the signature.
-    char name[Signature::MAX_METHOD_SIGNATURE];
-    int length;
-    this->signatureToString(name, &length);
-    return this->comp->obj->methodNames.ensure(this->comp->obj, name, length);
+    std::string str = this->signatureToString();
+    return this->m_comp.obj->methodNames.ensure(this->m_comp.obj, str.data(), str.length());
+    // return this->m_emit.ensureMethodName();
 }
 
 CRD_CODE void Signature::call(Opcode instruction) {
     int symbol = this->signatureSymbol();
-    this->comp->emit.emitShortArg((Opcode)((u8)instruction + this->arity), symbol);
+    this->m_emit.emitShortArg((Opcode)(static_cast<u8>(instruction) + this->m_arity), symbol);
     // Super calls need to be statically bound to the class's superclass. This
     // ensures we call the right method even when a method containing a super
     // call is inherited by another subclass.
@@ -105,110 +76,105 @@ CRD_CODE void Signature::call(Opcode instruction) {
     // superclass in a constant. So, here, we create a slot in the constant
     // table and store NULL in it. When the method is bound, we'll look up the
     // superclass then and store it in the constant slot.
-    if (instruction == Opcode::SUPER_0) this->comp->emit.emitShort(this->comp->emit.addConstant(NULL_VAL));
+    if (instruction == Opcode::SUPER_0) this->m_emit.emitShort(this->m_emit.addConstant(Value()));
 }
 
-// Compiles an (optional) argument list for a method call with [methodSignature]
-// and then calls it.
 CRD_CODE void Signature::methodCall(Opcode instruction) {
     // Make a new signature that contains the updated arity and type based on
     // the arguments we find.
-    Signature called = { this->name, this->length, SIG_GETTER, 0, this->comp };
+    Signature called(this->m_name, SignatureType::GETTER, 0, this->m_comp, this->m_parser, this->m_emit);
     // Parse the argument list, if any.
-    if (this->comp->parser->match(TokenType::LEFT_PAREN)) {
-        called.type = SIG_METHOD;
+    if (this->m_parser.match(TokenType::LEFT_PAREN)) {
+        called.m_type = SignatureType::METHOD;
         // Allow new line before an empty argument list
-        this->comp->parser->ignoreNewlines();
+        this->m_parser.ignoreNewlines();
         // Allow empty an argument list.
-        if (this->comp->parser->peek() != TokenType::RIGHT_PAREN) called.finishArgOrParamList(true);
-        this->comp->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after arguments.");
+        if (this->m_parser.peek() != TokenType::RIGHT_PAREN) called.finishArgOrParamList(true);
+        this->m_parser.consume(TokenType::RIGHT_PAREN, "Expect ')' after arguments.");
     }
     // Parse the block argument, if any.
-    if (this->comp->parser->match(TokenType::LEFT_BRACE)) {
+    if (this->m_parser.match(TokenType::LEFT_BRACE)) {
         // Include the block argument in the arity.
-        called.type = SIG_METHOD;
-        called.arity++;
-        Compiler fnCompiler(this->comp->obj, false, this->comp, this->comp->parser);
+        called.m_type = SignatureType::METHOD;
+        called.m_arity++;
+        // Compiler fnCompiler(this->m_comp, this->m_parser, false, &this->m_emit);
+        Compiler fnCompiler(this->m_comp.obj, false, &this->m_comp, this->m_comp.parser);
         fnCompiler.init();
         // Make a dummy signature to track the arity.
-        Signature fnSignature = { "", 0, SIG_METHOD, 0, &fnCompiler };
+        Signature fnSignature("", SignatureType::METHOD, 0, fnCompiler, this->m_parser, this->m_emit);
         // Parse the parameter list, if any.
-        if (this->comp->parser->match(TokenType::PIPE)) {
+        if (this->m_parser.match(TokenType::PIPE)) {
             fnSignature.finishArgOrParamList(false);
-            this->comp->parser->consume(TokenType::PIPE, "Expect '|' after function parameters.");
+            this->m_parser.consume(TokenType::PIPE, "Expect '|' after function parameters.");
         }
-        fnCompiler.emit.fn->arity = fnSignature.arity;
+        // fnCompiler.setArity(fnSignature.m_arity);
+        fnCompiler.emit.fn->arity = fnSignature.getArity();
         fnCompiler.finishBody(); 
         // Name the function based on the method its passed to.
-        char blockName[Signature::MAX_METHOD_SIGNATURE + 15];
-        int blockLength;
-        this->signatureToString(blockName, &blockLength);
-        memmove(blockName + blockLength, " block argument", 16);
-        fnCompiler.finalizeCompilation(blockName, blockLength + 15);
+        // fnCompiler.getEmitter().finalizeCompilation(this->signatureToString() + " block argument");
+        std::string res = this->signatureToString() + " block argument";
+        fnCompiler.finalizeCompilation(res.c_str(), res.length());
     }
     // If this is a super() call for an initializer, make sure we got an actual
     // argument list.
-    if (this->type == SIG_INITIALIZER) {
-        if (called.type != SIG_METHOD) this->comp->parser->parseError("A superclass constructor must have an argument list.");
-        called.type = SIG_INITIALIZER;
+    if (this->m_type == SignatureType::INITIALIZER) {
+        if (called.m_type != SignatureType::METHOD) this->m_parser.parseError("A superclass constructor must have an argument list.");
+        called.m_type = SignatureType::INITIALIZER;
     }
     called.call(instruction);
 }
 
-// Parses a comma-separated list of arguments. Modifies [signature] to include
-// the arity of the argument list.
 CRD_CODE void Signature::finishArgOrParamList(bool isArgList) {
     do {
-        this->comp->parser->ignoreNewlines();
-        this->validateNumParameters(++this->arity);
-        if (isArgList) this->comp->expression();
-        else this->comp->declareNamedVariable();
-    } while (this->comp->parser->match(TokenType::COMMA));
+        this->m_parser.ignoreNewlines();
+        this->validateNumParameters();
+        if (isArgList) this->m_comp.expression();
+        else this->m_comp.declareNamedVariable();
+        // else this->m_emit.declareNamedVariable(); / TODO
+    } while (this->m_parser.match(TokenType::COMMA));
     // Allow a newline before the closing delimiter.
-    if (isArgList) this->comp->parser->ignoreNewlines();
+    if (isArgList) this->m_parser.ignoreNewlines();
 }
 
-// The VM can only handle a certain number of parameters, so check that we
-// haven't exceeded that and give a usable error.
-CRD_CODE void Signature::validateNumParameters(int numArgs) {
+CRD_CODE void Signature::validateNumParameters() {
     // Only show an error at exactly max + 1 so that we can keep parsing the
     // parameters and minimize cascaded errors.
-    if (numArgs == Signature::MAX_PARAMETERS + 1) this->comp->parser->parseError(std::format("Methods cannot have more than {} parameters.", Signature::MAX_PARAMETERS));
+    this->m_arity++;
+    if (this->m_arity == Signature::s_MAX_PARAMETERS + 1) this->m_parser.parseError(std::format("Methods cannot have more than {} parameters.", Signature::s_MAX_PARAMETERS));
 }
 
-// Compiles an optional setter parameter in a method [signature].
-// Returns `true` if it was a setter.
 CRD_CODE bool Signature::maybeSetter() {
     // See if it's a setter.
-    if (!this->comp->parser->match(TokenType::EQ)) return false;
+    if (!this->m_parser.match(TokenType::EQ)) return false;
     // It's a setter.
-    if (this->type == SIG_SUBSCRIPT) this->type = SIG_SUBSCRIPT_SETTER;
-    else this->type = SIG_SETTER;
+    if (this->m_type == SignatureType::SUBSCRIPT) this->m_type = SignatureType::SUBSCRIPT_SETTER;
+    else this->m_type = SignatureType::SETTER;
     // Parse the value parameter.
-    this->comp->parser->consume(TokenType::LEFT_PAREN, "Expect '(' after '='.");
-    this->comp->declareNamedVariable();
-    this->comp->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after parameter name.");
-    this->arity++;
+    this->m_parser.consume(TokenType::LEFT_PAREN, "Expect '(' after '='.");
+    this->m_comp.declareNamedVariable();
+    // this->m_emit.declareNamedVariable(); // TODO
+    this->m_parser.consume(TokenType::RIGHT_PAREN, "Expect ')' after parameter name.");
+    this->m_arity++;
     return true;
 }
 
-// Compiles a call whose name is the previously consumed token. This includes
-// getters, method calls with arguments, and setter calls.
-CRD_CODE void Signature::namedCall(Compiler* comp, bool canAssign, Opcode instruction) {
+CRD_CODE void Signature::namedCall(Compiler& comp, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction) {
     // Get the token for the method name.
-    Signature signature(comp, SIG_GETTER);
-    if (canAssign && comp->parser->match(TokenType::EQ)) {
-        comp->parser->ignoreNewlines();
+    Token& token = parser.seePrevious();
+    std::string_view name(token.start, token.length);
+    Signature signature(name, SignatureType::GETTER, 0, comp, parser, emit);
+    if (canAssign && parser.match(TokenType::EQ)) {
+        parser.ignoreNewlines();
         // Build the setter signature.
-        signature.type = SIG_SETTER;
-        signature.arity = 1;
+        signature.m_type = SignatureType::SETTER;
+        signature.m_arity = 1;
         // Compile the assigned value.
-        comp->expression();
+        comp.expression();
         signature.call(instruction);
     }
     else {
         signature.methodCall(instruction);
-        comp->parser->allowLineBeforeDot();
+        parser.allowLineBeforeDot();
     }
 }
 
@@ -223,7 +189,8 @@ CRD_CODE void infix_operator(GrammarRule* rule, bool canAssign) {
     // Compile the right-hand side.
     rule->comp->parsePrecedence((Precedence)(rule->precedence + 1));
     // Call the operator method on the left-hand side.
-    Signature signature = { rule->name, (int)strlen(rule->name), SIG_METHOD, 1, rule->comp };
+    std::string_view name(rule->name, strlen(rule->name));
+    Signature signature(name, SignatureType::METHOD, 1, *rule->comp, *rule->comp->parser, rule->comp->emit);
     signature.call(Opcode::CALL_0);
 }
 
@@ -237,12 +204,12 @@ CRD_CODE void prefix_unaryOp(GrammarRule* rule, bool canAssign) {
 }
 
 CRD_CODE void signature_mixed(GrammarRule* rule, Signature* sign) {
-    sign->type = SIG_GETTER;
+    sign->setType(SignatureType::GETTER);
     // If there is a parameter, it's an infix operator, otherwise it's unary.
     if (rule->parser->match(TokenType::LEFT_PAREN)) {
         // Add the RHS parameter.
-        sign->type = SIG_METHOD;
-        sign->arity = 1;
+        sign->setType(SignatureType::METHOD);
+        sign->setArity(1);
         // Parse the parameter name.
         rule->comp->declareNamedVariable();
         rule->parser->consume(TokenType::RIGHT_PAREN, "Expect ')' after parameter name.");
@@ -251,8 +218,8 @@ CRD_CODE void signature_mixed(GrammarRule* rule, Signature* sign) {
 
 CRD_CODE void signature_infix(GrammarRule* rule, Signature* sign) {
     // Add the RHS parameter.
-    sign->type = SIG_METHOD;
-    sign->arity = 1;
+    sign->setType(SignatureType::METHOD);
+    sign->setArity(1);
     // Parse the parameter name.
     rule->parser->consume(TokenType::LEFT_PAREN, "Expect '(' after operator name.");
     rule->comp->declareNamedVariable();
@@ -261,7 +228,7 @@ CRD_CODE void signature_infix(GrammarRule* rule, Signature* sign) {
 
 CRD_CODE void signature_unary(GrammarRule* rule, Signature* sign) {
     // Do nothing. The name is already complete.
-    sign->type = SIG_GETTER;
+    sign->setType(SignatureType::GETTER);
 }
 
 CRD_CODE void prefix_constant(GrammarRule* rule, bool canAssign, Opcode code) {
@@ -303,7 +270,7 @@ CRD_CODE void infix_conditional(GrammarRule* rule, bool canAssign) {
 CRD_CODE void infix_call(GrammarRule* rule, bool canAssign) {
     rule->parser->ignoreNewlines();
     rule->parser->consume(TokenType::NAME, "Expect method name after '.'.");
-    Signature::namedCall(rule->comp, canAssign, Opcode::CALL_0);
+    Signature::namedCall(*rule->comp, *rule->comp->parser, rule->comp->emit, canAssign, Opcode::CALL_0);
 }
 
 // A parenthesized expression.
@@ -344,25 +311,25 @@ CRD_CODE void prefix_listmap(GrammarRule* rule, bool canAssign, bool isList) {
 
 // Subscript or "array indexing" operator like `foo[bar]`.
 CRD_CODE void infix_listmap(GrammarRule* rule, bool canAssign) {
-    Signature signature = { "", 0, SIG_SUBSCRIPT, 0, rule->comp };
+    Signature signature("", SignatureType::SUBSCRIPT, 0, *rule->comp, *rule->comp->parser, rule->comp->emit);
     // Parse the argument list.
     signature.finishArgOrParamList(true);
     rule->parser->consume(TokenType::RIGHT_BRACKET, "Expect ']' after arguments.");
     rule->parser->allowLineBeforeDot();
     if (canAssign && rule->parser->match(TokenType::EQ)) {
-        signature.type = SIG_SUBSCRIPT_SETTER;
+        signature.setType(SignatureType::SUBSCRIPT_SETTER);
         // Compile the assigned value.
-        signature.validateNumParameters(++signature.arity);
+        signature.validateNumParameters();
         rule->comp->expression();
     }
     signature.call(Opcode::CALL_0);
 }
 
 CRD_CODE void signature_listmap(GrammarRule* rule, Signature* sign) {
-    sign->type = SIG_SUBSCRIPT;
+    sign->setType(SignatureType::SUBSCRIPT);
     // The signature currently has "[" as its name since that was the token that
     // matched it. Clear that out.
-    sign->length = 0;
+    sign->setName("");
     // Parse the parameters inside the subscript.
     sign->finishArgOrParamList(false);
     rule->parser->consume(TokenType::RIGHT_BRACKET, "Expect ']' after parameters.");
@@ -372,7 +339,9 @@ CRD_CODE void signature_listmap(GrammarRule* rule, Signature* sign) {
 CRD_CODE void signature_constructor(GrammarRule* rule, Signature* sign) {
     rule->parser->consume(TokenType::NAME, "Expect constructor name after 'construct'.");
     // Capture the name.
-    *sign = Signature(rule->comp, SIG_INITIALIZER);
+    sign->setArity(0);
+    sign->setType(SignatureType::INITIALIZER);
+    sign->setName(std::string_view(rule->comp->parser->seePrevious().start, rule->comp->parser->seePrevious().length));
     if (rule->parser->match( TokenType::EQ)) rule->parser->parseError("A constructor cannot be a setter.");
     if (!rule->parser->match(TokenType::LEFT_PAREN)) rule->parser->parseError("A constructor cannot be a getter.");
     else if (rule->parser->match(TokenType::RIGHT_PAREN)) return;
@@ -390,7 +359,7 @@ CRD_CODE void prefix_classkeyword(GrammarRule* rule, bool canAssign, bool isSupe
     if (isSuper && rule->parser->match(TokenType::DOT)) {
         // Compile the superclass call.
         rule->parser->consume(TokenType::NAME, "Expect method name after 'super.'.");
-        Signature::namedCall(rule->comp, canAssign, Opcode::SUPER_0);
+        Signature::namedCall(*rule->comp, *rule->comp->parser, rule->comp->emit, canAssign, Opcode::SUPER_0);
     } else if (isSuper && enclosingClassComp != nullptr) {
         // No explicit name, so use the name of the enclosing method. Make sure we
         // check that enclosingClass isn't nullptr first. We've already reported the
@@ -471,7 +440,7 @@ CRD_CODE void prefix_name(GrammarRule* rule, bool canAssign) {
     Compiler* test = rule->comp->getEnclosingClassCompiler();
     if (Utils::isLocalName(token.start) && test != nullptr && test->enclosingClass != nullptr) {
         rule->comp->loadThis();
-        Signature::namedCall(rule->comp, canAssign, Opcode::CALL_0);
+        Signature::namedCall(*rule->comp, *rule->comp->parser, rule->comp->emit, canAssign, Opcode::CALL_0);
         return;
     }
     // Otherwise, look for a module-level variable with the name.
@@ -488,12 +457,12 @@ CRD_CODE void prefix_name(GrammarRule* rule, bool canAssign) {
 
 // Compiles a method signature for a named method or setter.
 CRD_CODE void signature_name(GrammarRule* rule, Signature* signature) {
-    signature->type = SIG_GETTER;
+    signature->setType(SignatureType::GETTER);
     // If it's a setter, it can't also have a parameter list.
     if (signature->maybeSetter()) return;
     // The parameter list is optional.
     if (!rule->parser->match(TokenType::LEFT_PAREN)) return;
-    signature->type = SIG_METHOD;
+    signature->setType(SignatureType::METHOD);
     // Allow new line before an empty argument list
     rule->parser->ignoreNewlines();
     // Allow an empty parameter list.
@@ -888,7 +857,7 @@ CRD_CODE void ClassDefinition::createConstructor(Signature* signature, int initi
     // Allocate the instance.
     methodCompiler.emit.emitOp(this->compiler->enclosingClass->isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
     // Run its initializer.
-    methodCompiler.emit.emitShortArg((Opcode)((u8)Opcode::CALL_0 + signature->arity), initializerSymbol);
+    methodCompiler.emit.emitShortArg((Opcode)((u8)Opcode::CALL_0 + signature->getArity()), initializerSymbol);
     // Return the instance.
     methodCompiler.emit.emitOp(Opcode::RETURN);
     methodCompiler.finalizeCompilation("", 0);
@@ -937,42 +906,41 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
     }
     // Build the method signature.
     Compiler methodCompiler(this->compiler->obj, true, this->compiler, this->compiler->parser);
-    Signature signature(&methodCompiler, SIG_GETTER);
+    std::string_view str(this->compiler->parser->seePrevious().start, this->compiler->parser->seePrevious().length);
+    Signature signature(str, SignatureType::GETTER, 0, methodCompiler, *this->compiler->parser, methodCompiler.emit);
     this->compiler->enclosingClass->signature = &signature;
     methodCompiler.init();
     // Compile the method signature.
     signatureFn->init(&methodCompiler);
     signatureFn->method(signatureFn, &signature);
-    methodCompiler.isInitializer = signature.type == SIG_INITIALIZER;
-    if (isStatic && signature.type == SIG_INITIALIZER) {
+    methodCompiler.isInitializer = signature.getType() == SignatureType::INITIALIZER;
+    if (isStatic && signature.getType() == SignatureType::INITIALIZER) {
         this->compiler->parser->parseError("A constructor cannot be static.");
     }
     // Include the full signature in debug messages in stack traces.
-    char fullSignature[Signature::MAX_METHOD_SIGNATURE];
-    int length;
-    signature.signatureToString(fullSignature, &length);
+    std::string sig = signature.signatureToString();
     // Check for duplicate methods. Doesn't matter that it's already been
     // defined, error will discard bytecode anyway.
     // Check if the method table already contains this symbol
-    int methodSymbol = this->declareMethod(&signature, fullSignature, length);
+    int methodSymbol = this->declareMethod(&signature, sig.c_str(), sig.length());
     if (isForeignMethod) {
         // Define a constant for the signature.
         this->compiler->emit.emitConstant(ObjString::create(this->compiler->obj,
-                                                 fullSignature, length));
+            sig.c_str(), sig.length()));
         // We don't need the function we started compiling in the parameter list
         // any more.
         methodCompiler.obj->compiler = methodCompiler.parent;
     } else {
         this->compiler->parser->consume(TokenType::LEFT_BRACE, "Expect '{' to begin method body.");
         methodCompiler.finishBody();
-        methodCompiler.finalizeCompilation(fullSignature, length);
+        methodCompiler.finalizeCompilation(sig.c_str(), sig.length());
     }
     // Define the method. For a constructor, this defines the instance
     // initializer method.
     this->defineMethod(classVariable, isStatic, methodSymbol);
-    if (signature.type == SIG_INITIALIZER) {
+    if (signature.getType() == SignatureType::INITIALIZER) {
         // Also define a matching constructor method on the metaclass.
-        signature.type = SIG_METHOD;
+        signature.setType(SignatureType::METHOD);
         int constructorSymbol = signature.signatureSymbol();
         this->createConstructor(&signature, methodSymbol);
         this->defineMethod(classVariable, true, constructorSymbol);
