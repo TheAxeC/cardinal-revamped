@@ -426,31 +426,31 @@ CRD_CODE void prefix_staticfield(Compiler& comp, Parser& parse, CodeGenerator& e
     // It definitely exists now, so resolve it properly. This is different from
     // the above resolveLocal() call because we may have already closed over it
     // as an upvalue.
-    Variable variable = Variable::resolveName(&comp, token.start, token.length);
-    variable.bareName(canAssign);
-    // if (canAssign && parse.match(TokenType::EQ)) {
-    //     // Compile the right-hand side.
-    //     comp.expression();
-    //     variable.bareName();
-    // }
-    // variable.loadVariable();
-    // parse.allowLineBeforeDot();
+    Variable variable = Variable::resolveName(comp, token.start, token.length);
+    if (canAssign && parse.match(TokenType::EQ)) {
+        // Compile the right-hand side.
+        comp.expression();
+        variable.bareName();
+    } else {
+        variable.loadVariable();
+        parse.allowLineBeforeDot();
+    }
 }
 
 // Compiles a variable name or method call with an implicit receiver.
 CRD_CODE void prefix_name(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     // Look for the name in the scope chain up to the nearest enclosing method.
     Token token = parse.seePrevious();
-    Variable variable(&comp, token.start, token.length);
-    if (variable.index != -1) {
-        variable.bareName(canAssign);
-        // if (canAssign && parse.match(TokenType::EQ)) {
-        //     // Compile the right-hand side.
-        //     comp.expression();
-        //     variable.bareName();
-        // }
-        // variable.loadVariable();
-        // parse.allowLineBeforeDot();
+    Variable variable(comp, token.start, token.length);
+    if (variable.getIndex() != -1) {
+        if (canAssign && parse.match(TokenType::EQ)) {
+            // Compile the right-hand side.
+            comp.expression();
+            variable.bareName();
+        } else {
+            variable.loadVariable();
+            parse.allowLineBeforeDot();
+        }
         return;
     }
     // If we're inside a method and the name is lowercase, treat it as a method
@@ -464,24 +464,24 @@ CRD_CODE void prefix_name(Compiler& comp, Parser& parse, CodeGenerator& emit, Gr
     // Otherwise, look for a module-level variable with the name.
     // variable.setIndex(emit.getVariable(token.str));
     // variable.setScope(Scope::MODULE);
-    variable.scope = Scope::MODULE;
-    variable.index = comp.module->variableNames.find(token.start, token.length);
-    if (variable.index == -1) {
+    variable.setScope(Scope::MODULE);
+    variable.setIndex(comp.module->variableNames.find(token.start, token.length));
+    if (variable.getIndex() == -1) {
         // Implicitly define a module-level variable in
         // the hopes that we get a real definition later.
-        variable.index = comp.module->declareVariable(comp.obj, token.start, token.length, token.line);
+        variable.setIndex(comp.module->declareVariable(comp.obj, token.start, token.length, token.line));
         // variable.setIndex(emit.declareVariableModule(token.str, token.line));
-        if (variable.index == -2) parse.parseError("Too many module variables defined.");
+        if (variable.getIndex() == -2) parse.parseError("Too many module variables defined.");
     }
     // If there's an "=" after a bare name, it's a variable assignment.
-    variable.bareName(canAssign);
-    // if (canAssign && parse.match(TokenType::EQ)) {
-    //     // Compile the right-hand side.
-    //     comp.expression();
-    //     variable.bareName();
-    // }
-    // variable.loadVariable();
-    // parse.allowLineBeforeDot();
+    if (canAssign && parse.match(TokenType::EQ)) {
+        // Compile the right-hand side.
+        comp.expression();
+        variable.bareName();
+    } else {
+        variable.loadVariable();
+        parse.allowLineBeforeDot();
+    }
 }
 
 // Compiles a method signature for a named method or setter.
@@ -821,7 +821,7 @@ CRD_CODE void ImportDefinition::compile() {
 
 CRD_CODE void ClassDefinition::compile() {
     // Create a variable to store the class in.
-    Variable classVariable(&this->m_compiler);
+    Variable classVariable(this->m_compiler);
     classVariable.setScope(this->m_compiler.getScopeDepth() == -1 ? Scope::MODULE : Scope::LOCAL);
     classVariable.setIndex(this->m_compiler.declareNamedVariable());
     // Create shared class name value
@@ -842,7 +842,7 @@ CRD_CODE void ClassDefinition::compile() {
         numFieldsInstruction =this->m_emit.emitByteArg(Opcode::CLASS, 255);
     }
     // Store it in its name.
-    this->m_compiler.defineVariable(classVariable.index);
+    this->m_compiler.defineVariable(classVariable.getIndex());
     // Push a local variable scope. Static fields in a class body are hoisted out
     // into local variables declared in this scope. Methods that use them will
     // have upvalues referencing them.

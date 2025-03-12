@@ -341,7 +341,7 @@ CRD_CODE Compiler* Compiler::getEnclosingClassCompiler() {
 }
 
 CRD_CODE void Compiler::loadThis() {
-    Variable var(this, "this", 4);
+    Variable var(*this, "this", 4);
     var.loadVariable();
 }
 

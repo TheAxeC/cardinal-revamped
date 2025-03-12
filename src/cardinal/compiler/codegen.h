@@ -131,32 +131,32 @@ enum class Scope {
 // A reference to a variable and the scope where it is defined. This contains
 // enough information to emit correct code to load or store the variable.
 struct Variable {
-    // The stack slot, upvalue slot, or module symbol defining the variable.
-    int index;
-    // Where the variable is declared.
-    Scope scope;
-    Compiler* comp;
-
-    Variable(Compiler* comp) : comp(comp) {}
+    Variable(Compiler& comp) : m_comp(comp) {}
     // Look up [name] in the current scope to see what variable it refers to.
     // Returns the variable either in local scope, or the enclosing function's
     // upvalue list. Does not search the module scope. Returns a variable with
     // index -1 if not found.
-    Variable(Compiler* comp, const char* name, int length);
+    Variable(Compiler& comp, const char* name, int length);
     // Emits the code to load [variable] onto the stack.
     void loadVariable();
     // Compiles a read or assignment to [variable].
-    void bareName(bool canAssign);
+    void bareName();
     // Look up [name] in the current scope to see what variable it refers to.
     // Returns the variable either in module scope, local scope, or the enclosing
     // function's upvalue list. Returns a variable with index -1 if not found.
-    static Variable resolveName(Compiler* comp, const char* name, int length);
+    static Variable resolveName(Compiler& comp, const char* name, int length);
     
-    int getIndex() const { return index; }
+    int getIndex() const { return m_index; }
 
-    void setIndex(int index) { this->index = index; }
+    void setIndex(int index) { this->m_index = index; }
 
-    void setScope(Scope scope) { this->scope = scope; }
+    void setScope(Scope scope) { this->m_scope = scope; }
+private:
+    // The stack slot, upvalue slot, or module symbol defining the variable.
+    int m_index;
+    // Where the variable is declared.
+    Scope m_scope;
+    Compiler& m_comp;
 };
 
 } // namespace Cardinal

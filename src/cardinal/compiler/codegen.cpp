@@ -121,64 +121,39 @@ CRD_CODE void CodeGenerator::popSlots(int popped) {
 }
 
 
-CRD_CODE Variable::Variable(Compiler* comp, const char* name, int length) {
-    this->comp = comp;
-    this->scope = Scope::LOCAL;
-    this->index = comp->resolveLocal(name, length);
-    if (this->index != -1) return;
+CRD_CODE Variable::Variable(Compiler& comp, const char* name, int length): m_comp(comp) {
+    this->m_scope = Scope::LOCAL;
+    this->m_index = comp.resolveLocal(name, length);
+    if (this->m_index != -1) return;
     // Tt's not a local, so guess that it's an upvalue.
-    this->scope = Scope::UPVALUE;
-    this->index = comp->findUpvalue(name, length);
+    this->m_scope = Scope::UPVALUE;
+    this->m_index = comp.findUpvalue(name, length);
 }
 
 CRD_CODE void Variable::loadVariable() {
-    switch (this->scope) {
-    case Scope::LOCAL:
-        this->comp->emit.loadLocal(this->index);
-        break;
-    case Scope::UPVALUE:
-        this->comp->emit.emitByteArg(Opcode::LOAD_UPVALUE, this->index);
-        break;
-    case Scope::MODULE:
-        this->comp->emit.emitShortArg(Opcode::LOAD_MODULE_VAR, this->index);
-        break;
-    default:
-        break;
+    switch (this->m_scope) {
+        case Scope::LOCAL: this->m_comp.emit.loadLocal(this->m_index); break;
+        case Scope::UPVALUE: this->m_comp.emit.emitByteArg(Opcode::LOAD_UPVALUE, this->m_index); break;
+        case Scope::MODULE: this->m_comp.emit.emitShortArg(Opcode::LOAD_MODULE_VAR, this->m_index); break;
+        default: break;
     }
 }
 
-// Compiles a read or assignment to [variable].
-CRD_CODE void Variable::bareName(bool canAssign) {
-    // If there's an "=" after a bare name, it's a variable assignment.
-    if (canAssign && this->comp->parser->match(TokenType::EQ)) {
-        // Compile the right-hand side.
-        this->comp->expression();
-        // Emit the store instruction.
-        switch (this->scope) {
-            case Scope::LOCAL:
-                this->comp->emit.emitByteArg(Opcode::STORE_LOCAL, this->index);
-                break;
-            case Scope::UPVALUE:
-                this->comp->emit.emitByteArg(Opcode::STORE_UPVALUE, this->index);
-                break;
-            case Scope::MODULE:
-                this->comp->emit.emitShortArg(Opcode::STORE_MODULE_VAR, this->index);
-                break;
-            default:
-                break;
-        }
-        return;
+CRD_CODE void Variable::bareName() {
+    // Emit the store instruction.
+    switch (this->m_scope) {
+        case Scope::LOCAL: this->m_comp.emit.emitByteArg(Opcode::STORE_LOCAL, this->m_index); break;
+        case Scope::UPVALUE: this->m_comp.emit.emitByteArg(Opcode::STORE_UPVALUE, this->m_index); break;
+        case Scope::MODULE: this->m_comp.emit.emitShortArg(Opcode::STORE_MODULE_VAR, this->m_index); break;
+        default: break;
     }
-    // Emit the load instruction.
-    this->loadVariable();
-    this->comp->parser->allowLineBeforeDot();
 }
 
-CRD_CODE Variable Variable::resolveName(Compiler* comp, const char* name, int length) {
+CRD_CODE Variable Variable::resolveName(Compiler& comp, const char* name, int length) {
     Variable variable(comp, name, length);
-    if (variable.index != -1) return variable;
-    variable.scope = Scope::MODULE;
-    variable.index = comp->module->variableNames.find(name, length);
+    if (variable.m_index != -1) return variable;
+    variable.m_scope = Scope::MODULE;
+    variable.m_index = comp.module->variableNames.find(name, length);
     return variable;
 }
 
