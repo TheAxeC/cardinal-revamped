@@ -382,12 +382,12 @@ namespace Cardinal {
         // Walk up the parent chain to mark the outer compilers too. The VM only
         // tracks the innermost one.
         do {
-            this->grayObj(vm, (Obj*)compiler->fn);
-            this->grayObj(vm, (Obj*)compiler->constants);
-            if (compiler->enclosingClass != NULL) {
-                compiler->enclosingClass->fields.blacken(vm);
+            this->grayObj(vm, (Obj*)compiler->m_fn);
+            this->grayObj(vm, (Obj*)compiler->m_constants);
+            if (compiler->getEnclosingClass() != NULL) {
+                compiler->getEnclosingClass()->fields.blacken(vm);
             }
-            compiler = compiler->parent;
+            compiler = compiler->m_parent;
         } while (compiler != NULL);
     }
 

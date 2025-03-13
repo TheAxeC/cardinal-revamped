@@ -18,14 +18,10 @@ namespace Cardinal {
 // structures and destroy them after generating code.
 class Compiler {
 public:
-    Compiler(Interpreter* obj, bool isMethod = false, Compiler* parent = nullptr, Parser* parser = nullptr);
+    Compiler(Interpreter& env, Parser& parser);
+    // Compiler(Compiler& env, Parser& parser, bool isMethod = false, CodeGenerator* parent = nullptr);
 
-    void init();
-
-    // Finishes [compiler], which is compiling a function, method, or chunk of top
-    // level code. If there is a parent compiler, then this emits code in the
-    // parent compiler to load the resulting function.
-    ObjFn* finalizeCompilation(const char* name, int length);
+    Compiler(Interpreter* obj, bool isMethod = false, CodeGenerator* parent = nullptr, Parser* parser = nullptr);
 
     // Compiles [source], a string of source code located in [module], to an
     // [ObjFn] that will execute that code when invoked. Returns `NULL` if the
@@ -93,8 +89,9 @@ public:
     bool isInitializer = false;
 
     // The various compiler components
-    CodeGenerator emit;
     Parser* parser;
+    CodeGenerator emit;
+    
     Interpreter* obj;
 
     

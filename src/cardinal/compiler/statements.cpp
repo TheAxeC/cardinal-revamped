@@ -11,20 +11,6 @@ static inline bool isLocalName(std::string_view name) {
     return name[0] >= 'a' && name[0] <= 'z';
 }
 
-// Returns the number of bytes for the arguments to the instruction 
-// at [ip] in [fn]'s bytecode.
-CRD_CODE extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
-    int byteCnt = opcodeInfos[bytecode.data[ip]].argCount;
-    if (byteCnt < 0) {
-        int constant = (bytecode.data[ip + 1] << 8) | bytecode.data[ip + 2];
-        ObjFn* loadedFn = AS_FN(constants.data[constant]);
-        // There are two bytes for the constant, then two for each upvalue.
-        byteCnt = 2 + (loadedFn->numUpvalues * 2);
-    }
-    return byteCnt;
-};
-
-
 CRD_CODE const int Signature::s_MAX_PARAMETERS = 16;
 
 CRD_CODE const int Signature::s_MAX_METHOD_NAME = 64;
@@ -58,12 +44,9 @@ CRD_CODE std::string Signature::signatureToString() {
     return "";
 }
 
-
 // Gets the symbol for a method with [signature].
 CRD_CODE int Signature::signatureSymbol() {
-    std::string str = this->signatureToString();
-    return this->m_comp.obj->methodNames.ensure(this->m_comp.obj, str.data(), str.length());
-    // return this->m_emit.ensureMethodName();
+    return this->m_emit.ensureMethodName(this->signatureToString());
 }
 
 CRD_CODE void Signature::call(Opcode instruction) {
@@ -97,8 +80,8 @@ CRD_CODE void Signature::methodCall(Opcode instruction) {
         // Include the block argument in the arity.
         called.m_type = SignatureType::METHOD;
         called.m_arity++;
-        Compiler fnCompiler(this->m_comp.obj, false, &this->m_comp, this->m_comp.parser);
-        fnCompiler.init();
+        Compiler fnCompiler(this->m_comp.obj, false, &this->m_emit, this->m_comp.parser);
+        // fnCompiler.init();
         // Make a dummy signature to track the arity.
         Signature fnSignature("", SignatureType::METHOD, 0, fnCompiler, this->m_parser, fnCompiler.getEmitter());
         // Parse the parameter list, if any.
@@ -106,13 +89,11 @@ CRD_CODE void Signature::methodCall(Opcode instruction) {
             fnSignature.finishArgOrParamList(false);
             this->m_parser.consume(TokenType::PIPE, "Expect '|' after function parameters.");
         }
-        // fnCompiler.setArity(fnSignature.m_arity);
-        fnCompiler.emit.fn->arity = fnSignature.getArity();
+        fnCompiler.getEmitter().setArity(fnSignature.getArity());
         fnCompiler.finishBody(); 
         // Name the function based on the method its passed to.
-        // fnCompiler.getEmitter().finalizeCompilation(this->signatureToString() + " block argument");
         std::string res = this->signatureToString() + " block argument";
-        fnCompiler.finalizeCompilation(res.c_str(), res.length());
+        fnCompiler.emit.finalizeCompilation(res.c_str(), res.length());
     }
     // If this is a super() call for an initializer, make sure we got an actual
     // argument list.
@@ -360,8 +341,7 @@ CRD_CODE void prefix_classkeyword(Compiler& comp, Parser& parse, CodeGenerator& 
         // No explicit name, so use the name of the enclosing method. Make sure we
         // check that enclosingClass isn't nullptr first. We've already reported the
         // error, but we don't want to crash here.
-        // enclosingClassComp->callEnclosingMethod(Opcode::SUPER_0);
-        enclosingClassComp->enclosingClass->signature->methodCall(Opcode::SUPER_0);
+        enclosingClassComp->getEnclosingClassSignature()->methodCall(Opcode::SUPER_0);
     }
 }
 
@@ -369,17 +349,14 @@ CRD_CODE void prefix_field(Compiler& comp, Parser& parse, CodeGenerator& emit, G
     // Initialize it with a fake value so we can keep parsing and minimize the
     // number of cascaded errors.
     int field = ObjClass::MAX_FIELDS;
-    // CodeGenerator* test = emit.getEnclosingClassCompiler();
     CodeGenerator* test = emit.getEnclosingClassCompiler();
     ClassInfo* enclosingClass = nullptr;
-    // if (test != nullptr) enclosingClass = test->getEnclosingClass();
-    if (test != nullptr) enclosingClass = test->enclosingClass;
+    if (test != nullptr) enclosingClass = test->getEnclosingClass();
     if (enclosingClass == nullptr) parse.parseError("Cannot reference a field outside of a class definition.");
     else if (enclosingClass->isForeign) parse.parseError("Cannot define fields in a foreign class.");
     else if (enclosingClass->inStatic) parse.parseError("Cannot use an instance field in a static method.");
     else {
         // Look up the field, or implicitly define it.
-        // field = enclosingClass->ensureField(parse.seePrevious().str);
         field = enclosingClass->fields.ensure(comp.obj, parse.seePrevious().start, parse.seePrevious().length);
         if (field >= ObjClass::MAX_FIELDS) parse.parseError(std::format("A class can only have {} fields.", ObjClass::MAX_FIELDS));
     }
@@ -391,8 +368,7 @@ CRD_CODE void prefix_field(Compiler& comp, Parser& parse, CodeGenerator& emit, G
         isLoad = false;
     }
     // If we're directly inside a method, use a more optimal instruction.
-    // if (emit.insideMethod(enclosingClass)) {
-    if (emit.parent != nullptr && emit.parent->enclosingClass == enclosingClass) {
+    if (emit.insideMethod(enclosingClass)) { 
         emit.emitByteArg(isLoad ? Opcode::LOAD_FIELD_THIS : Opcode::STORE_FIELD_THIS, field);
     }
     else {
@@ -452,21 +428,18 @@ CRD_CODE void prefix_name(Compiler& comp, Parser& parse, CodeGenerator& emit, Gr
     // If we're inside a method and the name is lowercase, treat it as a method
     // on this.
     CodeGenerator* test = emit.getEnclosingClassCompiler();
-    if (isLocalName(std::string_view(token.start, token.length)) && test != nullptr && test->enclosingClass != nullptr) {
+    if (isLocalName(std::string_view(token.start, token.length)) && test != nullptr && test->getEnclosingClass() != nullptr) {
         emit.loadThis();
         Signature::namedCall(comp, parse, emit, canAssign, Opcode::CALL_0);
         return;
     }
     // Otherwise, look for a module-level variable with the name.
-    // variable.setIndex(emit.getVariable(token.str));
-    // variable.setScope(Scope::MODULE);
     variable.setScope(Scope::MODULE);
     variable.setIndex(emit.getModule()->variableNames.find(token.start, token.length));
     if (variable.getIndex() == -1) {
         // Implicitly define a module-level variable in
         // the hopes that we get a real definition later.
         variable.setIndex(emit.getModule()->declareVariable(comp.obj, token.start, token.length, token.line));
-        // variable.setIndex(emit.declareVariableModule(token.str, token.line));
         if (variable.getIndex() == -2) parse.parseError("Too many module variables defined.");
     }
     // If there's an "=" after a bare name, it's a variable assignment.
@@ -652,8 +625,7 @@ CRD_CODE Loop::Loop(Compiler& compiler, Parser& parser, CodeGenerator& emit): St
 
 CRD_CODE void Loop::startLoop() {
     this->m_enclosing = this->m_compiler.getLoop();
-    // this->m_start = this->m_emit.getBytecodeSize() - 1;
-    this->m_start = m_emit.fn->code.count - 1;
+    this->m_start = m_emit.getCodeSize() - 1;
     this->m_scopeDepth = this->m_emit.getScopeDepth();
     this->m_compiler.setLoop(this);
 }
@@ -663,35 +635,17 @@ CRD_CODE void Loop::testExitLoop() {
 }
 
 CRD_CODE void Loop::loopBody() {
-    this->m_body = this->m_emit.fn->code.count; //= this->m_emit.getBytecodeSize();
+    this->m_body = this->m_emit.getCodeSize();
     this->m_compiler.statement();
 }
 
 CRD_CODE void Loop::endLoop() {
     // We don't check for overflow here since the forward jump over the loop body
     // will report an error for the same problem.
-    // int loopOffset = this->m_emit.getBytecodeSize() - this->m_start + 2;
-    int loopOffset = this->m_emit.fn->code.count - this->m_start + 2;
+    int loopOffset = this->m_emit.getCodeSize() - this->m_start + 2;
     this->m_emit.emitShortArg(Opcode::LOOP, loopOffset);
     this->m_emit.patchJump(this->m_exitJump);
-    // Find any break placeholder instructions (which will be Opcode::END in the
-    // bytecode) and replace them with real jumps.
-    int i = this->m_body;
-    // while (i < this->m_emit.getBytecodeSize()) {
-    //     if (this->m_emit.getCode()[i] == static_cast<u8>(Opcode::END)) {
-    //         this->m_emit.getCode()[i] = static_cast<u8>(Opcode::JUMP);
-    while (i < this->m_emit.fn->code.count) {
-        if (this->m_emit.fn->code.data[i] == (u8)Opcode::END) {
-            this->m_emit.fn->code.data[i] = (u8)Opcode::JUMP;
-            this->m_emit.patchJump(i + 1);
-            i += 3;
-        }
-        else {
-            // Skip this instruction and its arguments.
-            // i += 1 + getByteCountForArguments(this->m_emit.getCode(), this->m_emit.getConstants(), i);
-            i += 1 + getByteCountForArguments(this->m_emit.fn->code, this->m_emit.fn->constants, i);
-        }
-    }
+    this->m_emit.replacePlaceholderJump(this->m_body);
     this->m_compiler.setLoop(this->m_enclosing);
 }
 
@@ -721,8 +675,8 @@ CRD_CODE void ForStatement::compile() {
     // Verify that there is space to hidden local variables.
     // Note that we expect only two addLocal calls next to each other in the
     // following code.
-    if (this->m_emit.getNumLocals() + 2 > CodeGenerator::MAX_LOCALS) {
-        this->m_parser.parseError(std::format("Cannot declare more than {} variables in one scope. (Not enough space for for-loops internal variables)", CodeGenerator::MAX_LOCALS));
+    if (this->m_emit.getNumLocals() + 2 > CodeGenerator::s_MAX_LOCALS) {
+        this->m_parser.parseError(std::format("Cannot declare more than {} variables in one scope. (Not enough space for for-loops internal variables)", CodeGenerator::s_MAX_LOCALS));
         return;
     }
     int seqSlot = this->m_emit.addLocal("seq ", 4);
@@ -853,7 +807,7 @@ CRD_CODE void ClassDefinition::compile() {
     // Set up symbol buffers to track duplicate static and instance methods.
     classInfo.methods.init();
     classInfo.staticMethods.init();
-    m_emit.enclosingClass = &classInfo;
+    m_emit.setEnclosingClass(&classInfo);
     // Compile the method definitions.
     this->m_parser.consume(TokenType::LEFT_BRACE, "Expect '{' after class declaration.");
     this->m_parser.matchLine();
@@ -864,27 +818,25 @@ CRD_CODE void ClassDefinition::compile() {
         this->m_parser.consumeLine("Expect newline after definition in class.");
     }
     // Update the class with the number of fields.
-    // if (!this->m_isForeign) this->m_emit.getCode()[numFieldsInstruction] = (u8) classInfo.fields.size();
-    if (!this->m_isForeign) this->m_emit.fn->code.data[numFieldsInstruction] = (u8) classInfo.fields.count;
-    // this->m_emit.setEnclosingClass(nullptr);
+    if (!this->m_isForeign) this->m_emit.updateForeignClass(numFieldsInstruction, classInfo.fields.count);
     // Clear symbol tables for tracking field and method names.
     classInfo.fields.clear(this->m_compiler.obj);
     classInfo.methods.clear(this->m_compiler.obj);
     classInfo.staticMethods.clear(this->m_compiler.obj);
-    m_emit.enclosingClass = nullptr;
+    m_emit.setEnclosingClass(nullptr);
     this->m_emit.popScope();
 }
 
 CRD_CODE void ClassDefinition::createConstructor(Signature& signature, int initializerSymbol) {
-    Compiler methodCompiler(this->m_compiler.obj, true, &this->m_compiler, &this->m_parser);
-    methodCompiler.init();
+    Compiler methodCompiler(this->m_compiler.obj, true, &this->m_emit, &this->m_parser);
+    // methodCompiler.init();
     // Allocate the instance.
-    methodCompiler.getEmitter().emitOp(this->m_emit.enclosingClass->isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
+    methodCompiler.getEmitter().emitOp(this->m_emit.getEnclosingClass()->isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
     // Run its initializer.
     methodCompiler.getEmitter().emitShortArg((Opcode)(static_cast<u8>(Opcode::CALL_0) + signature.getArity()), initializerSymbol);
     // Return the instance.
     methodCompiler.getEmitter().emitOp(Opcode::RETURN);
-    methodCompiler.finalizeCompilation("", 0);
+    methodCompiler.emit.finalizeCompilation("", 0);
 }
 
 CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int methodSymbol) {
@@ -902,7 +854,7 @@ CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStati
 CRD_CODE int ClassDefinition::declareMethod(Signature& signature, std::string_view name) {
     int symbol = signature.signatureSymbol();
     // See if the class has already declared method with this signature.
-    ClassInfo* classInfo = m_emit.enclosingClass;
+    ClassInfo* classInfo = m_emit.getEnclosingClass();
     Buffer<int>* methods = classInfo->inStatic
                                ? &classInfo->staticMethods
                                : &classInfo->methods;
@@ -920,7 +872,7 @@ CRD_CODE int ClassDefinition::declareMethod(Signature& signature, std::string_vi
 CRD_CODE bool ClassDefinition::method(Variable classVariable) {
     bool isForeignMethod = this->m_parser.match(TokenType::FOREIGN);
     bool isStatic = this->m_parser.match(TokenType::STATIC);
-    this->m_emit.enclosingClass->inStatic = isStatic;
+    this->m_emit.getEnclosingClass()->inStatic = isStatic;
     GrammarRule& signatureFn = *this->m_compiler.getRule(this->m_parser.seeCurrent().type);
     this->m_parser.nextToken();
     if (signatureFn.method == nullptr) {
@@ -928,14 +880,13 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
         return false;
     }
     // Build the method signature.
-    Compiler methodCompiler(this->m_compiler.obj, true, &this->m_compiler, &this->m_parser);
+    Compiler methodCompiler(this->m_compiler.obj, true, &this->m_emit, &this->m_parser);
     std::string_view str(this->m_parser.seePrevious().start, this->m_parser.seePrevious().length);
     Signature signature(str, SignatureType::GETTER, 0, methodCompiler, this->m_parser, methodCompiler.emit);
-    this->m_emit.enclosingClass->signature = &signature;
-    methodCompiler.init();
+    this->m_emit.getEnclosingClass()->signature = &signature;
+    // methodCompiler.init();
     // Compile the method signature.
     signatureFn.method(methodCompiler, this->m_parser, methodCompiler.emit, signatureFn, signature);
-    // methodCompiler.setInitializer(signature.getType() == SignatureType::INITIALIZER);
     methodCompiler.isInitializer = signature.getType() == SignatureType::INITIALIZER;
     if (isStatic && signature.getType() == SignatureType::INITIALIZER) {
         this->m_parser.parseError("A constructor cannot be static.");
@@ -951,12 +902,11 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
             fullSignature.c_str(), fullSignature.length()));
         // We don't need the function we started compiling in the parameter list
         // any more.
-        methodCompiler.obj->compiler = methodCompiler.getEmitter().parent;
+        methodCompiler.obj->compiler = &this->m_emit; //methodCompiler.getEmitter().getParent();
     } else {
         this->m_parser.consume(TokenType::LEFT_BRACE, "Expect '{' to begin method body.");
         methodCompiler.finishBody();
-        // methodCompiler.getEmitter().finalizeCompilation(fullSignature);
-        methodCompiler.finalizeCompilation(fullSignature.c_str(), fullSignature.length());
+        methodCompiler.emit.finalizeCompilation(fullSignature.c_str(), fullSignature.length());
     }
     // Define the method. For a constructor, this defines the instance
     // initializer method.

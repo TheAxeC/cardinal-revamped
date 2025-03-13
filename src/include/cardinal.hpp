@@ -4464,9 +4464,9 @@ public:
     void popSlots(int popped);
 
     // The function being compiled.
-    ObjFn* fn = nullptr;
+    ObjFn* m_fn = nullptr;
     // The constants for the function being compiled.
-    ObjMap* constants = nullptr;
+    ObjMap* m_constants = nullptr;
 private:
     Interpreter* obj;
     Parser* parser;
@@ -4481,16 +4481,16 @@ private:
     // This value here doesn't include parameters to the function. Since those
     // are already pushed onto the stack by the caller and tracked there, we
     // don't need to double count them here.
-    int numSlots = 1;
+    int m_numSlots = 1;
 
     // The maximum number of distinct constants that a function can contain. This
     // value is explicit in the bytecode since `CODE_CONSTANT` only takes a single
     // two-byte argument.
-    static const int MAX_CONSTANTS = (1 << 16);
+    static const int s_MAX_CONSTANTS = (1 << 16);
 
     // The maximum distance a CODE_JUMP or CODE_JUMP_IF instruction can move the
     // instruction pointer.
-    static const int MAX_JUMP = (1 << 16);
+    static const int s_MAX_JUMP = (1 << 16);
 };
 } // namespace Cardinal// END FILE "codegen.h"
 
@@ -5727,8 +5727,8 @@ namespace Cardinal {
         // Walk up the parent chain to mark the outer compilers too. The VM only
         // tracks the innermost one.
         do {
-            this->grayObj(vm, (Obj*)compiler->emit.fn);
-            this->grayObj(vm, (Obj*)compiler->emit.constants);
+            this->grayObj(vm, (Obj*)compiler->emit.m_fn);
+            this->grayObj(vm, (Obj*)compiler->emit.m_constants);
             this->grayObj(vm, (Obj*)compiler->attributes);
             if (compiler->enclosingClass != NULL) {
                 compiler->enclosingClass->fields.blacken(vm);
@@ -9307,7 +9307,7 @@ CRD_CODE Loop::Loop(Compiler* compiler): Statement(compiler) {
 
 CRD_CODE void Loop::startLoop() {
     this->enclosing = compiler->loop;
-    this->start = compiler->emit.fn->code.count - 1;
+    this->start = compiler->emit.m_fn->code.count - 1;
     this->scopeDepth = compiler->scopeDepth;
     compiler->loop = this;
 }
@@ -9317,28 +9317,28 @@ CRD_CODE void Loop::testExitLoop() {
 }
 
 CRD_CODE void Loop::loopBody() {
-    this->body = this->emit->fn->code.count;
+    this->body = this->emit->m_fn->code.count;
     this->compiler->statement();
 }
 
 CRD_CODE void Loop::endLoop() {
     // We don't check for overflow here since the forward jump over the loop body
     // will report an error for the same problem.
-    int loopOffset = this->emit->fn->code.count - this->start + 2;
+    int loopOffset = this->emit->m_fn->code.count - this->start + 2;
     this->emit->emitShortArg(CODE_LOOP, loopOffset);
     this->emit->patchJump(this->exitJump);
     // Find any break placeholder instructions (which will be CODE_END in the
     // bytecode) and replace them with real jumps.
     int i = this->body;
-    while (i < this->emit->fn->code.count) {
-        if (this->emit->fn->code.data[i] == CODE_END) {
-            this->emit->fn->code.data[i] = CODE_JUMP;
+    while (i < this->emit->m_fn->code.count) {
+        if (this->emit->m_fn->code.data[i] == CODE_END) {
+            this->emit->m_fn->code.data[i] = CODE_JUMP;
             this->emit->patchJump(i + 1);
             i += 3;
         }
         else {
             // Skip this instruction and its arguments.
-            i += 1 + getByteCountForArguments(this->emit->fn->code, this->emit->fn->constants, i);
+            i += 1 + getByteCountForArguments(this->emit->m_fn->code, this->emit->m_fn->constants, i);
         }
     }
     this->compiler->loop = this->enclosing;
@@ -9533,7 +9533,7 @@ CRD_CODE void ClassDefinition::compile() {
         this->compiler->emit.emitOp(CODE_END_CLASS);
     }
     // Update the class with the number of fields.
-    if (!this->isForeign) this->compiler->emit.fn->code.data[numFieldsInstruction] = (u8) classInfo.fields.count;
+    if (!this->isForeign) this->compiler->emit.m_fn->code.data[numFieldsInstruction] = (u8) classInfo.fields.count;
     // Clear symbol tables for tracking field and method names.
     classInfo.fields.clear(this->compiler->obj);
     classInfo.methods.clear(this->compiler->obj);
@@ -9724,10 +9724,10 @@ CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length)
     // Mark the end of the bytecode. Since it may contain multiple early returns,
     // we can't rely on CODE_RETURN to tell us we're at the end.
     this->emit.emitOp(CODE_END);
-    this->emit.fn->bindName(this->obj, debugName, length);
+    this->emit.m_fn->bindName(this->obj, debugName, length);
     // In the function that contains this one, load the resulting function object.
     if (this->parent != nullptr) {
-        int constant = this->parent->emit.addConstant(OBJ_VAL(this->emit.fn));
+        int constant = this->parent->emit.addConstant(OBJ_VAL(this->emit.m_fn));
         // Wrap the function in a closure. We do this even if it has no upvalues so
         // that the VM can uniformly assume all called objects are closures. This
         // makes creating a function a little slower, but makes invoking them
@@ -9736,7 +9736,7 @@ CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length)
         this->parent->emit.emitShortArg(CODE_CLOSURE, constant);
         // Emit arguments for each upvalue to know whether to capture a local or
         // an upvalue.
-        for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
+        for (int i = 0; i < this->emit.m_fn->numUpvalues; i++) {
             this->parent->emit.emitByte(this->upvalues[i].isLocal ? 1 : 0);
             this->parent->emit.emitByte(this->upvalues[i].index);
         }
@@ -9745,7 +9745,7 @@ CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length)
     #if DEBUG_DUMP_COMPILED_CODE
         Debug::dumpCode(this->obj, this->emit.fn);
     #endif
-    return this->emit.fn;
+    return this->emit.m_fn;
 }
 
 CRD_CODE void Compiler::expression() {
@@ -9802,7 +9802,7 @@ CRD_CODE void Compiler::statement() {
         // are discarded first.
         this->discardLocals(this->loop->scopeDepth + 1);
         // emit a jump back to the top of the loop
-        int loopOffset = this->emit.fn->code.count - this->loop->start + 2;
+        int loopOffset = this->emit.m_fn->code.count - this->loop->start + 2;
         this->emit.emitShortArg(CODE_LOOP, loopOffset);
     }
     else if (this->parser->match(TOKEN_FOR)) {
@@ -10044,14 +10044,14 @@ CRD_CODE void Compiler::popScope() {
 
 CRD_CODE int Compiler::addUpvalue(bool isLocal, int index) {
     // Look for an existing one.
-    for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
+    for (int i = 0; i < this->emit.m_fn->numUpvalues; i++) {
         CompilerUpvalue* upvalue = &this->upvalues[i];
         if (upvalue->index == index && upvalue->isLocal == isLocal) return i;
     }
     // If we got here, it's a new upvalue.
-    this->upvalues[this->emit.fn->numUpvalues].isLocal = isLocal;
-    this->upvalues[this->emit.fn->numUpvalues].index = index;
-    return this->emit.fn->numUpvalues++;
+    this->upvalues[this->emit.m_fn->numUpvalues].isLocal = isLocal;
+    this->upvalues[this->emit.m_fn->numUpvalues].index = index;
+    return this->emit.m_fn->numUpvalues++;
 }
 
 CRD_CODE int Compiler::discardLocals(int depth) {
@@ -10389,22 +10389,22 @@ CRD_CODE void CodeGenerator::init(Parser* parser, Interpreter* obj) {
 }
 
 CRD_CODE void CodeGenerator::setFunction(ObjFn* fn) {
-    this->fn = fn;
+    this->m_fn = fn;
 }
 
 // Emits one single-byte argument. Returns its index.
 CRD_CODE int CodeGenerator::emitByte(int byte) {
-    this->fn->code.write(this->obj, (u8)byte);
-    this->fn->debug->sourceLines.write(this->obj, this->parser->getLine());
-    return this->fn->code.count - 1;
+    this->m_fn->code.write(this->obj, (u8)byte);
+    this->m_fn->debug->sourceLines.write(this->obj, this->parser->getLine());
+    return this->m_fn->code.count - 1;
 }
 
 // Emits one bytecode instruction.
 CRD_CODE void CodeGenerator::emitOp(Code instruction) {
     this->emitByte(instruction);
     // Keep track of the stack's high water mark.
-    this->numSlots += stackEffects[instruction];
-    if (this->numSlots > this->fn->maxSlots) this->fn->maxSlots = this->numSlots;
+    this->m_numSlots += stackEffects[instruction];
+    if (this->m_numSlots > this->m_fn->maxSlots) this->m_fn->maxSlots = this->m_numSlots;
 }
 
 // Emits one 16-bit argument, which will be written big endian.
@@ -10438,11 +10438,11 @@ CRD_CODE int CodeGenerator::emitJump(Code instruction) {
 
 CRD_CODE void CodeGenerator::patchJump(int offset) {
     // -2 to adjust for the bytecode for the jump offset itself.
-    int jump = this->fn->code.count - offset - 2;
-    if (jump > CodeGenerator::MAX_JUMP) this->parser->parseError("Too much code to jump over.");
+    int jump = this->m_fn->code.count - offset - 2;
+    if (jump > CodeGenerator::s_MAX_JUMP) this->parser->parseError("Too much code to jump over.");
 
-    this->fn->code.data[offset] = (jump >> 8) & 0xff;
-    this->fn->code.data[offset + 1] = jump & 0xff;
+    this->m_fn->code.data[offset] = (jump >> 8) & 0xff;
+    this->m_fn->code.data[offset + 1] = jump & 0xff;
 }
 
 CRD_CODE void CodeGenerator::callMethod(int numArgs, const char* name, int length) {
@@ -10462,25 +10462,25 @@ CRD_CODE void CodeGenerator::emitConstant(Value value) {
 CRD_CODE int CodeGenerator::addConstant(Value constant) {
     if (this->parser->hasError()) return -1;
     // See if we already have a constant for the value. If so, reuse it.
-    if (this->constants != nullptr) {
-        Value existing = this->constants->get(constant);
+    if (this->m_constants != nullptr) {
+        Value existing = this->m_constants->get(constant);
         if (IS_NUM(existing)) return (int)AS_NUM(existing);
     }
     // It's a new constant.
-    if (this->fn->constants.count < CodeGenerator::MAX_CONSTANTS) {
+    if (this->m_fn->constants.count < CodeGenerator::s_MAX_CONSTANTS) {
         if (IS_OBJ(constant)) this->obj->pushRoot(AS_OBJ(constant));
-        this->fn->constants.write(this->obj, constant);
+        this->m_fn->constants.write(this->obj, constant);
         if (IS_OBJ(constant)) this->obj->popRoot();
 
-        if (this->constants == NULL) {
-            this->constants = ObjMap::create(this->obj);
+        if (this->m_constants == NULL) {
+            this->m_constants = ObjMap::create(this->obj);
         }
-        this->constants->set(this->obj, constant, NUM_VAL(this->fn->constants.count - 1));
+        this->m_constants->set(this->obj, constant, NUM_VAL(this->m_fn->constants.count - 1));
     }
     else this->parser->parseError("A function may only contain %d unique constants.",
-              CodeGenerator::MAX_CONSTANTS);
+              CodeGenerator::s_MAX_CONSTANTS);
 
-    return this->fn->constants.count - 1;
+    return this->m_fn->constants.count - 1;
 }
 
 CRD_CODE void CodeGenerator::loadLocal(int slot) {
@@ -10489,7 +10489,7 @@ CRD_CODE void CodeGenerator::loadLocal(int slot) {
 }
 
 CRD_CODE void CodeGenerator::popSlots(int popped) {
-    this->numSlots -= popped;
+    this->m_numSlots -= popped;
 }
 }  // namespace Cardinal// END FILE "codegen.cpp"
 // BEGIN FILE "variables.cpp"
@@ -10612,7 +10612,7 @@ CRD_CODE void Signature::methodCall(Code instruction) {
             fnSignature.finishArgOrParamList(false);
             this->comp->parser->consume(TOKEN_PIPE, "Expect '|' after function parameters.");
         }
-        fnCompiler.emit.fn->arity = fnSignature.arity;
+        fnCompiler.emit.m_fn->arity = fnSignature.arity;
         fnCompiler.finishBody(); 
         // Name the function based on the method its passed to.
         char blockName[Signature::MAX_METHOD_SIGNATURE + 15];

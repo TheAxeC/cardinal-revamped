@@ -8,31 +8,20 @@
 
 namespace Cardinal {
 
-CRD_CODE Compiler::Compiler(Interpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser)  {
-    if (parent) this->emit.parent = &parent->emit;
-    if (isMethod) this->emit.locals[0] = Local{"this", 4, -1, false};
-    else this->emit.locals[0] = Local{nullptr, 0, -1, false};
-    if (parent == nullptr) this->emit.scopeDepth = -1;
-    else this->emit.scopeDepth = 0;
+CRD_CODE Compiler::Compiler(Interpreter& env, Parser& parser) : emit(env, parser, false, nullptr) {
+    this->obj = &env;
+    this->parser = &parser;
+}
+
+CRD_CODE Compiler::Compiler(Interpreter* obj, bool isMethod, CodeGenerator* parent, Parser* parser)
+    : parser(parser), emit(*obj, *parser, isMethod, parent) {
     this->obj = obj;
 }
 
-CRD_CODE void Compiler::init() {
-    this->emit.setModule(this->emit.parent->getModule());
-    this->emit.setFunction(ObjFn::create(this->obj, this->emit.getModule(), this->emit.getNumLocals()));
-    this->emit.init(this->parser, this->obj);
-}
-
 CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
-    // Skip the UTF-8 BOM if there is one.
-    // if (strncmp(source, "\xEF\xBB\xBF", 3) == 0) source += 3;
-    std::string_view name = module->name ? std::string_view((const char*) &module->name->value) : "<unknown>";
-    Parser p(source, printErrors, name, this->obj->config.errorFn);
     this->obj->compiler = &emit;
-    this->parser = &p;
     this->emit.setModule(module);
     this->emit.setFunction(ObjFn::create(this->obj, this->emit.getModule(), this->emit.getNumLocals()));
-    this->emit.init(this->parser, this->obj);
     // Read the first token into next
     this->parser->nextToken();
     // Copy next -> current
@@ -68,40 +57,7 @@ CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool is
             this->parser->parseError("Variable is used but not defined.");
         }
     }
-    return finalizeCompilation("(script)", 8);
-}
-
-CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length) {
-  // If we hit an error, don't finish the function since it's borked anyway.
-    if (this->parser->hasError()) {
-        this->obj->compiler = this->emit.parent;
-        return nullptr;
-    }
-    // Mark the end of the bytecode. Since it may contain multiple early returns,
-    // we can't rely on (u8)Opcode::RETURN to tell us we're at the end.
-    this->emit.emitOp(Opcode::END);
-    this->emit.fn->bindName(this->obj, debugName, length);
-    // In the function that contains this one, load the resulting function object.
-    if (this->emit.parent != nullptr) {
-        int constant = this->emit.parent->addConstant(OBJ_VAL(this->emit.fn));
-        // Wrap the function in a closure. We do this even if it has no upvalues so
-        // that the VM can uniformly assume all called objects are closures. This
-        // makes creating a function a little slower, but makes invoking them
-        // faster. Given that functions are invoked more often than they are
-        // created, this is a win.
-        this->emit.parent->emitShortArg(Opcode::CLOSURE, constant);
-        // Emit arguments for each upvalue to know whether to capture a local or
-        // an upvalue.
-        for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
-            this->emit.parent->emitByte(this->emit.upvalues[i].isLocal ? 1 : 0);
-            this->emit.parent->emitByte(this->emit.upvalues[i].index);
-        }
-    }
-    this->obj->compiler = this->emit.parent;
-    #if DEBUG_DUMP_COMPILED_CODE
-        Debug::dumpCode(this->obj, this->emit.fn);
-    #endif
-    return this->emit.fn;
+    return this->emit.finalizeCompilation("(script)", 8);
 }
 
 CRD_CODE void Compiler::expression() {
@@ -153,7 +109,7 @@ CRD_CODE void Compiler::statement() {
         // are discarded first.
         this->emit.discardLocals(this->loop->getScopeDepth() + 1);
         // emit a jump back to the top of the loop
-        int loopOffset = this->emit.fn->code.count - this->loop->getStart() + 2;
+        int loopOffset = this->emit.getCodeSize() - this->loop->getStart() + 2;
         this->emit.emitShortArg(Opcode::LOOP, loopOffset);
     }
     else if (this->parser->match(TokenType::FOR)) {

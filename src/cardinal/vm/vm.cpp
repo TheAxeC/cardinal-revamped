@@ -309,7 +309,9 @@ CRD_CODE ObjClosure* Interpreter::compileInModule(Value name, const char* source
                                 bool isExpression, bool printErrors) {
     // See if the module has already been loaded.
     ObjModule* module = this->makeModule(name);
-    Compiler comp(this);
+    std::string_view str_name = module->name ? std::string_view((const char*) &module->name->value) : "<unknown>";
+    Parser p(source, printErrors, str_name, this->config.errorFn);
+    Compiler comp(*this, p);
     ObjFn* fn = comp.compile(module, source, isExpression, printErrors);
     if (fn == NULL) return NULL;
     // Functions are always wrapped in closures.

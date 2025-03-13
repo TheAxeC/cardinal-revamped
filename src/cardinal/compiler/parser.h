@@ -3,7 +3,6 @@
 #include "token.h"
 #include "common.h"
 #include "cardinal.h"
-#include <vector>
 
 namespace Cardinal {
 

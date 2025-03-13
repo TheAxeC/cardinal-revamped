@@ -1,44 +1,96 @@
 #include "codegen.h"
 
 #include "parser.h"
-#include "statements.h"
-
-#include "compiler.h"
 #include <format>
 
 namespace Cardinal {
 
-    
-CRD_CODE const int CodeGenerator::MAX_LOCALS = 256;
+// Returns the number of bytes for the arguments to the instruction 
+// at [ip] in [fn]'s bytecode.
+CRD_CODE extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
+    int byteCnt = opcodeInfos[bytecode.data[ip]].argCount;
+    if (byteCnt < 0) {
+        int constant = (bytecode.data[ip + 1] << 8) | bytecode.data[ip + 2];
+        ObjFn* loadedFn = AS_FN(constants.data[constant]);
+        // There are two bytes for the constant, then two for each upvalue.
+        byteCnt = 2 + (loadedFn->numUpvalues * 2);
+    }
+    return byteCnt;
+};
 
-CRD_CODE const int CodeGenerator::MAX_VARIABLE_NAME = 64;
+CRD_CODE const int CodeGenerator::s_MAX_LOCALS = 256;
 
-CRD_CODE const int CodeGenerator::MAX_CONSTANTS = (1 << 16);;
+CRD_CODE const int CodeGenerator::s_MAX_VARIABLE_NAME = 64;
 
-CRD_CODE CodeGenerator::CodeGenerator() {}
+CRD_CODE const int CodeGenerator::s_MAX_CONSTANTS = (1 << 16);;
 
-CRD_CODE void CodeGenerator::init(Parser* parser, Interpreter* obj) {
-    this->parser = parser;
-    this->obj = obj;
+CRD_CODE CodeGenerator::CodeGenerator(Interpreter& obj, Parser& parser, bool isMethod, CodeGenerator* parent) : m_obj(obj), m_parser(parser) {
+    if (parent) {
+        this->m_parent = parent;
+        this->m_module = parent->m_module;
+        this->m_fn = ObjFn::create(&this->m_obj, this->m_module, this->m_numLocals);
+    }
+    if (isMethod) this->m_locals[0] = Local{"this", 4, -1, false};
+    else this->m_locals[0] = Local{nullptr, 0, -1, false};
+    if (parent == nullptr) this->m_scopeDepth = -1;
+    else this->m_scopeDepth = 0;
 }
 
+// CRD_CODE void CodeGenerator::init(Parser* parser, Interpreter* obj) {
+//     this->parser = parser;
+//     this->obj = obj;
+// }
+
 CRD_CODE void CodeGenerator::setFunction(ObjFn* fn) {
-    this->fn = fn;
+    this->m_fn = fn;
+}
+
+CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int length) {
+    // If we hit an error, don't finish the function since it's borked anyway.
+    if (this->m_parser.hasError()) {
+        this->m_obj.compiler = this->m_parent;
+        return nullptr;
+    }
+    // Mark the end of the bytecode. Since it may contain multiple early returns,
+    // we can't rely on (u8)Opcode::RETURN to tell us we're at the end.
+    this->emitOp(Opcode::END);
+    this->m_fn->bindName(&this->m_obj, debugName, length);
+    // In the function that contains this one, load the resulting function object.
+    if (this->m_parent != nullptr) {
+        int constant = this->m_parent->addConstant(OBJ_VAL(this->m_fn));
+        // Wrap the function in a closure. We do this even if it has no upvalues so
+        // that the VM can uniformly assume all called objects are closures. This
+        // makes creating a function a little slower, but makes invoking them
+        // faster. Given that functions are invoked more often than they are
+        // created, this is a win.
+        this->m_parent->emitShortArg(Opcode::CLOSURE, constant);
+        // Emit arguments for each upvalue to know whether to capture a local or
+        // an upvalue.
+        for (int i = 0; i < this->m_fn->numUpvalues; i++) {
+            this->m_parent->emitByte(this->m_upvalues[i].isLocal ? 1 : 0);
+            this->m_parent->emitByte(this->m_upvalues[i].index);
+        }
+    }
+    this->m_obj.compiler = this->m_parent;
+    #if DEBUG_DUMP_COMPILED_CODE
+        Debug::dumpCode(this->obj, this->fn);
+    #endif
+    return this->m_fn;
 }
 
 // Emits one single-byte argument. Returns its index.
 CRD_CODE int CodeGenerator::emitByte(int byte) {
-    this->fn->code.write(this->obj, (u8)byte);
-    this->fn->debug->sourceLines.write(this->obj, this->parser->getLine());
-    return this->fn->code.count - 1;
+    this->m_fn->code.write(&this->m_obj, (u8)byte);
+    this->m_fn->debug->sourceLines.write(&this->m_obj, this->m_parser.getLine());
+    return this->m_fn->code.count - 1;
 }
 
 // Emits one bytecode instruction.
 CRD_CODE void CodeGenerator::emitOp(Opcode instruction) {
     this->emitByte((u8)instruction);
     // Keep track of the stack's high water mark.
-    this->numSlots += opcodeInfos[(u8)instruction].stackEffect;
-    if (this->numSlots > this->fn->maxSlots) this->fn->maxSlots = this->numSlots;
+    this->m_numSlots += opcodeInfos[(u8)instruction].stackEffect;
+    if (this->m_numSlots > this->m_fn->maxSlots) this->m_fn->maxSlots = this->m_numSlots;
 }
 
 // Emits one 16-bit argument, which will be written big endian.
@@ -72,15 +124,33 @@ CRD_CODE int CodeGenerator::emitJump(Opcode instruction) {
 
 CRD_CODE void CodeGenerator::patchJump(int offset) {
     // -2 to adjust for the bytecode for the jump offset itself.
-    int jump = this->fn->code.count - offset - 2;
-    if (jump > CodeGenerator::MAX_JUMP) this->parser->parseError("Too much code to jump over.");
+    int jump = this->m_fn->code.count - offset - 2;
+    if (jump > CodeGenerator::s_MAX_JUMP) this->m_parser.parseError("Too much code to jump over.");
 
-    this->fn->code.data[offset] = (jump >> 8) & 0xff;
-    this->fn->code.data[offset + 1] = jump & 0xff;
+    this->m_fn->code.data[offset] = (jump >> 8) & 0xff;
+    this->m_fn->code.data[offset + 1] = jump & 0xff;
+}
+
+CRD_CODE void CodeGenerator::replacePlaceholderJump(int i) {
+    while (i < this->m_fn->code.count) {
+        if (this->m_fn->code.data[i] == (u8)Opcode::END) {
+            this->m_fn->code.data[i] = (u8)Opcode::JUMP;
+            this->patchJump(i + 1);
+            i += 3;
+        }
+        else {
+            // Skip this instruction and its arguments.
+            i += 1 + getByteCountForArguments(this->m_fn->code, this->m_fn->constants, i);
+        }
+    }
+}
+
+CRD_CODE void CodeGenerator::updateForeignClass(int numFieldsInstruction, u8 cnt) {
+    this->m_fn->code.data[numFieldsInstruction] = cnt;
 }
 
 CRD_CODE void CodeGenerator::callMethod(int numArgs, const char* name, int length) {
-    int symbol = this->obj->methodNames.ensure(this->obj, name, length);
+    int symbol = this->m_obj.methodNames.ensure(&this->m_obj, name, length);
     this->emitShortArg((Opcode)((u8)Opcode::CALL_0 + numArgs), symbol);
 }
 
@@ -94,26 +164,26 @@ CRD_CODE void CodeGenerator::emitConstant(Value value) {
 
 // Adds [constant] to the constant pool and returns its index.
 CRD_CODE int CodeGenerator::addConstant(Value constant) {
-    if (this->parser->hasError()) return -1;
+    if (this->m_parser.hasError()) return -1;
     // See if we already have a constant for the value. If so, reuse it.
-    if (this->constants != nullptr) {
-        Value existing = this->constants->get(constant);
+    if (this->m_constants != nullptr) {
+        Value existing = this->m_constants->get(constant);
         if (IS_NUM(existing)) return (int)AS_NUM(existing);
     }
     // It's a new constant.
-    if (this->fn->constants.count < CodeGenerator::MAX_CONSTANTS) {
-        if (IS_OBJ(constant)) this->obj->pushRoot(AS_OBJ(constant));
-        this->fn->constants.write(this->obj, constant);
-        if (IS_OBJ(constant)) this->obj->popRoot();
+    if (this->m_fn->constants.count < CodeGenerator::s_MAX_CONSTANTS) {
+        if (IS_OBJ(constant)) this->m_obj.pushRoot(AS_OBJ(constant));
+        this->m_fn->constants.write(&this->m_obj, constant);
+        if (IS_OBJ(constant)) this->m_obj.popRoot();
 
-        if (this->constants == NULL) {
-            this->constants = ObjMap::create(this->obj);
+        if (this->m_constants == NULL) {
+            this->m_constants = ObjMap::create(&this->m_obj);
         }
-        this->constants->set(this->obj, constant, NUM_VAL(this->fn->constants.count - 1));
+        this->m_constants->set(&this->m_obj, constant, NUM_VAL(this->m_fn->constants.count - 1));
     }
-    else this->parser->parseError(std::format("A function may only contain {} unique constants.", CodeGenerator::MAX_CONSTANTS));
+    else this->m_parser.parseError(std::format("A function may only contain {} unique constants.", CodeGenerator::s_MAX_CONSTANTS));
 
-    return this->fn->constants.count - 1;
+    return this->m_fn->constants.count - 1;
 }
 
 CRD_CODE void CodeGenerator::loadLocal(int slot) {
@@ -122,60 +192,60 @@ CRD_CODE void CodeGenerator::loadLocal(int slot) {
 }
 
 CRD_CODE void CodeGenerator::popSlots(int popped) {
-    this->numSlots -= popped;
+    this->m_numSlots -= popped;
 }
 
 CRD_CODE int CodeGenerator::addLocal(const char* name, int length) {
-    Local* local = &this->locals[this->numLocals];
+    Local* local = &this->m_locals[this->m_numLocals];
     local->name = name;
     local->length = length;
-    local->depth = this->scopeDepth;
+    local->depth = this->m_scopeDepth;
     local->isUpvalue = false;
-    return this->numLocals++;
+    return this->m_numLocals++;
 }
 
 CRD_CODE int CodeGenerator::declareVariable(Token* token) {
-    if (token == nullptr) token = &this->parser->seePrevious();
-    if (token->length > CodeGenerator::MAX_VARIABLE_NAME) this->parser->parseError(std::format("Variable name cannot be longer than {} characters.", CodeGenerator::MAX_VARIABLE_NAME));
+    if (token == nullptr) token = &this->m_parser.seePrevious();
+    if (token->length > CodeGenerator::s_MAX_VARIABLE_NAME) this->m_parser.parseError(std::format("Variable name cannot be longer than {} characters.", CodeGenerator::s_MAX_VARIABLE_NAME));
     // Top-level module scope.
-    if (this->scopeDepth == -1) {
+    if (this->m_scopeDepth == -1) {
         int line = -1;
-        int symbol = this->module->defineVariable(this->obj, token->start, token->length, NULL_VAL, &line);
+        int symbol = this->m_module->defineVariable(&this->m_obj, token->start, token->length, NULL_VAL, &line);
         if (symbol == -1) {
-            this->parser->parseError("Module variable is already defined.");
+            this->m_parser.parseError("Module variable is already defined.");
         }
-        else if (symbol == -2) this->parser->parseError("Too many module variables defined.");
-        else if (symbol == -3) this->parser->parseError(std::format("Variable '{}' referenced before this definition (first use at line {}).", std::string_view(token->start, token->length), line));
+        else if (symbol == -2) this->m_parser.parseError("Too many module variables defined.");
+        else if (symbol == -3) this->m_parser.parseError(std::format("Variable '{}' referenced before this definition (first use at line {}).", std::string_view(token->start, token->length), line));
         return symbol;
     }
     // See if there is already a variable with this name declared in the current
     // scope. (Outer scopes are OK: those get shadowed.)
-    for (int i = this->numLocals - 1; i >= 0; i--) {
-        Local* local = &this->locals[i];
+    for (int i = this->m_numLocals - 1; i >= 0; i--) {
+        Local* local = &this->m_locals[i];
         // Once we escape this scope and hit an outer one, we can stop.
-        if (local->depth < this->scopeDepth) break;
+        if (local->depth < this->m_scopeDepth) break;
         if (local->length == token->length &&
             memcmp(local->name, token->start, token->length) == 0) {
-            this->parser->parseError("Variable is already declared in this scope.");
+            this->m_parser.parseError("Variable is already declared in this scope.");
             return i;
         }
     }
-    if (this->numLocals == CodeGenerator::MAX_LOCALS) {
-        this->parser->parseError(std::format("Cannot declare more than {} variables in one scope.", CodeGenerator::MAX_LOCALS));
+    if (this->m_numLocals == CodeGenerator::s_MAX_LOCALS) {
+        this->m_parser.parseError(std::format("Cannot declare more than {} variables in one scope.", CodeGenerator::s_MAX_LOCALS));
         return -1;
     }
     return this->addLocal(token->start, token->length);
 }
 
 CRD_CODE int CodeGenerator::declareNamedVariable() {
-    this->parser->consume(TokenType::NAME, "Expect variable name.");
+    this->m_parser.consume(TokenType::NAME, "Expect variable name.");
     return declareVariable(nullptr);
 }
 
 CRD_CODE void CodeGenerator::defineVariable(int symbol) {
     // Store the variable. If it's a local, the result of the initializer is
     // in the correct slot on the stack already so we're done.
-    if (this->scopeDepth >= 0) return;
+    if (this->m_scopeDepth >= 0) return;
     // It's a module-level variable, so store the value in the module slot and
     // then discard the temporary for the initializer.
     this->emitShortArg(Opcode::STORE_MODULE_VAR, symbol);
@@ -183,12 +253,12 @@ CRD_CODE void CodeGenerator::defineVariable(int symbol) {
 }
 
 CRD_CODE void CodeGenerator::pushScope() {
-    this->scopeDepth++;
+    this->m_scopeDepth++;
 }
 
 
 CRD_CODE void CodeGenerator::loadCoreVariable(const char* name) {
-    int symbol = this->module->variableNames.find(name, strlen(name));
+    int symbol = this->m_module->variableNames.find(name, strlen(name));
     ASSERT(symbol != -1, "Should have already defined core name.");
     this->emitShortArg(Opcode::LOAD_MODULE_VAR, symbol);
 }
@@ -201,9 +271,9 @@ CRD_CODE void CodeGenerator::loadThis() {
 CRD_CODE int CodeGenerator::resolveLocal(const char* name, int length) {
     // Look it up in the local scopes. Look in reverse order so that the most
     // nested variable is found first and shadows outer ones.
-    for (int i = this->numLocals - 1; i >= 0; i--) {
-        if (this->locals[i].length == length &&
-            memcmp(name, this->locals[i].name, length) == 0) {
+    for (int i = this->m_numLocals - 1; i >= 0; i--) {
+        if (this->m_locals[i].length == length &&
+            memcmp(name, this->m_locals[i].name, length) == 0) {
             return i;
         }
     }
@@ -213,24 +283,24 @@ CRD_CODE int CodeGenerator::resolveLocal(const char* name, int length) {
 CRD_CODE CodeGenerator* CodeGenerator::getEnclosingClassCompiler() {
     CodeGenerator* comp = this;
     while (comp != nullptr) {
-        if (comp->enclosingClass != nullptr) return comp;
-        comp = comp->parent;
+        if (comp->m_enclosingClass != nullptr) return comp;
+        comp = comp->m_parent;
     }
     return nullptr;
 }
 
 CRD_CODE int CodeGenerator::findUpvalue(const char* name, int length) {
     // If we are at the top level, we didn't find it.
-    if (this->parent == nullptr) return -1;
+    if (this->m_parent == nullptr) return -1;
     // If we hit the method boundary (and the name isn't a static field), then
     // stop looking for it. We'll instead treat it as a self send.
-    if (name[0] != '_' && this->parent->enclosingClass != nullptr) return -1;
+    if (name[0] != '_' && this->m_parent->m_enclosingClass != nullptr) return -1;
     // See if it's a local variable in the immediately enclosing function.
-    int local = this->parent->resolveLocal(name, length);
+    int local = this->m_parent->resolveLocal(name, length);
     if (local != -1) {
         // Mark the local as an upvalue so we know to close it when it goes out of
         // scope.
-        this->parent->locals[local].isUpvalue = true;
+        this->m_parent->m_locals[local].isUpvalue = true;
         return this->addUpvalue(true, local);
     }
     // See if it's an upvalue in the immediately enclosing function. In other
@@ -239,7 +309,7 @@ CRD_CODE int CodeGenerator::findUpvalue(const char* name, int length) {
     // intermediate functions to get from the function where a local is declared
     // all the way into the possibly deeply nested function that is closing over
     // it.
-    int upvalue = this->parent->findUpvalue(name, length);
+    int upvalue = this->m_parent->findUpvalue(name, length);
     if (upvalue != -1) return this->addUpvalue(false, upvalue);
     // If we got here, we walked all the way up the parent chain and couldn't
     // find it.
@@ -247,37 +317,37 @@ CRD_CODE int CodeGenerator::findUpvalue(const char* name, int length) {
 }
 
 CRD_CODE void CodeGenerator::popScope() {
-    int popped = this->discardLocals(this->scopeDepth);
-    this->numLocals -= popped;
+    int popped = this->discardLocals(this->m_scopeDepth);
+    this->m_numLocals -= popped;
     this->popSlots(popped);
-    this->scopeDepth--;
+    this->m_scopeDepth--;
 }
 
 CRD_CODE int CodeGenerator::addUpvalue(bool isLocal, int index) {
     // Look for an existing one.
-    for (int i = 0; i < this->fn->numUpvalues; i++) {
-        CompilerUpvalue* upvalue = &this->upvalues[i];
+    for (int i = 0; i < this->m_fn->numUpvalues; i++) {
+        CompilerUpvalue* upvalue = &this->m_upvalues[i];
         if (upvalue->index == index && upvalue->isLocal == isLocal) return i;
     }
     // If we got here, it's a new upvalue.
-    this->upvalues[this->fn->numUpvalues].isLocal = isLocal;
-    this->upvalues[this->fn->numUpvalues].index = index;
-    return this->fn->numUpvalues++;
+    this->m_upvalues[this->m_fn->numUpvalues].isLocal = isLocal;
+    this->m_upvalues[this->m_fn->numUpvalues].index = index;
+    return this->m_fn->numUpvalues++;
 }
 
 CRD_CODE int CodeGenerator::discardLocals(int depth) {
-    ASSERT(this->scopeDepth > -1, "Cannot exit top-level scope.");
-    int local = this->numLocals - 1;
-    while (local >= 0 && this->locals[local].depth >= depth) {
+    ASSERT(this->m_scopeDepth > -1, "Cannot exit top-level scope.");
+    int local = this->m_numLocals - 1;
+    while (local >= 0 && this->m_locals[local].depth >= depth) {
         // If the local was closed over, make sure the upvalue gets closed when it
         // goes out of scope on the stack. We use emitByte() and not emitOp() here
         // because we don't want to track that stack effect of these pops since the
         // variables are still in scope after the break.
-        if (this->locals[local].isUpvalue) this->emitByte((u8)Opcode::CLOSE_UPVALUE);
+        if (this->m_locals[local].isUpvalue) this->emitByte((u8)Opcode::CLOSE_UPVALUE);
         else this->emitByte((u8)Opcode::POP);
         local--;
     }
-    return this->numLocals - local - 1;
+    return this->m_numLocals - local - 1;
 }
 
 /************************************************************************

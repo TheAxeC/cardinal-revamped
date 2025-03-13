@@ -52,11 +52,16 @@ struct ClassInfo {
 };
 
 class CodeGenerator {
+    friend struct GarbageCollector;
 public:
-    CodeGenerator();
-    void init(Parser* parser, Interpreter* obj);
+    CodeGenerator(Interpreter& obj, Parser& parser, bool isMethod, CodeGenerator* parent);
 
     void setFunction(ObjFn* fn);
+
+    // Finishes [compiler], which is compiling a function, method, or chunk of top
+    // level code. If there is a parent compiler, then this emits code in the
+    // parent compiler to load the resulting function.
+    ObjFn* finalizeCompilation(const char* debugName, int length);
 
     int emitByte(int byte);
     // Emits one bytecode instruction.
@@ -76,6 +81,9 @@ public:
     // Replaces the placeholder argument for a previous CODE_JUMP or CODE_JUMP_IF
     // instruction with an offset that jumps to the current end of bytecode.
     void patchJump(int offset);
+    // Find any break placeholder instructions (which will be Opcode::END in the
+    // bytecode) and replace them with real jumps.
+    void replacePlaceholderJump(int i);
     // Compiles a method call with [numArgs] for a method with [name] with [length].
     void callMethod(int numArgs, const char* name, int length);
     // Creates a new constant for the current value and emits the bytecode to load
@@ -89,9 +97,9 @@ public:
     void popSlots(int popped);
     
     // Get the depth of the current scope.
-    int getScopeDepth() const { return this->scopeDepth; }
+    int getScopeDepth() const { return this->m_scopeDepth; }
 
-    int getNumLocals() const { return this->numLocals; }
+    int getNumLocals() const { return this->m_numLocals; }
 
     // Loads the receiver of the currently enclosing method. Correctly handles
     // functions defined inside methods.
@@ -140,12 +148,27 @@ public:
     // temporaries are still on the stack.
     void popScope();
 
-    ObjModule* getModule() const { return this->module; }
+    void updateForeignClass(int numFieldsInstruction, u8 cnt);
 
-    // The function being compiled.
-    ObjFn* fn = nullptr;
-    // The constants for the function being compiled.
-    ObjMap* constants = nullptr;
+    void setArity(int arity) { this->m_fn->arity = arity; }
+
+    ObjModule* getModule() const { return this->m_module; }
+
+    void setModule(ObjModule* module) { this->m_module = module; }
+
+    CodeGenerator* getEnclosingClassCompiler();
+
+    u32 ensureMethodName(std::string_view name) { return this->m_obj.methodNames.ensure(&this->m_obj, name.data(), name.length()); }
+
+    bool insideMethod(ClassInfo* info) { return this->m_parent != nullptr && this->m_parent->m_enclosingClass == info; }
+
+    Signature* getEnclosingClassSignature() { return this->m_enclosingClass->signature; }
+
+    ClassInfo* getEnclosingClass() { return this->m_enclosingClass; }
+
+    void setEnclosingClass(ClassInfo* info) { this->m_enclosingClass = info; }
+
+    int getCodeSize() const { return this->m_fn->code.count; }
 
     // The maximum number of local (i.e. not module level) variables that can be
     // declared in a single function, method, or chunk of top level code. This is
@@ -153,35 +176,17 @@ public:
     // Note that this limitation is also explicit in the bytecode. Since
     // `CODE_LOAD_LOCAL` and `CODE_STORE_LOCAL` use a single argument byte to
     // identify the local, only 256 can be in scope at one time.
-    static const int MAX_LOCALS;
-
-    void setModule(ObjModule* module) { this->module = module; }
-
-    CodeGenerator* getEnclosingClassCompiler();
-    // If this is a compiler for a method, keeps track of the class enclosing it.
-    ClassInfo* enclosingClass = nullptr;
-    CodeGenerator* parent = nullptr;
-    // The maximum number of upvalues (i.e. variables from enclosing functions)
-    // that a function can close over.
-    static const int MAX_UPVALUES = 256;
-    // The currently in scope local variables.
-    Local locals[256];
-    // The number of local variables currently in scope.
-    int numLocals = 1;
-    
-    // The current level of block scope nesting, where zero is no nesting. A -1
-    // here means top-level code is being compiled and there is no block scope
-    // in effect at all. Any variables declared will be module-level.
-    int scopeDepth;
-
-    // The upvalues that this function has captured from outer scopes. The count
-    // of them is stored in [numUpvalues].
-    CompilerUpvalue upvalues[CodeGenerator::MAX_UPVALUES];
+    static const int s_MAX_LOCALS;
 private:
-    Interpreter* obj;
-    Parser* parser;
+    Interpreter& m_obj;
+    Parser& m_parser;
 
-    ObjModule* module;
+    ObjModule* m_module;
+
+    // The function being compiled.
+    ObjFn* m_fn = nullptr;
+    // The constants for the function being compiled.
+    ObjMap* m_constants = nullptr;
 
     // The current number of slots (locals and temporaries) in use.
     //
@@ -193,22 +198,40 @@ private:
     // This value here doesn't include parameters to the function. Since those
     // are already pushed onto the stack by the caller and tracked there, we
     // don't need to double count them here.
-    int numSlots = 1;
+    int m_numSlots = 1;
 
     // The maximum length of an identifier. The only real reason for this limitation
     // is so that error messages mentioning variables can be stack allocated.
-    static const int MAX_VARIABLE_NAME;
+    static const int s_MAX_VARIABLE_NAME;
     
+    // If this is a compiler for a method, keeps track of the class enclosing it.
+    ClassInfo* m_enclosingClass = nullptr;
+    CodeGenerator* m_parent = nullptr;
+    // The maximum number of upvalues (i.e. variables from enclosing functions)
+    // that a function can close over.
+    static const int s_MAX_UPVALUES = 256;
+    // The currently in scope local variables.
+    Local m_locals[256];
+    // The number of local variables currently in scope.
+    int m_numLocals = 1;
     
+    // The current level of block scope nesting, where zero is no nesting. A -1
+    // here means top-level code is being compiled and there is no block scope
+    // in effect at all. Any variables declared will be module-level.
+    int m_scopeDepth;
+
+    // The upvalues that this function has captured from outer scopes. The count
+    // of them is stored in [numUpvalues].
+    CompilerUpvalue m_upvalues[CodeGenerator::s_MAX_UPVALUES];
 
     // The maximum number of distinct constants that a function can contain. This
     // value is explicit in the bytecode since `CODE_CONSTANT` only takes a single
     // two-byte argument.
-    static const int MAX_CONSTANTS;;
+    static const int s_MAX_CONSTANTS;;
 
     // The maximum distance a CODE_JUMP or CODE_JUMP_IF instruction can move the
     // instruction pointer.
-    static const int MAX_JUMP = (1 << 16);
+    static const int s_MAX_JUMP = (1 << 16);
 };
 
 

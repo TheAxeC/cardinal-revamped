@@ -2,9 +2,6 @@
 
 #include <format>
 
-// #include <cerrno>
-// #include <cstdlib>
-
 namespace Cardinal {
 
 // Returns true if [c] is a valid (non-initial) identifier character.
