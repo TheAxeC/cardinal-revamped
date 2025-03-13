@@ -1,5 +1,7 @@
 #pragma once
 
+#include <string>
+
 namespace Cardinal {
 
     // A single virtual machine for executing Cardinal code.
@@ -77,7 +79,7 @@ namespace Cardinal {
         // Cardinal will take ownership of the string you return and free it for you, so
         // it should be allocated using the same allocation function you provide
         // above.
-        virtual const char* resolveModule(const char* importer, const char* name) { return name; }
+        virtual std::string resolveModule(const char* importer, const char* name) { return name; }
         
         // The callback Cardinal uses to load a module.
         // Since Cardinal does not talk directly to the file system, it relies on the
@@ -91,13 +93,7 @@ namespace Cardinal {
         // previous source and not call this.
         // If a module with the given name could not be found by the embedder, it
         // should return NULL and Cardinal will report that as a runtime error.
-        virtual void loadModule(const char* name) {}
-
-        // Called after loadModuleFn is called for module [name]. The original returned result
-        // is handed back to you in this callback, so that you can free memory if appropriate.
-        virtual void onComplete(const char* name) {}
-
-        char* source = nullptr;
+        virtual std::string loadModule(const char* name, bool& error) { return ""; }
     };
 
     /**********************************************************

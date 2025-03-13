@@ -2,9 +2,6 @@
 
 #include "opcodes.h"
 #include <format>
-#if DEBUG_DUMP_COMPILED_CODE
-    #include "utils/debug.h"
-#endif
 
 namespace Cardinal {
 

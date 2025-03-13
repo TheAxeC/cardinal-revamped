@@ -1,6 +1,6 @@
 #pragma once
 
-#include "objects/garbage.h"
+#include "runtime/garbage.h"
 
 namespace Cardinal {
 

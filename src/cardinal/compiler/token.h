@@ -2,7 +2,6 @@
 
 #include <variant>
 #include <string>
-#include <vector>
 #include "common.h"
 
 namespace Cardinal {

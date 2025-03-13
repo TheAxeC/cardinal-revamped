@@ -1,6 +1,6 @@
 #include "base.h"
 
-#include "vm/vm.h"
+#include "runtime/vm.h"
 
 namespace Cardinal {
 CRD_CODE CoreInterface::CoreInterface(Interpreter* vm): vm(vm) {}

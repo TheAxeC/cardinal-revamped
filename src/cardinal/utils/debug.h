@@ -1,6 +1,6 @@
 #pragma once
 
-#include "vm/vm.h"
+#include "runtime/vm.h"
 
 namespace Cardinal {
 // The "dump" functions are used for debugging. Normal code paths

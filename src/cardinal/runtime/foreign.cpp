@@ -1,6 +1,6 @@
 #include "cardinal.h"
 
-#include "vm/vm.h"
+#include "vm.h"
 
 namespace Cardinal {
 /**********************************************************

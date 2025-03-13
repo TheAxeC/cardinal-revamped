@@ -9,7 +9,7 @@
 #include "core/core.h"
 #include "compiler/compiler.h"
 
-#include "utils/default.h"
+#include "default.h"
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC || DEBUG_RUNTIME_ERROR_STACK_TRACE
     #include <ctime>
@@ -39,10 +39,7 @@ CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
     // We choose to set this after copying,
     // rather than modifying the user config pointer
     this->vm->config.reallocateFn = reallocate;
-    this->vm->gc.gray = (Obj**)reallocate(NULL, this->vm->gc.grayCapacity * sizeof(Obj*), userData);
-    this->vm->gc.nextGC = config.initialHeapSize;
-    this->vm->gc.minHeapSize = config.minHeapSize;
-    this->vm->gc.heapGrowthPercent = config.heapGrowthPercent;
+    this->vm->gc.configure(reallocate, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, userData);
     this->vm->config.writeFn = config.writeFn ? config.writeFn : defaultWriter;
     this->vm->config.errorFn = config.errorFn ? config.errorFn : defaultErrorFn;
     if (config.moduleLoader == nullptr) {
@@ -162,13 +159,13 @@ CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newS
     // are being completely deallocated, we don't track that (since we don't
     // track the original size). Instead, that will be handled while marking
     // during the next GC.
-    this->gc.bytesAllocated += newSize - oldSize;
+    this->gc.addBytes(newSize - oldSize);
 #if DEBUG_GC_STRESS
     // Since collecting calls this function to free things, make sure we don't
     // recurse.
     if (newSize > 0) this->collectGarbage();
 #else
-    if (newSize > 0 && this->gc.bytesAllocated > this->gc.nextGC) this->gc.collectGarbage(this);
+    if (newSize > 0) this->gc.checkCollect(this);
 #endif
     return this->config.reallocateFn(memory, newSize, this->config.userData);
 }
@@ -405,19 +402,19 @@ CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
     ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->fn;
     ObjString* importer = fn->module->name;
-    const char* resolved = this->config.moduleLoader->resolveModule(importer->value,
+    std::string resolved = this->config.moduleLoader->resolveModule(importer->value,
                                                     AS_CSTRING(name));
-    if (resolved == nullptr) {
-        this->fiber->error = ObjString::format(this,
-                                            "Could not resolve module '@' imported from '@'.",
-                                            name, OBJ_VAL(importer));
-        return NULL_VAL;
-    }
+    // if (resolved == nullptr) {
+    //     this->fiber->error = ObjString::format(this,
+    //                                         "Could not resolve module '@' imported from '@'.",
+    //                                         name, OBJ_VAL(importer));
+    //     return NULL_VAL;
+    // }
     // If they resolved to the exact same string, we don't need to copy it.
     if (resolved == AS_CSTRING(name)) return name;
     // Copy the string into a String object.
-    name = ObjString::create(this, resolved);
-    this->deallocate<char>((char*)resolved);
+    name = ObjString::create(this, resolved.c_str());
+    // this->deallocate<char>((char*)resolved);
     return name;
 }
 
@@ -427,15 +424,16 @@ CRD_CODE Value Interpreter::importModule(Value name) {
     Value existing = this->modules->get(name);
     if (!IS_UNDEFINED(existing)) return existing;
     this->pushRoot(AS_OBJ(name));
-    this->config.moduleLoader->loadModule(AS_CSTRING(name));
-    const char* source = this->config.moduleLoader->source;
-    if (source == nullptr) {
+    bool error = false;
+    std::string source = this->config.moduleLoader->loadModule(AS_CSTRING(name), error);
+    // const char* source = this->config.moduleLoader->source;
+    if (error) {
         this->fiber->error = ObjString::format(this, "Could not load module '@'.", name);
         this->popRoot();  // name.
         return NULL_VAL;
     }
-    ObjClosure* moduleClosure = this->compileInModule(name, source, false, true);
-    this->config.moduleLoader->onComplete(AS_CSTRING(name));
+    ObjClosure* moduleClosure = this->compileInModule(name, source.c_str(), false, true);
+    // this->config.moduleLoader->onComplete(AS_CSTRING(name));
     if (moduleClosure == nullptr) {
         this->fiber->error = ObjString::format(this,
                                             "Could not compile module '@'.", name);

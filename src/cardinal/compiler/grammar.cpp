@@ -2,7 +2,7 @@
 
 #include "compiler.h"
 #include "parser.h"
-#include "objects/value.h"
+#include "value.h"
 
 #include <format>
 

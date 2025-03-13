@@ -5,7 +5,7 @@
 
 #include "cardinal.h"
 #include "value.h"
-#include "vm/vm.h"
+#include "vm.h"
 
 namespace Cardinal {
 /**********************************************************
@@ -116,8 +116,7 @@ CRD_CODE void Obj::init(Interpreter* vm, ObjType type, ObjClass* classObj) {
     this->type = type;
     this->isDark = false;
     this->classObj = classObj;
-    this->next = vm->gc.first;
-    vm->gc.first = this;
+    vm->gc.add(this);
 }
 
 /**********************************************************

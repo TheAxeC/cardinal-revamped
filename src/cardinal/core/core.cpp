@@ -126,7 +126,7 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Interpreter* vm): CoreInterface(vm
     // for its name.
     // These all currently have a NULL classObj pointer, so go back and assign
     // them now that the string class is known.
-    for (Obj* obj = this->vm->gc.first; obj != NULL; obj = obj->next) {
+    for (Obj* obj = this->vm->gc.getFirst(); obj != NULL; obj = obj->next) {
         if (obj->type == ObjType::OBJ_STRING) obj->classObj = this->vm->stringClass;
     }
 }

@@ -3,6 +3,10 @@
 #include "parser.h"
 #include <format>
 
+#if DEBUG_DUMP_COMPILED_CODE
+    #include "utils/debug.h"
+#endif
+
 namespace Cardinal {
 
 // Returns the number of bytes for the arguments to the instruction 
@@ -73,7 +77,7 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
     }
     this->m_obj.compiler = this->m_parent;
     #if DEBUG_DUMP_COMPILED_CODE
-        Debug::dumpCode(this->obj, this->fn);
+        Debug::dumpCode(&this->m_obj, this->m_fn);
     #endif
     return this->m_fn;
 }

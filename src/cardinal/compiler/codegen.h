@@ -1,6 +1,6 @@
 #pragma once
 
-#include "vm/vm.h"
+#include "runtime/vm.h"
 #include "token.h"
 #include "opcodes.h"
 

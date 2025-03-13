@@ -1,5 +1,5 @@
 #include "utils.h"
-#include "vm/vm.h"
+#include "runtime/vm.h"
 
 namespace Cardinal {
 CRD_CODE int SymbolTable::add(Interpreter* vm, const char* name, u32 length) {
@@ -30,7 +30,7 @@ CRD_CODE void SymbolTable::blacken(Interpreter* vm) {
         vm->gc.grayObj(vm, &this->data[i]->obj);
     }
     // Keep track of how much memory is still in use.
-    vm->gc.bytesAllocated += this->capacity * sizeof(*this->data);
+    vm->gc.addBytes(this->capacity * sizeof(*this->data));
 }
 
 CRD_CODE int UTF8Coder::encodeNumBytes(int value) {
