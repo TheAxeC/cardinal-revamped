@@ -17,7 +17,7 @@ struct Arguments {
     int numargs;
 };
 
-class Compiler;
+class CodeGenerator;
 
 struct Interpreter {
     static const int VERSION_MAJOR = 0;
@@ -59,7 +59,7 @@ struct Interpreter {
     // The compiler that is currently compiling code. This is used so that heap
     // allocated objects used by the compiler can be found if a GC is kicked off
     // in the middle of a compile.
-    Compiler* compiler = nullptr;
+    CodeGenerator* compiler = nullptr;
 
     // There is a single global symbol table for all method names on all classes.
     // Method calls are dispatched directly by index in this table.

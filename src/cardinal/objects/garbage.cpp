@@ -375,15 +375,15 @@ namespace Cardinal {
     }
 
     CRD_CODE void GarbageCollector::markCompiler(Interpreter* vm) {
-        Compiler* compiler = vm->compiler;
+        CodeGenerator* compiler = vm->compiler;
         // this->grayValue(vm, compiler->parser->current->value);
         // this->grayValue(vm, compiler->parser->previous->value);
         // this->grayValue(vm, compiler->parser->next->value);
         // Walk up the parent chain to mark the outer compilers too. The VM only
         // tracks the innermost one.
         do {
-            this->grayObj(vm, (Obj*)compiler->emit.fn);
-            this->grayObj(vm, (Obj*)compiler->emit.constants);
+            this->grayObj(vm, (Obj*)compiler->fn);
+            this->grayObj(vm, (Obj*)compiler->constants);
             if (compiler->enclosingClass != NULL) {
                 compiler->enclosingClass->fields.blacken(vm);
             }

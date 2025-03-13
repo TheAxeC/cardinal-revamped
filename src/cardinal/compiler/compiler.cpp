@@ -8,21 +8,18 @@
 
 namespace Cardinal {
 
-CRD_CODE const int Compiler::MAX_LOCALS = 256;
-
-CRD_CODE const int Compiler::MAX_VARIABLE_NAME = 64;
-
-CRD_CODE Compiler::Compiler(Interpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser), parent(parent)  {
-    if (isMethod) this->locals[0] = Local{"this", 4, -1, false};
-    else this->locals[0] = Local{nullptr, 0, -1, false};
-    if (parent == nullptr) this->scopeDepth = -1;
-    else this->scopeDepth = 0;
+CRD_CODE Compiler::Compiler(Interpreter* obj, bool isMethod, Compiler* parent, Parser* parser): parser(parser)  {
+    if (parent) this->emit.parent = &parent->emit;
+    if (isMethod) this->emit.locals[0] = Local{"this", 4, -1, false};
+    else this->emit.locals[0] = Local{nullptr, 0, -1, false};
+    if (parent == nullptr) this->emit.scopeDepth = -1;
+    else this->emit.scopeDepth = 0;
     this->obj = obj;
 }
 
 CRD_CODE void Compiler::init() {
-    this->module = this->parent->module;
-    this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
+    this->emit.setModule(this->emit.parent->getModule());
+    this->emit.setFunction(ObjFn::create(this->obj, this->emit.getModule(), this->emit.getNumLocals()));
     this->emit.init(this->parser, this->obj);
 }
 
@@ -31,10 +28,10 @@ CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool is
     // if (strncmp(source, "\xEF\xBB\xBF", 3) == 0) source += 3;
     std::string_view name = module->name ? std::string_view((const char*) &module->name->value) : "<unknown>";
     Parser p(source, printErrors, name, this->obj->config.errorFn);
-    this->obj->compiler = this;
+    this->obj->compiler = &emit;
     this->parser = &p;
-    this->module = module;
-    this->emit.setFunction(ObjFn::create(this->obj, this->module, this->numLocals));
+    this->emit.setModule(module);
+    this->emit.setFunction(ObjFn::create(this->obj, this->emit.getModule(), this->emit.getNumLocals()));
     this->emit.init(this->parser, this->obj);
     // Read the first token into next
     this->parser->nextToken();
@@ -61,13 +58,13 @@ CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool is
     // See if there are any implicitly declared module-level variables that never
     // got an explicit definition. They will have values that are numbers
     // indicating the line where the variable was first used.
-    for (int i = numExistingVariables; i < this->module->variables.count; i++) {
-        if (IS_NUM(this->module->variables.data[i])) {
+    for (int i = numExistingVariables; i < this->emit.getModule()->variables.count; i++) {
+        if (IS_NUM(this->emit.getModule()->variables.data[i])) {
             // Synthesize a token for the original use site.
             this->parser->seePrevious().type = TokenType::NAME;
-            this->parser->seePrevious().start = this->module->variableNames.data[i]->value;
-            this->parser->seePrevious().length = this->module->variableNames.data[i]->length;
-            this->parser->seePrevious().line = (int) AS_NUM(this->module->variables.data[i]);
+            this->parser->seePrevious().start = this->emit.getModule()->variableNames.data[i]->value;
+            this->parser->seePrevious().length = this->emit.getModule()->variableNames.data[i]->length;
+            this->parser->seePrevious().line = (int) AS_NUM(this->emit.getModule()->variables.data[i]);
             this->parser->parseError("Variable is used but not defined.");
         }
     }
@@ -77,7 +74,7 @@ CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool is
 CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length) {
   // If we hit an error, don't finish the function since it's borked anyway.
     if (this->parser->hasError()) {
-        this->obj->compiler = this->parent;
+        this->obj->compiler = this->emit.parent;
         return nullptr;
     }
     // Mark the end of the bytecode. Since it may contain multiple early returns,
@@ -85,22 +82,22 @@ CRD_CODE ObjFn* Compiler::finalizeCompilation(const char* debugName, int length)
     this->emit.emitOp(Opcode::END);
     this->emit.fn->bindName(this->obj, debugName, length);
     // In the function that contains this one, load the resulting function object.
-    if (this->parent != nullptr) {
-        int constant = this->parent->emit.addConstant(OBJ_VAL(this->emit.fn));
+    if (this->emit.parent != nullptr) {
+        int constant = this->emit.parent->addConstant(OBJ_VAL(this->emit.fn));
         // Wrap the function in a closure. We do this even if it has no upvalues so
         // that the VM can uniformly assume all called objects are closures. This
         // makes creating a function a little slower, but makes invoking them
         // faster. Given that functions are invoked more often than they are
         // created, this is a win.
-        this->parent->emit.emitShortArg(Opcode::CLOSURE, constant);
+        this->emit.parent->emitShortArg(Opcode::CLOSURE, constant);
         // Emit arguments for each upvalue to know whether to capture a local or
         // an upvalue.
         for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
-            this->parent->emit.emitByte(this->upvalues[i].isLocal ? 1 : 0);
-            this->parent->emit.emitByte(this->upvalues[i].index);
+            this->emit.parent->emitByte(this->emit.upvalues[i].isLocal ? 1 : 0);
+            this->emit.parent->emitByte(this->emit.upvalues[i].index);
         }
     }
-    this->obj->compiler = this->parent;
+    this->obj->compiler = this->emit.parent;
     #if DEBUG_DUMP_COMPILED_CODE
         Debug::dumpCode(this->obj, this->emit.fn);
     #endif
@@ -139,7 +136,7 @@ CRD_CODE void Compiler::statement() {
         }
         // Since we will be jumping out of the scope, make sure any locals in it
         // are discarded first.
-        this->discardLocals(this->loop->getScopeDepth() + 1);
+        this->emit.discardLocals(this->loop->getScopeDepth() + 1);
         // Emit a placeholder instruction for the jump to the end of the body. When
         // we're done compiling the loop body and know where the end is, we'll
         // replace these with `(u8)Opcode::JUMP` instructions with appropriate offsets.
@@ -154,7 +151,7 @@ CRD_CODE void Compiler::statement() {
         }
         // Since we will be jumping out of the scope, make sure any locals in it
         // are discarded first.
-        this->discardLocals(this->loop->getScopeDepth() + 1);
+        this->emit.discardLocals(this->loop->getScopeDepth() + 1);
         // emit a jump back to the top of the loop
         int loopOffset = this->emit.fn->code.count - this->loop->getStart() + 2;
         this->emit.emitShortArg(Opcode::LOOP, loopOffset);
@@ -190,12 +187,12 @@ CRD_CODE void Compiler::statement() {
     }
     else if (this->parser->match(TokenType::LEFT_BRACE)) {
         // Block statement.
-        this->pushScope();
+        this->emit.pushScope();
         if (this->finishBlock()) {
             // Block was an expression, so discard it.
             this->emit.emitOp(Opcode::POP);
         }
-        this->popScope();
+        this->emit.popScope();
     }
     else {
         // Expression statement.
@@ -264,158 +261,6 @@ CRD_CODE void Compiler::finishBody() {
         this->emit.emitOp(Opcode::NIL);
     }
     this->emit.emitOp(Opcode::RETURN);
-}
-
-CRD_CODE int Compiler::addLocal(const char* name, int length) {
-    Local* local = &this->locals[this->numLocals];
-    local->name = name;
-    local->length = length;
-    local->depth = this->scopeDepth;
-    local->isUpvalue = false;
-    return this->numLocals++;
-}
-
-CRD_CODE int Compiler::declareVariable(Token* token) {
-    if (token == nullptr) token = &this->parser->seePrevious();
-    if (token->length > Compiler::MAX_VARIABLE_NAME) this->parser->parseError(std::format("Variable name cannot be longer than {} characters.", Compiler::MAX_VARIABLE_NAME));
-    // Top-level module scope.
-    if (this->scopeDepth == -1) {
-        int line = -1;
-        int symbol = this->module->defineVariable(this->obj, token->start, token->length, NULL_VAL, &line);
-        if (symbol == -1) this->parser->parseError("Module variable is already defined.");
-        else if (symbol == -2) this->parser->parseError("Too many module variables defined.");
-        else if (symbol == -3) this->parser->parseError(std::format("Variable '{}' referenced before this definition (first use at line {}).", std::string_view(token->start, token->length), line));
-        return symbol;
-    }
-    // See if there is already a variable with this name declared in the current
-    // scope. (Outer scopes are OK: those get shadowed.)
-    for (int i = this->numLocals - 1; i >= 0; i--) {
-        Local* local = &this->locals[i];
-        // Once we escape this scope and hit an outer one, we can stop.
-        if (local->depth < this->scopeDepth) break;
-        if (local->length == token->length &&
-            memcmp(local->name, token->start, token->length) == 0) {
-            this->parser->parseError("Variable is already declared in this scope.");
-            return i;
-        }
-    }
-    if (this->numLocals == Compiler::MAX_LOCALS) {
-        this->parser->parseError(std::format("Cannot declare more than {} variables in one scope.", Compiler::MAX_LOCALS));
-        return -1;
-    }
-    return this->addLocal(token->start, token->length);
-}
-
-CRD_CODE int Compiler::declareNamedVariable() {
-    this->parser->consume(TokenType::NAME, "Expect variable name.");
-    return declareVariable(nullptr);
-}
-
-CRD_CODE void Compiler::defineVariable(int symbol) {
-    // Store the variable. If it's a local, the result of the initializer is
-    // in the correct slot on the stack already so we're done.
-    if (this->scopeDepth >= 0) return;
-    // It's a module-level variable, so store the value in the module slot and
-    // then discard the temporary for the initializer.
-    this->emit.emitShortArg(Opcode::STORE_MODULE_VAR, symbol);
-    this->emit.emitOp(Opcode::POP);
-}
-
-CRD_CODE void Compiler::pushScope() {
-    this->scopeDepth++;
-}
-
-CRD_CODE void Compiler::loadCoreVariable(const char* name) {
-    int symbol = this->module->variableNames.find(name, strlen(name));
-    ASSERT(symbol != -1, "Should have already defined core name.");
-    this->emit.emitShortArg(Opcode::LOAD_MODULE_VAR, symbol);
-}
-
-CRD_CODE Compiler* Compiler::getEnclosingClassCompiler() {
-    Compiler* comp = this;
-    while (comp != nullptr) {
-        if (comp->enclosingClass != nullptr) return comp;
-        comp = comp->parent;
-    }
-    return nullptr;
-}
-
-CRD_CODE void Compiler::loadThis() {
-    Variable var(*this, "this", 4);
-    var.loadVariable();
-}
-
-CRD_CODE int Compiler::resolveLocal(const char* name, int length) {
-    // Look it up in the local scopes. Look in reverse order so that the most
-    // nested variable is found first and shadows outer ones.
-    for (int i = this->numLocals - 1; i >= 0; i--) {
-        if (this->locals[i].length == length &&
-            memcmp(name, this->locals[i].name, length) == 0) {
-            return i;
-        }
-    }
-    return -1;
-}
-
-CRD_CODE int Compiler::findUpvalue(const char* name, int length) {
-    // If we are at the top level, we didn't find it.
-    if (this->parent == nullptr) return -1;
-    // If we hit the method boundary (and the name isn't a static field), then
-    // stop looking for it. We'll instead treat it as a self send.
-    if (name[0] != '_' && this->parent->enclosingClass != nullptr) return -1;
-    // See if it's a local variable in the immediately enclosing function.
-    int local = this->parent->resolveLocal(name, length);
-    if (local != -1) {
-        // Mark the local as an upvalue so we know to close it when it goes out of
-        // scope.
-        this->parent->locals[local].isUpvalue = true;
-        return this->addUpvalue(true, local);
-    }
-    // See if it's an upvalue in the immediately enclosing function. In other
-    // words, if it's a local variable in a non-immediately enclosing function.
-    // This "flattens" closures automatically: it adds upvalues to all of the
-    // intermediate functions to get from the function where a local is declared
-    // all the way into the possibly deeply nested function that is closing over
-    // it.
-    int upvalue = this->parent->findUpvalue(name, length);
-    if (upvalue != -1) return this->addUpvalue(false, upvalue);
-    // If we got here, we walked all the way up the parent chain and couldn't
-    // find it.
-    return -1;
-}
-
-CRD_CODE void Compiler::popScope() {
-    int popped = this->discardLocals(this->scopeDepth);
-    this->numLocals -= popped;
-    this->emit.popSlots(popped);
-    this->scopeDepth--;
-}
-
-CRD_CODE int Compiler::addUpvalue(bool isLocal, int index) {
-    // Look for an existing one.
-    for (int i = 0; i < this->emit.fn->numUpvalues; i++) {
-        CompilerUpvalue* upvalue = &this->upvalues[i];
-        if (upvalue->index == index && upvalue->isLocal == isLocal) return i;
-    }
-    // If we got here, it's a new upvalue.
-    this->upvalues[this->emit.fn->numUpvalues].isLocal = isLocal;
-    this->upvalues[this->emit.fn->numUpvalues].index = index;
-    return this->emit.fn->numUpvalues++;
-}
-
-CRD_CODE int Compiler::discardLocals(int depth) {
-    ASSERT(this->scopeDepth > -1, "Cannot exit top-level scope.");
-    int local = this->numLocals - 1;
-    while (local >= 0 && this->locals[local].depth >= depth) {
-        // If the local was closed over, make sure the upvalue gets closed when it
-        // goes out of scope on the stack. We use emitByte() and not emitOp() here
-        // because we don't want to track that stack effect of these pops since the
-        // variables are still in scope after the break.
-        if (this->locals[local].isUpvalue) this->emit.emitByte((u8)Opcode::CLOSE_UPVALUE);
-        else this->emit.emitByte((u8)Opcode::POP);
-        local--;
-    }
-    return this->numLocals - local - 1;
 }
 
 CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {

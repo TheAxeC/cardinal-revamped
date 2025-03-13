@@ -84,85 +84,11 @@ public:
     // initializer. In that case, this adds the code to ensure it returns `this`.
     void finishBody();
 
-    // Loads the receiver of the currently enclosing method. Correctly handles
-    // functions defined inside methods.
-    void loadThis();
-
-    Compiler* getEnclosingClassCompiler();
-    // Pushes the value for a module-level variable implicitly imported from core.
-    void loadCoreVariable(const char* name);
-    // Create a new local variable with [name]. Assumes the current scope is local
-    // and the name is unique.
-    int addLocal(const char* name, int length);
-    // Attempts to look up the name in the local variables of [compiler]. If found,
-    // returns its index, otherwise returns -1.
-    int resolveLocal(const char* name, int length);
-    // Attempts to look up [name] in the functions enclosing the one being compiled
-    // by [compiler]. If found, it adds an upvalue for it to this compiler's list
-    // of upvalues (unless it's already in there) and returns its index. If not
-    // found, returns -1.
-    // If the name is found outside of the immediately enclosing function, this
-    // will flatten the closure and add upvalues to all of the intermediate
-    // functions so that it gets walked down to this one.
-    // If it reaches a method boundary, this stops and returns -1 since methods do
-    // not close over local variables.
-    int findUpvalue(const char* name, int length);
-    // Adds an upvalue to [compiler]'s function with the given properties. Does not
-    // add one if an upvalue for that variable is already in the list. Returns the
-    // index of the upvalue.
-    int addUpvalue(bool isLocal, int index);
-    // Generates code to discard local variables at [depth] or greater. Does *not*
-    // actually undeclare variables or pop any scopes, though. This is called
-    // directly when compiling "break" statements to ditch the local variables
-    // before jumping out of the loop even though they are still in scope *past*
-    // the break instruction.
-    // Returns the number of local variables that were eliminated.
-    int discardLocals(int depth);
-    // Declares a variable in the current scope whose name is the given token.
-    // If [token] is `NULL`, uses the previously consumed token. Returns its symbol.
-    int declareVariable(Token* token);
-    // Parses a name token and declares a variable in the current scope with that
-    // name. Returns its slot.
-    int declareNamedVariable();
-    // Stores a variable with the previously defined symbol in the current scope.
-    void defineVariable(int symbol);
-    // Starts a new local block scope.
-    void pushScope();
-    // Closes the last pushed block scope and discards any local variables declared
-    // in that scope. This should only be called in a statement context where no
-    // temporaries are still on the stack.
-    void popScope();
-
-    // The maximum length of an identifier. The only real reason for this limitation
-    // is so that error messages mentioning variables can be stack allocated.
-    static const int MAX_VARIABLE_NAME;
-
-    // The maximum number of local (i.e. not module level) variables that can be
-    // declared in a single function, method, or chunk of top level code. This is
-    // the maximum number of variables in scope at one time, and spans block scopes.
-    // Note that this limitation is also explicit in the bytecode. Since
-    // `CODE_LOAD_LOCAL` and `CODE_STORE_LOCAL` use a single argument byte to
-    // identify the local, only 256 can be in scope at one time.
-    static const int MAX_LOCALS;
-    // The maximum number of upvalues (i.e. variables from enclosing functions)
-    // that a function can close over.
-    static const int MAX_UPVALUES = 256;
-    // The currently in scope local variables.
-    Local locals[256];
-    // The number of local variables currently in scope.
-    int numLocals = 1;
-    // The upvalues that this function has captured from outer scopes. The count
-    // of them is stored in [numUpvalues].
-    CompilerUpvalue upvalues[Compiler::MAX_UPVALUES];
-    // The current level of block scope nesting, where zero is no nesting. A -1
-    // here means top-level code is being compiled and there is no block scope
-    // in effect at all. Any variables declared will be module-level.
-    int scopeDepth;
+    
 
     // The current innermost loop being compiled, or NULL if not in a loop.
     Loop* loop = nullptr;
-    // If this is a compiler for a method, keeps track of the class enclosing it.
-    ClassInfo* enclosingClass = nullptr;
+    
     // Whether or not the compiler is for a constructor initializer
     bool isInitializer = false;
 
@@ -171,12 +97,9 @@ public:
     Parser* parser;
     Interpreter* obj;
 
-    ObjModule* module;
-    Compiler* parent = nullptr;
+    
 
     CodeGenerator& getEmitter() { return emit; }
-
-    int getScopeDepth() const { return this->scopeDepth; }
 
     void setLoop(Loop* loop) { this->loop = loop; }
     Loop* getLoop() { return this->loop; }
