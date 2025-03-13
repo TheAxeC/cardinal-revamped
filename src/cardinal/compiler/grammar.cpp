@@ -1,7 +1,8 @@
-#include "statements.h"
+#include "grammar.h"
 
 #include "compiler.h"
 #include "parser.h"
+#include "objects/value.h"
 
 #include <format>
 
@@ -15,7 +16,7 @@ CRD_CODE const int Signature::s_MAX_PARAMETERS = 16;
 
 CRD_CODE const int Signature::s_MAX_METHOD_NAME = 64;
 
-CRD_CODE Signature::Signature(std::string_view name, SignatureType type, int arity, Compiler& p, Parser& parser, CodeGenerator& emit): m_name(name), m_type(type), m_arity(arity), m_comp(p), m_emit(emit), m_parser(parser) {
+CRD_CODE Signature::Signature(std::string_view name, SignatureType type, int arity, Analyser& p, Parser& parser, CodeGenerator& emit): m_name(name), m_type(type), m_arity(arity), m_comp(p), m_emit(emit), m_parser(parser) {
     // Get the token for the method name.
     if (this->m_name.length() > Signature::s_MAX_METHOD_NAME) {
         this->m_parser.parseError(std::format("Method names cannot be longer than {} characters.", Signature::s_MAX_METHOD_NAME));
@@ -80,20 +81,20 @@ CRD_CODE void Signature::methodCall(Opcode instruction) {
         // Include the block argument in the arity.
         called.m_type = SignatureType::METHOD;
         called.m_arity++;
-        Compiler fnCompiler(this->m_comp.obj, false, &this->m_emit, this->m_comp.parser);
-        // fnCompiler.init();
+        Analyser fnAnalyser(this->m_comp.getEnvironment(), false, &this->m_emit, &this->m_parser);
+        // fnAnalyser.init();
         // Make a dummy signature to track the arity.
-        Signature fnSignature("", SignatureType::METHOD, 0, fnCompiler, this->m_parser, fnCompiler.getEmitter());
+        Signature fnSignature("", SignatureType::METHOD, 0, fnAnalyser, this->m_parser, fnAnalyser.getEmitter());
         // Parse the parameter list, if any.
         if (this->m_parser.match(TokenType::PIPE)) {
             fnSignature.finishArgOrParamList(false);
             this->m_parser.consume(TokenType::PIPE, "Expect '|' after function parameters.");
         }
-        fnCompiler.getEmitter().setArity(fnSignature.getArity());
-        fnCompiler.finishBody(); 
+        fnAnalyser.getEmitter().setArity(fnSignature.getArity());
+        fnAnalyser.finishBody(); 
         // Name the function based on the method its passed to.
         std::string res = this->signatureToString() + " block argument";
-        fnCompiler.emit.finalizeCompilation(res.c_str(), res.length());
+        fnAnalyser.getEmitter().finalizeCompilation(res.c_str(), res.length());
     }
     // If this is a super() call for an initializer, make sure we got an actual
     // argument list.
@@ -136,7 +137,7 @@ CRD_CODE bool Signature::maybeSetter() {
     return true;
 }
 
-CRD_CODE void Signature::namedCall(Compiler& comp, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction) {
+CRD_CODE void Signature::namedCall(Analyser& comp, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction) {
     // Get the token for the method name.
     Token& token = parser.seePrevious();
     std::string_view name(token.start, token.length);
@@ -161,7 +162,7 @@ CRD_CODE void Signature::namedCall(Compiler& comp, Parser& parser, CodeGenerator
  ************************************************************************
 */
 
-CRD_CODE void infix_operator(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE void infix_operator(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     // An infix operator cannot end an expression.
     parse.ignoreNewlines();
     // Compile the right-hand side.
@@ -171,7 +172,7 @@ CRD_CODE void infix_operator(Compiler& comp, Parser& parse, CodeGenerator& emit,
     signature.call(Opcode::CALL_0);
 }
 
-CRD_CODE void prefix_unaryOp(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE void prefix_unaryOp(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     // An infix operator cannot end an expression.
     parse.ignoreNewlines();
     // Compile the right-hand side.
@@ -180,7 +181,7 @@ CRD_CODE void prefix_unaryOp(Compiler& comp, Parser& parse, CodeGenerator& emit,
     emit.callMethod(0, rule.name, 1);
 }
 
-CRD_CODE void signature_mixed(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
+CRD_CODE void signature_mixed(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
     // If there is a parameter, it's an infix operator, otherwise it's unary.
     if (parse.match(TokenType::LEFT_PAREN)) {
         // Add the RHS parameter.
@@ -194,7 +195,7 @@ CRD_CODE void signature_mixed(Compiler& comp, Parser& parse, CodeGenerator& emit
     }
 }
 
-CRD_CODE void signature_infix(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
+CRD_CODE void signature_infix(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
     // Add the RHS parameter.
     sign.setType(SignatureType::METHOD);
     sign.setArity(1);
@@ -204,30 +205,30 @@ CRD_CODE void signature_infix(Compiler& comp, Parser& parse, CodeGenerator& emit
     parse.consume(TokenType::RIGHT_PAREN, "Expect ')' after parameter name.");
 }
 
-CRD_CODE void signature_unary(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
+CRD_CODE void signature_unary(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
     // Do nothing. The name is already complete.
     sign.setType(SignatureType::GETTER);
 }
 
-CRD_CODE void prefix_constant(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
+CRD_CODE void prefix_constant(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
     Token& prev = parse.seePrevious();
     if (prev.type == TokenType::NUMBER) emit.emitConstant(NUM_VAL(std::get<double>(prev.value.value)));
     else if (prev.type == TokenType::STRING) {
         const char* str = std::get<LexValue::str_type>(prev.value.value).data();
         int len = std::get<LexValue::str_type>(prev.value.value).length();
-        emit.emitConstant(OBJ_VAL(ObjString::create(comp.obj, str, len)));
+        emit.emitConstant(OBJ_VAL(ObjString::create(comp.getEnvironment(), str, len)));
     }
     else emit.emitOp(code);
 }
 
-CRD_CODE void infix_logical(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
+CRD_CODE void infix_logical(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
     parse.ignoreNewlines();
     int jump = emit.emitJump(code);
     comp.parsePrecedence(rule.precedence);
     emit.patchJump(jump);
 }
 
-CRD_CODE void infix_conditional(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE void infix_conditional(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     // Ignore newline after '?'.
     parse.ignoreNewlines();
     // Jump to the else branch if the condition is false.
@@ -245,19 +246,19 @@ CRD_CODE void infix_conditional(Compiler& comp, Parser& parse, CodeGenerator& em
     emit.patchJump(elseJump);
 }
 
-CRD_CODE void infix_call(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE void infix_call(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     parse.ignoreNewlines();
     parse.consume(TokenType::NAME, "Expect method name after '.'.");
     Signature::namedCall(comp, parse, emit, canAssign, Opcode::CALL_0);
 }
 
 // A parenthesized expression.
-CRD_CODE void prefix_grouping(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE void prefix_grouping(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     comp.expression();
     parse.consume(TokenType::RIGHT_PAREN, "Expect ')' after expression.");
 }
 
-CRD_CODE void prefix_listmap(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, bool isList) {
+CRD_CODE void prefix_listmap(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, bool isList) {
     // Instantiate a new list.
     emit.loadCoreVariable(isList ? "List" : "Map");
     emit.callMethod(0, "new()", 5);
@@ -287,7 +288,7 @@ CRD_CODE void prefix_listmap(Compiler& comp, Parser& parse, CodeGenerator& emit,
 }
 
 // Subscript or "array indexing" operator like `foo[bar]`.
-CRD_CODE void infix_listmap(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE void infix_listmap(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     Signature signature("", SignatureType::SUBSCRIPT, 0, comp, parse, emit);
     // Parse the argument list.
     signature.finishArgOrParamList(true);
@@ -302,7 +303,7 @@ CRD_CODE void infix_listmap(Compiler& comp, Parser& parse, CodeGenerator& emit, 
     signature.call(Opcode::CALL_0);
 }
 
-CRD_CODE void signature_listmap(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
+CRD_CODE void signature_listmap(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
     sign.setType(SignatureType::SUBSCRIPT);
     // The signature currently has "[" as its name since that was the token that
     // matched it. Clear that out.
@@ -313,7 +314,7 @@ CRD_CODE void signature_listmap(Compiler& comp, Parser& parse, CodeGenerator& em
     sign.maybeSetter();
 }
 
-CRD_CODE void signature_constructor(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
+CRD_CODE void signature_constructor(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
     parse.consume(TokenType::NAME, "Expect constructor name after 'construct'.");
     // Capture the name.
     sign.setArity(0);
@@ -328,7 +329,7 @@ CRD_CODE void signature_constructor(Compiler& comp, Parser& parse, CodeGenerator
     }
 }
 
-CRD_CODE void prefix_classkeyword(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, bool isSuper) {
+CRD_CODE void prefix_classkeyword(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, bool isSuper) {
     CodeGenerator* enclosingClassComp = emit.getEnclosingClassCompiler();
     if (enclosingClassComp == nullptr) parse.parseError(isSuper ? "Cannot use 'super' outside of a method." :  "Cannot use 'this' outside of a method.");
     emit.loadThis();
@@ -345,7 +346,7 @@ CRD_CODE void prefix_classkeyword(Compiler& comp, Parser& parse, CodeGenerator& 
     }
 }
 
-CRD_CODE void prefix_field(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE void prefix_field(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     // Initialize it with a fake value so we can keep parsing and minimize the
     // number of cascaded errors.
     int field = ObjClass::MAX_FIELDS;
@@ -357,7 +358,7 @@ CRD_CODE void prefix_field(Compiler& comp, Parser& parse, CodeGenerator& emit, G
     else if (enclosingClass->inStatic) parse.parseError("Cannot use an instance field in a static method.");
     else {
         // Look up the field, or implicitly define it.
-        field = enclosingClass->fields.ensure(comp.obj, parse.seePrevious().start, parse.seePrevious().length);
+        field = enclosingClass->fields.ensure(comp.getEnvironment(), parse.seePrevious().start, parse.seePrevious().length);
         if (field >= ObjClass::MAX_FIELDS) parse.parseError(std::format("A class can only have {} fields.", ObjClass::MAX_FIELDS));
     }
     // If there's an "=" after a field name, it's an assignment.
@@ -379,9 +380,9 @@ CRD_CODE void prefix_field(Compiler& comp, Parser& parse, CodeGenerator& emit, G
     parse.allowLineBeforeDot();
 }
 
-CRD_CODE void prefix_staticfield(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
-    CodeGenerator* classCompiler = emit.getEnclosingClassCompiler();
-    if (classCompiler == nullptr) {
+CRD_CODE void prefix_staticfield(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+    CodeGenerator* classAnalyser = emit.getEnclosingClassCompiler();
+    if (classAnalyser == nullptr) {
         parse.parseError("Cannot use a static field outside of a class definition.");
         return;
     }
@@ -389,11 +390,11 @@ CRD_CODE void prefix_staticfield(Compiler& comp, Parser& parse, CodeGenerator& e
     Token token = parse.seePrevious();
     // If this is the first time we've seen this static field, implicitly
     // define it as a variable in the scope surrounding the class definition.
-    if (classCompiler->resolveLocal(token.start, token.length) == -1) {
-        int symbol = classCompiler->declareVariable(nullptr);
+    if (classAnalyser->resolveLocal(token.start, token.length) == -1) {
+        int symbol = classAnalyser->declareVariable(nullptr);
         // Implicitly initialize it to null.
-        classCompiler->emitOp(Opcode::NIL);
-        classCompiler->defineVariable(symbol);
+        classAnalyser->emitOp(Opcode::NIL);
+        classAnalyser->defineVariable(symbol);
     }
     // It definitely exists now, so resolve it properly. This is different from
     // the above resolveLocal() call because we may have already closed over it
@@ -410,7 +411,7 @@ CRD_CODE void prefix_staticfield(Compiler& comp, Parser& parse, CodeGenerator& e
 }
 
 // Compiles a variable name or method call with an implicit receiver.
-CRD_CODE void prefix_name(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     // Look for the name in the scope chain up to the nearest enclosing method.
     Token token = parse.seePrevious();
     Variable variable(emit, token.start, token.length);
@@ -439,7 +440,7 @@ CRD_CODE void prefix_name(Compiler& comp, Parser& parse, CodeGenerator& emit, Gr
     if (variable.getIndex() == -1) {
         // Implicitly define a module-level variable in
         // the hopes that we get a real definition later.
-        variable.setIndex(emit.getModule()->declareVariable(comp.obj, token.start, token.length, token.line));
+        variable.setIndex(emit.getModule()->declareVariable(comp.getEnvironment(), token.start, token.length, token.line));
         if (variable.getIndex() == -2) parse.parseError("Too many module variables defined.");
     }
     // If there's an "=" after a bare name, it's a variable assignment.
@@ -454,7 +455,7 @@ CRD_CODE void prefix_name(Compiler& comp, Parser& parse, CodeGenerator& emit, Gr
 }
 
 // Compiles a method signature for a named method or setter.
-CRD_CODE void signature_name(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& signature) {
+CRD_CODE void signature_name(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& signature) {
     signature.setType(SignatureType::GETTER);
     // If it's a setter, it can't also have a parameter list.
     if (signature.maybeSetter()) return;
@@ -477,7 +478,7 @@ CRD_CODE void signature_name(Compiler& comp, Parser& parse, CodeGenerator& emit,
 //     "a %(b + c) d"
 // is compiled roughly like:
 //     ["a ", b + c, " d"].join()
-CRD_CODE static void stringInterpolation(Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
+CRD_CODE static void stringInterpolation(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     // Instantiate a new list.
     emit.loadCoreVariable("List");
     emit.callMethod(0, "new()", 5);
@@ -485,7 +486,7 @@ CRD_CODE static void stringInterpolation(Compiler& comp, Parser& parse, CodeGene
         // The opening string part.
         const char* val = (const char*) std::get<LexValue::str_type>(parse.seePrevious().value.value).data();
         int len = (int) std::get<LexValue::str_type>(parse.seePrevious().value.value).length();
-        emit.emitConstant(OBJ_VAL(ObjString::create(comp.obj, val, len)));
+        emit.emitConstant(OBJ_VAL(ObjString::create(comp.getEnvironment(), val, len)));
         emit.callMethod(1, "addCore_(_)", 11);
         // The interpolated expression.
         parse.ignoreNewlines();
@@ -497,7 +498,7 @@ CRD_CODE static void stringInterpolation(Compiler& comp, Parser& parse, CodeGene
     parse.consume(TokenType::STRING, "Expect end of string interpolation.");
     const char* val = (const char*) std::get<LexValue::str_type>(parse.seePrevious().value.value).data();
     int len = (int) std::get<LexValue::str_type>(parse.seePrevious().value.value).length();
-    emit.emitConstant(OBJ_VAL(ObjString::create(comp.obj, val, len)));
+    emit.emitConstant(OBJ_VAL(ObjString::create(comp.getEnvironment(), val, len)));
     emit.callMethod(1, "addCore_(_)", 11);
     // The list of interpolated parts.
     emit.callMethod(0, "join()", 6);
@@ -527,11 +528,11 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
         /* TokenType::LEFT_PAREN    */ makePrefix(prefix_grouping),
         /* TokenType::RIGHT_PAREN   */ GrammarRule(),
         /* TokenType::LEFT_BRACKET  */ GrammarRule(
-            [](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_listmap(comp, parse, emit, rule, canAssign, true); }, 
+            [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_listmap(comp, parse, emit, rule, canAssign, true); }, 
                 infix_listmap, signature_listmap, Precedence::CALL, nullptr),
         /* TokenType::RIGHT_BRACKET */ GrammarRule(),
         /* TokenType::LEFT_BRACE    */ makePrefix(
-            [](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_listmap(comp, parse, emit, rule, canAssign, false); }
+            [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_listmap(comp, parse, emit, rule, canAssign, false); }
         ),
         /* TokenType::RIGHT_BRACE   */ GrammarRule(),
         /* TokenType::COLON         */ GrammarRule(),
@@ -548,10 +549,10 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
         /* TokenType::LTLT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, "<<"),
         /* TokenType::GTGT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, ">>"),
         /* TokenType::PIPE          */ makeInfixOperator(Precedence::BITWISE_OR, "|"),
-        /* TokenType::PIPEPIPE      */ makeInfix(Precedence::LOGICAL_OR, [](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::OR); }),
+        /* TokenType::PIPEPIPE      */ makeInfix(Precedence::LOGICAL_OR, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::OR); }),
         /* TokenType::CARET         */ makeInfixOperator(Precedence::BITWISE_XOR, "^"),
         /* TokenType::AMP           */ makeInfixOperator(Precedence::BITWISE_AND, "&"),
-        /* TokenType::AMPAMP        */ makeInfix(Precedence::LOGICAL_AND, [](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::AND); }),
+        /* TokenType::AMPAMP        */ makeInfix(Precedence::LOGICAL_AND, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::AND); }),
         /* TokenType::BANG          */ makePrefixOperator("!"),
         /* TokenType::TILDE         */ makePrefixOperator("~"),
         /* TokenType::QUESTION      */ makeInfix(Precedence::ASSIGNMENT, infix_conditional),
@@ -567,7 +568,7 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
         /* TokenType::CLASS         */ GrammarRule(),
         /* TokenType::CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, Precedence::NONE, nullptr),
         /* TokenType::ELSE          */ GrammarRule(),
-        /* TokenType::FALSE         */ makePrefix([](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::FALSE); }),
+        /* TokenType::FALSE         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::FALSE); }),
         /* TokenType::FOR           */ GrammarRule(),
         /* TokenType::FOREIGN       */ GrammarRule(),
         /* TokenType::IF            */ GrammarRule(),
@@ -575,19 +576,19 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
         /* TokenType::AS            */ GrammarRule(),
         /* TokenType::IN            */ GrammarRule(),
         /* TokenType::IS            */ makeInfixOperator(Precedence::IS, "is"),
-        /* TokenType::NULL          */ makePrefix([](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::NIL); }),
+        /* TokenType::NULL          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::NIL); }),
         /* TokenType::RETURN        */ GrammarRule(),
         /* TokenType::STATIC        */ GrammarRule(),
-        /* TokenType::SUPER         */ makePrefix([](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, true); }),
-        /* TokenType::THIS          */ makePrefix([](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, false); }),
-        /* TokenType::TRUE          */ makePrefix([](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::TRUE); }),
+        /* TokenType::SUPER         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, true); }),
+        /* TokenType::THIS          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, false); }),
+        /* TokenType::TRUE          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::TRUE); }),
         /* TokenType::VAR           */ GrammarRule(),
         /* TokenType::WHILE         */ GrammarRule(),
         /* TokenType::FIELD         */ makePrefix(prefix_field),
         /* TokenType::STATIC_FIELD  */ makePrefix(prefix_staticfield),
         /* TokenType::NAME          */ GrammarRule(prefix_name, nullptr, signature_name, Precedence::NONE, nullptr),
-        /* TokenType::NUMBER        */ makePrefix([](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
-        /* TokenType::STRING        */ makePrefix([](Compiler& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
+        /* TokenType::NUMBER        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
+        /* TokenType::STRING        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
         /* TokenType::LINE          */ GrammarRule(),
         /* TokenType::INTERPOLATION */ makePrefix(stringInterpolation),
         /* TokenType::ERROR         */ GrammarRule(),
@@ -598,7 +599,7 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
  ************************************************************************
 */
 
-CRD_CODE Statement::Statement(Compiler& compiler, Parser& parser, CodeGenerator& emit) : m_compiler(compiler), m_parser(parser), m_emit(emit) {}
+CRD_CODE Statement::Statement(Analyser& compiler, Parser& parser, CodeGenerator& emit) : m_compiler(compiler), m_parser(parser), m_emit(emit) {}
 
 CRD_CODE void IfStatement::compile() {
     // Compile the condition.
@@ -621,7 +622,7 @@ CRD_CODE void IfStatement::compile() {
     else this->m_emit.patchJump(ifJump);
 }
 
-CRD_CODE Loop::Loop(Compiler& compiler, Parser& parser, CodeGenerator& emit): Statement(compiler, parser, emit) {}
+CRD_CODE Loop::Loop(Analyser& compiler, Parser& parser, CodeGenerator& emit): Statement(compiler, parser, emit) {}
 
 CRD_CODE void Loop::startLoop() {
     this->m_enclosing = this->m_compiler.getLoop();
@@ -732,7 +733,7 @@ CRD_CODE void ImportDefinition::compile() {
     this->m_parser.consume(TokenType::STRING, "Expect a string after 'import'.");
     const char* module = (const char*) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).data();
     int len = (int) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).length();
-    int moduleConstant = this->m_emit.addConstant(OBJ_VAL(ObjString::create(this->m_compiler.obj, module, len)));
+    int moduleConstant = this->m_emit.addConstant(OBJ_VAL(ObjString::create(this->m_compiler.getEnvironment(), module, len)));
     // Load the module.
     this->m_emit.emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
     // Discard the unused result value from calling the module body's closure.
@@ -747,7 +748,7 @@ CRD_CODE void ImportDefinition::compile() {
         // in order to reference it in the import later
         Token& sourceVariableToken = this->m_parser.seePrevious();
         // Define a string constant for the original variable name.
-        Value obj = ObjString::create(this->m_compiler.obj, sourceVariableToken.start, sourceVariableToken.length);
+        Value obj = ObjString::create(this->m_compiler.getEnvironment(), sourceVariableToken.start, sourceVariableToken.length);
         int sourceVariableConstant = this->m_emit.addConstant(obj);
         // Store the symbol we care about for the variable
         int slot = -1;
@@ -774,7 +775,7 @@ CRD_CODE void ClassDefinition::compile() {
     classVariable.setScope(this->m_emit.getScopeDepth() == -1 ? Scope::MODULE : Scope::LOCAL);
     classVariable.setIndex(this->m_emit.declareNamedVariable());
     // Create shared class name value
-    Value obj = ObjString::create(this->m_compiler.obj, this->m_parser.seePrevious().start, this->m_parser.seePrevious().length);
+    Value obj = ObjString::create(this->m_compiler.getEnvironment(), this->m_parser.seePrevious().start, this->m_parser.seePrevious().length);
     // Make a string constant for the name.
     this->m_emit.emitConstant(obj);
     // Load the superclass (if there is one).
@@ -820,23 +821,23 @@ CRD_CODE void ClassDefinition::compile() {
     // Update the class with the number of fields.
     if (!this->m_isForeign) this->m_emit.updateForeignClass(numFieldsInstruction, classInfo.fields.count);
     // Clear symbol tables for tracking field and method names.
-    classInfo.fields.clear(this->m_compiler.obj);
-    classInfo.methods.clear(this->m_compiler.obj);
-    classInfo.staticMethods.clear(this->m_compiler.obj);
+    classInfo.fields.clear(this->m_compiler.getEnvironment());
+    classInfo.methods.clear(this->m_compiler.getEnvironment());
+    classInfo.staticMethods.clear(this->m_compiler.getEnvironment());
     m_emit.setEnclosingClass(nullptr);
     this->m_emit.popScope();
 }
 
 CRD_CODE void ClassDefinition::createConstructor(Signature& signature, int initializerSymbol) {
-    Compiler methodCompiler(this->m_compiler.obj, true, &this->m_emit, &this->m_parser);
-    // methodCompiler.init();
+    Analyser methodAnalyser(this->m_compiler.getEnvironment(), true, &this->m_emit, &this->m_parser);
+    // methodAnalyser.init();
     // Allocate the instance.
-    methodCompiler.getEmitter().emitOp(this->m_emit.getEnclosingClass()->isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
+    methodAnalyser.getEmitter().emitOp(this->m_emit.getEnclosingClass()->isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
     // Run its initializer.
-    methodCompiler.getEmitter().emitShortArg((Opcode)(static_cast<u8>(Opcode::CALL_0) + signature.getArity()), initializerSymbol);
+    methodAnalyser.getEmitter().emitShortArg((Opcode)(static_cast<u8>(Opcode::CALL_0) + signature.getArity()), initializerSymbol);
     // Return the instance.
-    methodCompiler.getEmitter().emitOp(Opcode::RETURN);
-    methodCompiler.emit.finalizeCompilation("", 0);
+    methodAnalyser.getEmitter().emitOp(Opcode::RETURN);
+    methodAnalyser.getEmitter().finalizeCompilation("", 0);
 }
 
 CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int methodSymbol) {
@@ -865,7 +866,7 @@ CRD_CODE int ClassDefinition::declareMethod(Signature& signature, std::string_vi
             break;
         }
     }
-    methods->write(this->m_compiler.obj, symbol);
+    methods->write(this->m_compiler.getEnvironment(), symbol);
     return symbol;
 }
 
@@ -880,14 +881,14 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
         return false;
     }
     // Build the method signature.
-    Compiler methodCompiler(this->m_compiler.obj, true, &this->m_emit, &this->m_parser);
+    Analyser methodAnalyser(this->m_compiler.getEnvironment(), true, &this->m_emit, &this->m_parser);
     std::string_view str(this->m_parser.seePrevious().start, this->m_parser.seePrevious().length);
-    Signature signature(str, SignatureType::GETTER, 0, methodCompiler, this->m_parser, methodCompiler.emit);
+    Signature signature(str, SignatureType::GETTER, 0, methodAnalyser, this->m_parser, methodAnalyser.getEmitter());
     this->m_emit.getEnclosingClass()->signature = &signature;
-    // methodCompiler.init();
+    // methodAnalyser.init();
     // Compile the method signature.
-    signatureFn.method(methodCompiler, this->m_parser, methodCompiler.emit, signatureFn, signature);
-    methodCompiler.isInitializer = signature.getType() == SignatureType::INITIALIZER;
+    signatureFn.method(methodAnalyser, this->m_parser, methodAnalyser.getEmitter(), signatureFn, signature);
+    methodAnalyser.setInitializer(signature.getType() == SignatureType::INITIALIZER);
     if (isStatic && signature.getType() == SignatureType::INITIALIZER) {
         this->m_parser.parseError("A constructor cannot be static.");
     }
@@ -898,15 +899,15 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
     int methodSymbol = this->declareMethod(signature, fullSignature);
     if (isForeignMethod) {
         // Define a constant for the signature.
-        this->m_emit.emitConstant(ObjString::create(this->m_compiler.obj,
+        this->m_emit.emitConstant(ObjString::create(this->m_compiler.getEnvironment(),
             fullSignature.c_str(), fullSignature.length()));
         // We don't need the function we started compiling in the parameter list
         // any more.
-        methodCompiler.obj->compiler = &this->m_emit; //methodCompiler.getEmitter().getParent();
+        methodAnalyser.getEnvironment()->compiler = &this->m_emit; //methodAnalyser.getEmitter().getParent();
     } else {
         this->m_parser.consume(TokenType::LEFT_BRACE, "Expect '{' to begin method body.");
-        methodCompiler.finishBody();
-        methodCompiler.emit.finalizeCompilation(fullSignature.c_str(), fullSignature.length());
+        methodAnalyser.finishBody();
+        methodAnalyser.getEmitter().finalizeCompilation(fullSignature.c_str(), fullSignature.length());
     }
     // Define the method. For a constructor, this defines the instance
     // initializer method.

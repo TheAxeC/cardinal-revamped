@@ -12,7 +12,7 @@ namespace Cardinal {
 // at [ip] in [fn]'s bytecode.
 extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
 
-class Compiler;
+class Analyser;
 class Parser;
 class CodeGenerator;
 
@@ -41,8 +41,8 @@ enum class SignatureType {
 };
 
 struct Signature {
-    Signature(std::string_view name, SignatureType type, int arity, Compiler& p, Parser& parser, CodeGenerator& emit);
-    Signature(Compiler& p, Parser& parser, CodeGenerator& emit): m_comp(p), m_emit(emit), m_parser(parser) {}
+    Signature(std::string_view name, SignatureType type, int arity, Analyser& p, Parser& parser, CodeGenerator& emit);
+    Signature(Analyser& p, Parser& parser, CodeGenerator& emit): m_comp(p), m_emit(emit), m_parser(parser) {}
 
     void setType(SignatureType type) { m_type = type; }
     SignatureType getType() { return m_type; }
@@ -67,7 +67,7 @@ struct Signature {
     bool maybeSetter();
     // Compiles a call whose name is the previously consumed token. This includes
     // getters, method calls with arguments, and setter calls.
-    static void namedCall(Compiler& p, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction);
+    static void namedCall(Analyser& p, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction);
 
     // Gets the symbol for a method with [signature].
     int signatureSymbol();
@@ -80,7 +80,7 @@ private:
     std::string m_name = "";
     SignatureType m_type;
     int m_arity = 0;
-    Compiler& m_comp;
+    Analyser& m_comp;
     CodeGenerator& m_emit;
     Parser& m_parser;
 
@@ -131,8 +131,8 @@ enum class Precedence {
 
 struct GrammarRule;
 
-typedef void (*GrammarFn)(Compiler&, Parser&, CodeGenerator&, GrammarRule&, bool canAssign);
-typedef void (*SignatureFn)(Compiler&, Parser&, CodeGenerator&, GrammarRule&, Signature& signature);
+typedef void (*GrammarFn)(Analyser&, Parser&, CodeGenerator&, GrammarRule&, bool canAssign);
+typedef void (*SignatureFn)(Analyser&, Parser&, CodeGenerator&, GrammarRule&, Signature& signature);
 
 struct GrammarRule {
     GrammarFn prefix = nullptr;
@@ -151,17 +151,17 @@ struct GrammarRule {
 
 class Statement {
 public:
-    Statement(Compiler& compiler, Parser& parser, CodeGenerator& emit);
+    Statement(Analyser& compiler, Parser& parser, CodeGenerator& emit);
     virtual void compile() {}
 protected:
-    Compiler& m_compiler;
+    Analyser& m_compiler;
     Parser& m_parser;
     CodeGenerator& m_emit;
 };
 
 class IfStatement : public Statement {
 public:
-    IfStatement(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
+    IfStatement(Analyser& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
     void compile();
 };
 
@@ -170,7 +170,7 @@ class Loop : public Statement {
 public:
     // Marks the beginning of a loop. Keeps track of the current instruction so we
     // know what to loop back to at the end of the body.
-    Loop(Compiler& compiler, Parser& parser, CodeGenerator& emit);
+    Loop(Analyser& compiler, Parser& parser, CodeGenerator& emit);
 
     int getScopeDepth() { return m_scopeDepth; }
     int getStart() { return m_start; }
@@ -214,7 +214,7 @@ private:
 //   are redeclared each iteration.
 class WhileStatement: public Loop {
 public:
-    WhileStatement(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Loop(compiler, parser, emit) {};
+    WhileStatement(Analyser& compiler, Parser& parser, CodeGenerator& emit) : Loop(compiler, parser, emit) {};
     void compile();
 };
 
@@ -242,14 +242,14 @@ public:
 //   iterator position.
 class ForStatement: public Loop {
 public:
-    ForStatement(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Loop(compiler, parser, emit) {};
+    ForStatement(Analyser& compiler, Parser& parser, CodeGenerator& emit) : Loop(compiler, parser, emit) {};
     void compile();
 };
 
 // Compiles a "var" variable definition statement.
 class VariableDefinition : public Statement {
 public:
-    VariableDefinition(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
+    VariableDefinition(Analyser& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
     void compile();
 };
 
@@ -265,7 +265,7 @@ public:
 // * Compile the code to store that value in the variable in this scope.
 class ImportDefinition : public Statement {
 public:
-    ImportDefinition(Compiler& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
+    ImportDefinition(Analyser& compiler, Parser& parser, CodeGenerator& emit) : Statement(compiler, parser, emit) {};
     void compile();
 };
 
@@ -273,7 +273,7 @@ public:
 // consumed (along with a possibly preceding "foreign" token).
 class ClassDefinition : public Statement {
 public:
-    ClassDefinition(Compiler& compiler, Parser& parser, CodeGenerator& emit, bool isForeign) : Statement(compiler, parser, emit), m_isForeign(isForeign) {};
+    ClassDefinition(Analyser& compiler, Parser& parser, CodeGenerator& emit, bool isForeign) : Statement(compiler, parser, emit), m_isForeign(isForeign) {};
     void compile();
     // Creates a matching constructor method for an initializer with [signature]
     // and [initializerSymbol].
