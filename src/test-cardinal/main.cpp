@@ -63,7 +63,7 @@ int handle_args(int argc, const char* argv[]) {
         printf("This is a Cardinal test runner.\nUsage: cardinal_test [file]\n");
         return CRD_EX_USAGE;
     }
-    if (argc == 2 && strcmp(argv[1], "--version") == 0) {
+    if (argc == 2 && std::string(argv[1]).compare("--version") == 0) {
         printf("cardinal_test is running on Cardinal version %d\n", Cardinal::VirtualMachine::getVersion());
         return 1;
     }
@@ -94,7 +94,7 @@ Cardinal::LangResult runFile(Cardinal::VirtualMachine* vm, const char* path) {
     // can distinguish it from logical paths.
     std::filesystem::path module(path);
     module.replace_extension();
-    Cardinal::LangResult result = vm->interpret(module.c_str(), source.c_str());
+    Cardinal::LangResult result = vm->interpret((const char*) module.c_str(), source.c_str());
     return result;
 }
 

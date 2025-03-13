@@ -1,6 +1,7 @@
 #include "parser.h"
 
 #include <format>
+#include <cstring>
 
 namespace Cardinal {
 
@@ -106,7 +107,7 @@ CRD_CODE void Lexer::printError(int line, std::string_view str) {
     if (!this->m_printErrors) return;
     // Only report errors if there is a ErrorFn to handle them.
     if (this->m_errorFn == NULL) return;
-    this->m_errorFn(LangResult::COMPILE_ERROR, this->m_name.cbegin(), line, str.cbegin());
+    this->m_errorFn(LangResult::COMPILE_ERROR, this->m_name.data(), line, str.data());
 }
 
 CRD_CODE void Lexer::lexError(std::string_view mes) {

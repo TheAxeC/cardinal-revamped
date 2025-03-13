@@ -346,8 +346,8 @@ namespace Cardinal {
                 fn->constants.clear(vm);
                 fn->code.clear(vm);
                 fn->debug->sourceLines.clear(vm);
-                vm->deallocate<FnDebug>(fn->debug);
                 vm->deallocate<char>(fn->debug->name);
+                vm->deallocate<FnDebug>(fn->debug);
                 break;
             }
             case ObjType::OBJ_FOREIGN:

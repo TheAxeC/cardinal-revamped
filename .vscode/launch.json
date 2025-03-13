@@ -10,11 +10,11 @@
             "request": "launch",
             "program": "${workspaceFolder}/bin/cardinal_test-d.exe",
             // "preLaunchTask": "Build Everything",
-            "args": ["../utils/test.wren"],
+            "args": ["../utils/test.sig"],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}/bin/",
             "environment": [],
-            "console":"newExternalWindow",
+            // "console":"newExternalWindow",
         },
         {
             "name": "(Linux) Launch",

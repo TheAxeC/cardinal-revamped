@@ -1,2 +1,1 @@
-Fn.new {|a| a}.arity // expect: 1
-Fn.new {|a, b| a}.arity // expect: 2
+[1, 2, 3].each("string") // expect runtime error: String does not implement 'call(_)'.
