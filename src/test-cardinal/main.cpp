@@ -94,7 +94,8 @@ Cardinal::LangResult runFile(Cardinal::VirtualMachine* vm, const char* path) {
     // can distinguish it from logical paths.
     std::filesystem::path module(path);
     module.replace_extension();
-    Cardinal::LangResult result = vm->interpret((const char*) module.c_str(), source.c_str());
+    std::string path_string{module.string()};
+    Cardinal::LangResult result = vm->interpret(path_string.c_str(), source.c_str());
     return result;
 }
 
