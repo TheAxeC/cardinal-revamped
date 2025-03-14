@@ -358,7 +358,13 @@ CRD_CODE void prefix_field(Analyser& comp, Parser& parse, CodeGenerator& emit, G
     else if (enclosingClass->inStatic) parse.parseError("Cannot use an instance field in a static method.");
     else {
         // Look up the field, or implicitly define it.
-        field = enclosingClass->fields.ensure(comp.getEnvironment(), parse.seePrevious().start, parse.seePrevious().length);
+        auto it = std::find(enclosingClass->fields.begin(), enclosingClass->fields.end(), std::string_view(parse.seePrevious().start, parse.seePrevious().length));
+        if (it != enclosingClass->fields.end()) field = it - enclosingClass->fields.begin();
+        else {
+            enclosingClass->fields.emplace_back(std::string_view(parse.seePrevious().start, parse.seePrevious().length));
+            field = enclosingClass->fields.size() - 1;
+        }
+
         if (field >= ObjClass::MAX_FIELDS) parse.parseError(std::format("A class can only have {} fields.", ObjClass::MAX_FIELDS));
     }
     // If there's an "=" after a field name, it's an assignment.
@@ -804,10 +810,7 @@ CRD_CODE void ClassDefinition::compile() {
     // them to slots starting at zero. When the method is bound to the class, the
     // bytecode will be adjusted by [bindMethod] to take inherited fields
     // into account.
-    classInfo.fields.init();
     // Set up symbol buffers to track duplicate static and instance methods.
-    classInfo.methods.init();
-    classInfo.staticMethods.init();
     m_emit.setEnclosingClass(&classInfo);
     // Compile the method definitions.
     this->m_parser.consume(TokenType::LEFT_BRACE, "Expect '{' after class declaration.");
@@ -819,11 +822,8 @@ CRD_CODE void ClassDefinition::compile() {
         this->m_parser.consumeLine("Expect newline after definition in class.");
     }
     // Update the class with the number of fields.
-    if (!this->m_isForeign) this->m_emit.updateForeignClass(numFieldsInstruction, classInfo.fields.count);
+    if (!this->m_isForeign) this->m_emit.updateForeignClass(numFieldsInstruction, classInfo.fields.size());
     // Clear symbol tables for tracking field and method names.
-    classInfo.fields.clear(this->m_compiler.getEnvironment());
-    classInfo.methods.clear(this->m_compiler.getEnvironment());
-    classInfo.staticMethods.clear(this->m_compiler.getEnvironment());
     m_emit.setEnclosingClass(nullptr);
     this->m_emit.popScope();
 }
@@ -856,17 +856,17 @@ CRD_CODE int ClassDefinition::declareMethod(Signature& signature, std::string_vi
     int symbol = signature.signatureSymbol();
     // See if the class has already declared method with this signature.
     ClassInfo* classInfo = m_emit.getEnclosingClass();
-    Buffer<int>* methods = classInfo->inStatic
+    std::vector<int>* methods = classInfo->inStatic
                                ? &classInfo->staticMethods
                                : &classInfo->methods;
-    for (int i = 0; i < methods->count; i++) {
-        if (methods->data[i] == symbol) {
+    for (int i = 0; i < methods->size(); i++) {
+        if (methods->at(i) == symbol) {
             const char* staticPrefix = classInfo->inStatic ? "static " : "";
             this->m_parser.parseError(std::format("Class {} already defines a {}method '{}'.", (const char*) classInfo->name->value, staticPrefix, name));
             break;
         }
     }
-    methods->write(this->m_compiler.getEnvironment(), symbol);
+    methods->push_back(symbol);
     return symbol;
 }
 

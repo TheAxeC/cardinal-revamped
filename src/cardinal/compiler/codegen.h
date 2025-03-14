@@ -37,11 +37,11 @@ struct ClassInfo {
     // The name of the class.
     ObjString* name;
     // Symbol table for the fields of the class.
-    SymbolTable fields;
+    std::vector<std::string> fields;
     // Symbols for the methods defined by the class. Used to detect duplicate
     // method definitions.
-    Buffer<int> methods;
-    Buffer<int> staticMethods;
+    std::vector<int> methods;
+    std::vector<int> staticMethods;
     // True if the class being compiled is a foreign class.
     bool isForeign;
     // True if the current method being compiled is static.
@@ -158,7 +158,7 @@ public:
 
     CodeGenerator* getEnclosingClassCompiler();
 
-    u32 ensureMethodName(std::string_view name) { return this->m_obj.methodNames.ensure(&this->m_obj, name.data(), name.length()); }
+    u32 ensureMethodName(std::string_view name) { return this->m_obj.ensureMethodName(name); }
 
     bool insideMethod(ClassInfo* info) { return this->m_parent != nullptr && this->m_parent->m_enclosingClass == info; }
 

@@ -65,7 +65,20 @@ struct Interpreter {
 
     // There is a single global symbol table for all method names on all classes.
     // Method calls are dispatched directly by index in this table.
-    SymbolTable methodNames;
+    std::vector<std::string> methodNames;
+
+    u32 ensureMethodName(std::string_view name) {
+        auto it = std::find(methodNames.begin(), methodNames.end(), name);
+        if (it != methodNames.end()) return it - methodNames.begin();
+        methodNames.push_back(std::string(name));
+        return methodNames.size() - 1;
+    }
+
+    i32 findMethodName(std::string_view name) {
+        auto it = std::find(methodNames.begin(), methodNames.end(), name);
+        if (it != methodNames.end()) return it - methodNames.begin();
+        return -1;
+    }
 
     // The maximum number of temporary objects that can be made visible to the GC
     // at one time.

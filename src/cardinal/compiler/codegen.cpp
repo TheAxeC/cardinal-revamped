@@ -154,7 +154,7 @@ CRD_CODE void CodeGenerator::updateForeignClass(int numFieldsInstruction, u8 cnt
 }
 
 CRD_CODE void CodeGenerator::callMethod(int numArgs, const char* name, int length) {
-    int symbol = this->m_obj.methodNames.ensure(&this->m_obj, name, length);
+    int symbol = this->m_obj.ensureMethodName(std::string_view(name, length));
     this->emitShortArg((Opcode)((u8)Opcode::CALL_0 + numArgs), symbol);
 }
 

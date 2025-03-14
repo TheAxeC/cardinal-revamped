@@ -8,6 +8,22 @@
 #include "vm.h"
 
 namespace Cardinal {
+
+static inline bool isLocalName(const char* name) {
+    return name[0] >= 'a' && name[0] <= 'z';
+}
+
+static inline int powerOf2Ceil(int n) {
+    n--;
+    n |= n >> 1;
+    n |= n >> 2;
+    n |= n >> 4;
+    n |= n >> 8;
+    n |= n >> 16;
+    n++;
+    return n;
+}
+
 /**********************************************************
  * VALUE
  **********************************************************
@@ -425,7 +441,7 @@ CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t
         this->variables.data[symbol] = value;
         // If this was a localname we want to error if it was
         // referenced before this definition.
-        if (Utils::isLocalName(name)) symbol = -3;
+        if (isLocalName(name)) symbol = -3;
     } else {
         // Already explicitly declared.
         symbol = -1;
@@ -520,7 +536,7 @@ CRD_CODE ObjFiber* ObjFiber::create(Interpreter* vm, ObjClosure* closure) {
     // Add one slot for the unused implicit receiver slot that the compiler
     // assumes all functions have.
     int stackCapacity = closure == NULL ? 1
-                            : Utils::powerOf2Ceil(closure->fn->maxSlots + 1);
+                            : powerOf2Ceil(closure->fn->maxSlots + 1);
     Value* stack = vm->allocateArray<Value>(stackCapacity);
     ObjFiber* fiber = vm->allocate<ObjFiber>();
     fiber->obj.init(vm, ObjType::OBJ_FIBER, vm->fiberClass);
@@ -546,7 +562,7 @@ CRD_CODE ObjFiber* ObjFiber::create(Interpreter* vm, ObjClosure* closure) {
 
 CRD_CODE void ObjFiber::ensureStack(Interpreter* vm, int needed) {
     if (this->stackCapacity >= needed) return;
-    int capacity = Utils::powerOf2Ceil(needed);
+    int capacity = powerOf2Ceil(needed);
     Value* oldStack = this->stack;
     this->stack = (Value*)vm->reallocate(this->stack,
                                         sizeof(Value) * this->stackCapacity,
@@ -692,7 +708,7 @@ CRD_CODE ObjForeign* ObjForeign::create(Interpreter* vm, ObjClass* classObj, siz
 }
 
 CRD_CODE void ObjForeign::freeForeign(Interpreter* vm) {
-    int symbol = vm->methodNames.find("<finalize>", 10);
+    int symbol = vm->findMethodName("<finalize>");
     ASSERT(symbol != -1, "Should have defined <finalize> symbol.");
     // If there are no finalizers, don't finalize it.
     if (symbol == -1) return;

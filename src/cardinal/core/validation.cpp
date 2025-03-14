@@ -65,8 +65,7 @@ CRD_CODE bool Validation::validateString(PrimitiveInterface* vm, Value arg, cons
     return false;
 }
 
-CRD_CODE u32 Validation::calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length,
-                   int* step) {
+CRD_CODE u32 Validation::calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length, int* step) {
     *step = 0;
     // Edge case: an empty range is allowed at the end of a sequence. This way,
     // list[0..-1] and list[0...list.count] can be used to copy a list even when

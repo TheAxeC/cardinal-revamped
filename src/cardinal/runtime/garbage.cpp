@@ -100,7 +100,7 @@ CRD_CODE void GarbageCollector::grayRootObjects(Interpreter* vm) {
     // Any object the compiler is using (if there is one).
     if (vm->compiler != nullptr) this->markCompiler(vm);
     // Method names.
-    vm->methodNames.blacken(vm);
+    // vm->methodNames.blacken(vm);
 }
 
 CRD_CODE void GarbageCollector::whiteOrFreeObjects(Interpreter* vm) {
@@ -373,9 +373,9 @@ CRD_CODE void GarbageCollector::markCompiler(Interpreter* vm) {
     do {
         this->grayObj(vm, (Obj*)compiler->m_fn);
         this->grayObj(vm, (Obj*)compiler->m_constants);
-        if (compiler->getEnclosingClass() != NULL) {
-            compiler->getEnclosingClass()->fields.blacken(vm);
-        }
+        // if (compiler->getEnclosingClass() != NULL) {
+            // compiler->getEnclosingClass()->fields.blacken(vm);
+        // }
         compiler = compiler->m_parent;
     } while (compiler != NULL);
 }

@@ -159,7 +159,7 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
             int numArgs = bytecode[i - 1] - (u8)Opcode::CALL_0;
             int symbol = READ_SHORT();
             std::cout << std::format("CALL_{:<11d} {:5d} '{}'\n", numArgs, symbol,
-                (const char*) vm->methodNames.data[symbol]->value);
+                vm->methodNames[symbol]);
             break;
         }
         case Opcode::SUPER_0:
@@ -183,7 +183,7 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
             int symbol = READ_SHORT();
             int superclass = READ_SHORT();
             std::cout << std::format("SUPER_{:<10d} {:5d} '{}' {:5d}\n", numArgs, symbol,
-                (const char*) vm->methodNames.data[symbol]->value, superclass);
+                vm->methodNames[symbol], superclass);
             break;
         }
         case Opcode::JUMP: {
@@ -240,13 +240,13 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
         case Opcode::METHOD_INSTANCE: {
             int symbol = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} '{}'\n", "METHOD_INSTANCE", symbol,
-                (const char*) vm->methodNames.data[symbol]->value);
+                vm->methodNames[symbol]);
             break;
         }
         case Opcode::METHOD_STATIC: {
             int symbol = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} '{}'\n", "METHOD_STATIC", symbol,
-                (const char*) vm->methodNames.data[symbol]->value);
+                vm->methodNames[symbol]);
             break;
         }
         case Opcode::END_MODULE:

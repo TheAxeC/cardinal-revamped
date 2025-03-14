@@ -48,7 +48,7 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Interpreter* vm): m_vm(vm) {
 }
 
 CRD_CODE void CoreFunctionality::registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type) {
-    int symbol = this->m_vm->methodNames.ensure(this->m_vm, name, strlen(name));
+    int symbol = this->m_vm->ensureMethodName(name);
     Method method;
     method.type = type;
     method.as.primitive = func;

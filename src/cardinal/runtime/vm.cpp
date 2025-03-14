@@ -45,7 +45,7 @@ CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
         this->vm->config.moduleLoader = new (reallocate(NULL, sizeof(DefaultModuleLoader), userData)) DefaultModuleLoader(); ;
         this->vm->allocModuleLoader = true;
     }
-    this->vm->methodNames.init();
+    // this->vm->methodNames.init();
     this->vm->modules = ObjMap::create(vm);
     CoreFunctionality core(this->vm);
     this->vm->initialised = true;
@@ -61,7 +61,7 @@ CRD_CODE VirtualMachine::~VirtualMachine() {
     ASSERT(this->vm->handles == NULL, "All handles have not been released.");
     if (this->vm->allocModuleLoader) 
         this->vm->deallocate<DefaultModuleLoader>((DefaultModuleLoader*) this->vm->config.moduleLoader);
-    this->vm->methodNames.clear(this->vm);
+    this->vm->methodNames.clear();
     this->vm->config.reallocateFn(this->vm, 0, this->vm->config.userData);
 }
 
@@ -253,7 +253,7 @@ CRD_CODE ObjFiber* Interpreter::createFunctionCall(const char* signature) {
         }
     }
     // Add the signatue to the method table.
-    int method = this->methodNames.ensure(this, signature, signatureLength);
+    int method = this->ensureMethodName(std::string_view(signature, signatureLength));
     // Create a little stub function that assumes the arguments are on the stack
     // and calls the method.
     ObjFn* fn = ObjFn::create(this, nullptr, numParams + 1);
@@ -352,14 +352,14 @@ CRD_CODE void Interpreter::bindForeignClass(ObjClass* classObj, ObjModule* modul
     method.type = MethodType::METHOD_FOREIGN;
     // Add the symbol even if there is no allocator so we can ensure that the
     // symbol itself is always in the symbol table.
-    int symbol = this->methodNames.ensure(this, "<allocate>", 10);
+    int symbol = this->ensureMethodName("<allocate>");
     if (cls->classMethod.allocate != nullptr) {
         method.as.foreign = cls->classMethod.allocate;
         classObj->bindMethod(this, symbol, method);
     } 
     // Add the symbol even if there is no finalizer so we can ensure that the
     // symbol itself is always in the symbol table.
-    symbol = this->methodNames.ensure(this, "<finalize>", 10);
+    symbol = this->ensureMethodName("<finalize>");
     if (cls->classMethod.finalize != nullptr) {
         method.as.foreign = (ForeignMethodFn) cls->classMethod.finalize;
         classObj->bindMethod(this, symbol, method);
@@ -384,7 +384,7 @@ CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
 CRD_CODE void Interpreter::createForeign(Value* stack) {
     ObjClass* classObj = AS_CLASS(stack[0]);
     ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
-    int symbol = this->methodNames.find("<allocate>", 10);
+    int symbol = this->findMethodName("<allocate>");
     ASSERT(symbol != -1, "Should have defined <allocate> symbol.");
     ASSERT(classObj->methods.size() > symbol, "Class should have allocator.");
     Method* method = &classObj->methods[symbol];
@@ -699,7 +699,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 if (symbol >= classObj->methods.size() ||
                     (method = &classObj->methods[symbol])->type == MethodType::METHOD_NONE) {
                     this->fiber->error = ObjString::format(this, "@ does not implement '$'.",
-                                            OBJ_VAL(classObj->name), this->methodNames.data[symbol]->value);
+                                            OBJ_VAL(classObj->name), this->methodNames[symbol].c_str());
                     RUNTIME_ERROR();
                 }
                 switch (method->type) {

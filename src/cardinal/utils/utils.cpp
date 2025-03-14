@@ -133,11 +133,4 @@ CRD_CODE int Utils::powerOf2Ceil(int n) {
     return n;
 }
 
-CRD_CODE u32 Utils::validateIndex(u32 count, i64 value) {
-    // Negative indices count from the end.
-    if (value < 0) value = count + value;
-    // Check bounds.
-    if (value >= 0 && value < count) return (u32)value;
-    return u32_max;
-}
 } // namespace Cardinal

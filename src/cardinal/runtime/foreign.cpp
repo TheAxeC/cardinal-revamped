@@ -28,7 +28,7 @@ CRD_CODE void ForeignInterface::foreignClass(const char* module,
 
 CRD_CODE void ForeignInterface::foreignMethod(const char* module, const char* className, 
             bool isStatic, const char* signature, ForeignMethodFn func) {
-    int symbol = this->vm->methodNames.ensure(this->vm, signature, strlen(signature));
+    int symbol = this->vm->ensureMethodName(signature);
     ObjModule* mod = getCheckedModule(this->vm, module);
     mod->defineForeignMethod(this->vm, className, symbol, isStatic, func);
 }

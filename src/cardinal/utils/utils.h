@@ -12,10 +12,6 @@ public:
     // Returns the smallest power of two that is equal to or greater than [n].
     // From: http://graphics.stanford.edu/~seander/bithacks.html#RoundUpPowerOf2Float
     static int powerOf2Ceil(int n);
-    // Validates that [value] is within `[0, count)`. Also allows
-    // negative indices which map backwards from the end. Returns the valid positive
-    // index value. If invalid, returns `UINT32_MAX`.
-    static u32 validateIndex(u32 count, i64 value);
     // Returns `true` if [name] is a local variable name (starts with a lowercase
     // letter).
     static inline bool isLocalName(const char* name) {
