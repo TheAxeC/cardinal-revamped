@@ -123,11 +123,14 @@ CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
         // Implicitly copy the foreign methods defined in the code module
         if (coreModule->foreignCls) {
             module->foreignCls = ObjMap::create(this);
-            for (u32 attrIdx = 0; attrIdx < coreModule->foreignCls->capacity; attrIdx++) {
-                const MapEntry* attrEntry = &coreModule->foreignCls->entries[attrIdx];
-                if (IS_UNDEFINED(attrEntry->key)) continue;
-                module->foreignCls->set(this, attrEntry->key, attrEntry->value);
+            for(auto it = coreModule->foreignCls->map.begin(); it != coreModule->foreignCls->map.end(); it++) {
+                module->foreignCls->set(this, it->first, it->second);
             }
+            // for (u32 attrIdx = 0; attrIdx < coreModule->foreignCls->capacity; attrIdx++) {
+            //     const MapEntry* attrEntry = &coreModule->foreignCls->entries[attrIdx];
+            //     if (IS_UNDEFINED(attrEntry->key)) continue;
+            //     module->foreignCls->set(this, attrEntry->key, attrEntry->value);
+            // }
         }
     }
     return module;

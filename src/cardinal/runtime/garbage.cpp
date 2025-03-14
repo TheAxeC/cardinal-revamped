@@ -241,15 +241,19 @@ namespace Cardinal {
 
     CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
         // Mark the entries.
-        for (u32 i = 0; i < map->capacity; i++) {
-            MapEntry* entry = &map->entries[i];
-            if (IS_UNDEFINED(entry->key)) continue;
-            this->grayValue(vm, entry->key);
-            this->grayValue(vm, entry->value);
+        // for (u32 i = 0; i < map->capacity; i++) {
+        //     MapEntry* entry = &map->entries[i];
+        //     if (IS_UNDEFINED(entry->key)) continue;
+        //     this->grayValue(vm, entry->key);
+        //     this->grayValue(vm, entry->value);
+        // }
+        for (auto& pair : map->map) {
+            this->grayValue(vm, pair.first);
+            this->grayValue(vm, pair.second);
         }
         // Keep track of how much memory is still in use.
         this->m_bytesAllocated += sizeof(ObjMap);
-        this->m_bytesAllocated += sizeof(MapEntry) * map->capacity;
+        // this->m_bytesAllocated += sizeof(MapEntry) * map->capacity;
     }
 
     CRD_CODE void GarbageCollector::blackenModule(Interpreter* vm, ObjModule* module) {
@@ -378,7 +382,8 @@ namespace Cardinal {
                 ((ObjList*)obj)->elements.clear(vm);
                 break;
             case ObjType::OBJ_MAP:
-                vm->deallocate<MapEntry>(((ObjMap*)obj)->entries);
+                // vm->deallocate<MapEntry>(((ObjMap*)obj)->entries);
+                ((ObjMap*)obj)->map.clear();
                 break;
             case ObjType::OBJ_MODULE:
                 ((ObjModule*)obj)->variables.clear(vm);

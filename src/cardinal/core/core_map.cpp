@@ -40,11 +40,11 @@ CRD_CODE primitiveMap mapMethods[] = {
         return BOOL_VAL(!IS_UNDEFINED(AS_MAP(args[0])->get(args[1])));
     }},
     {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return NUM_VAL(AS_MAP(args[0])->count);
+        return NUM_VAL(AS_MAP(args[0])->map.size());
     }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = AS_MAP(args[0]);
-        if (map->count == 0) return FALSE_VAL;
+        if (map->map.size() == 0) return FALSE_VAL;
         // If we're starting the iteration, start at the first used entry.
         u32 index = 0;
         // Otherwise, start one past the last entry we stopped at.
@@ -52,16 +52,22 @@ CRD_CODE primitiveMap mapMethods[] = {
             if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
             if (AS_NUM(args[1]) < 0) return FALSE_VAL;
             index = (u32)AS_NUM(args[1]);
-            if (index >= map->capacity) return FALSE_VAL;
+            if (index >= map->map.size()-1) return FALSE_VAL;
             // Advance the iterator.
             index++;
         }
+        // auto it = map->map.begin();
+        // for(u32 i = 0; i < index; i++) {
+        //     it++;
+        // }
+        // if (it == map->map.end()) return FALSE_VAL;
+        return NUM_VAL(index);
         // Find a used entry, if any.
-        for (; index < map->capacity; index++) {
-            if (!IS_UNDEFINED(map->entries[index].key)) return NUM_VAL(index);
-        }
+        // for (; index < map->map.size(); index++) {
+        //     if (!IS_UNDEFINED(map->map[index].key)) return NUM_VAL(index);
+        // }
         // If we get here, walked all of the entries.
-        return FALSE_VAL;
+        // return FALSE_VAL;
     }},
     {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
@@ -69,23 +75,30 @@ CRD_CODE primitiveMap mapMethods[] = {
     }},
     {"keyIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = AS_MAP(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], map->capacity, "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], map->map.size(), "Iterator");
         if (index == u32_max) return NULL_VAL;
-        MapEntry* entry = &map->entries[index];
-        if (IS_UNDEFINED(entry->key)) {
-            return meth->setError("Invalid map iterator.");
+        auto it = map->map.begin();
+        for(u32 i = 0; i < index; i++) {
+            it++;
         }
-        return (entry->key);
+        if (IS_UNDEFINED(it->first)) return meth->setError("Invalid map iterator.");
+        return it->first;
+        // MapEntry* entry = &map->entries[index];
+        // if (IS_UNDEFINED(entry->key)) {
+        //     return meth->setError("Invalid map iterator.");
+        // }
+        // return (entry->key);
     }},
     {"valueIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = AS_MAP(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], map->capacity, "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], map->map.size(), "Iterator");
         if (index == u32_max) return NULL_VAL;
-        MapEntry* entry = &map->entries[index];
-        if (IS_UNDEFINED(entry->key)) {
-            return meth->setError("Invalid map iterator.");
+        auto it = map->map.begin();
+        for(u32 i = 0; i < index; i++) {
+            it++;
         }
-        return (entry->value);
+        if (IS_UNDEFINED(it->first)) return meth->setError("Invalid map iterator.");
+        return it->second;
     }}};
 
 CRD_CODE primitiveFuncList mapFuncs = {

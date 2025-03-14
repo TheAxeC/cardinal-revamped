@@ -13,8 +13,7 @@ System.print(a.iterate(1) is Num) // expect: true
 System.print(a.iterate(1) > 0) // expect: true
 System.print(a.iterate(2) is Num) // expect: true
 System.print(a.iterate(2) > 0) // expect: true
-System.print(a.iterate(3) is Num) // expect: true
-System.print(a.iterate(3) > 0) // expect: true
+System.print(a.iterate(3) is Num) // expect: false
 
 var previous = -1
 var iterator = a.iterate(null)

@@ -216,7 +216,7 @@ CRD_CODE void prefix_constant(Analyser& comp, Parser& parse, CodeGenerator& emit
     else if (prev.type == TokenType::STRING) {
         const char* str = std::get<LexValue::str_type>(prev.value.value).data();
         int len = std::get<LexValue::str_type>(prev.value.value).length();
-        emit.emitConstant(OBJ_VAL(ObjString::create(comp.getEnvironment(), str, len)));
+        emit.emitConstant(ObjString::create(comp.getEnvironment(), str, len));
     }
     else emit.emitOp(code);
 }
@@ -486,7 +486,7 @@ CRD_CODE static void stringInterpolation(Analyser& comp, Parser& parse, CodeGene
         // The opening string part.
         const char* val = (const char*) std::get<LexValue::str_type>(parse.seePrevious().value.value).data();
         int len = (int) std::get<LexValue::str_type>(parse.seePrevious().value.value).length();
-        emit.emitConstant(OBJ_VAL(ObjString::create(comp.getEnvironment(), val, len)));
+        emit.emitConstant(ObjString::create(comp.getEnvironment(), val, len));
         emit.callMethod(1, "addCore_(_)", 11);
         // The interpolated expression.
         parse.ignoreNewlines();
@@ -498,7 +498,7 @@ CRD_CODE static void stringInterpolation(Analyser& comp, Parser& parse, CodeGene
     parse.consume(TokenType::STRING, "Expect end of string interpolation.");
     const char* val = (const char*) std::get<LexValue::str_type>(parse.seePrevious().value.value).data();
     int len = (int) std::get<LexValue::str_type>(parse.seePrevious().value.value).length();
-    emit.emitConstant(OBJ_VAL(ObjString::create(comp.getEnvironment(), val, len)));
+    emit.emitConstant(ObjString::create(comp.getEnvironment(), val, len));
     emit.callMethod(1, "addCore_(_)", 11);
     // The list of interpolated parts.
     emit.callMethod(0, "join()", 6);
@@ -733,7 +733,7 @@ CRD_CODE void ImportDefinition::compile() {
     this->m_parser.consume(TokenType::STRING, "Expect a string after 'import'.");
     const char* module = (const char*) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).data();
     int len = (int) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).length();
-    int moduleConstant = this->m_emit.addConstant(OBJ_VAL(ObjString::create(this->m_compiler.getEnvironment(), module, len)));
+    int moduleConstant = this->m_emit.addConstant(ObjString::create(this->m_compiler.getEnvironment(), module, len));
     // Load the module.
     this->m_emit.emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
     // Discard the unused result value from calling the module body's closure.

@@ -5,6 +5,8 @@
 #include "common.h"
 #include "utils/utils.h"
 
+#include <unordered_map>
+
 namespace Cardinal {
 
 // This defines the built-in types and their core representations in memory.
@@ -868,6 +870,23 @@ struct MapEntry {
     Value value;
 };
 
+u32 hashValue(Value value);
+
+struct HashClass {
+    // noexcept is recommended, but not required
+    std::size_t operator()(const Value& s) const /*noexcept*/ {
+        return hashValue(s);
+    }
+};
+
+struct KeyEqual
+{
+    bool operator()(const Value& lhs, const Value& rhs) const
+    {
+        return ValueUtils::valuesEqual(lhs, rhs);
+    }
+};
+
 // A hash table mapping keys to values.
 //
 // We use something very simple: open addressing with linear probing. The hash
@@ -887,12 +906,9 @@ struct MapEntry {
 // When the array gets resized, all tombstones are discarded.
 struct ObjMap {
     Obj obj;
-    // The number of entries allocated.
-    u32 capacity;
-    // The number of entries in the map.
-    u32 count;
-    // Pointer to a contiguous array of [capacity] entries.
-    MapEntry* entries;
+    
+    std::unordered_map<Value, Value, HashClass, KeyEqual> map;
+
     // Creates a new empty map.
     static ObjMap* create(Interpreter* vm);
     // Validates that [arg] is a valid object for use as a map key. Returns true if
@@ -911,29 +927,6 @@ struct ObjMap {
     // Removes [key] from [map], if present. Returns the value for the key if found
     // or `NULL_VAL` otherwise.
     Value removeKey(Interpreter* vm, Value key);
-    // The rate at which a collection's capacity grows when the size exceeds the
-    // current capacity. The new capacity will be determined by *multiplying* the
-    // old capacity by this. Growing geometrically is necessary to ensure that
-    // adding to a collection has O(1) amortized complexity.
-    static const int GROW_FACTOR = 2;
-    // The initial (and minimum) capacity of a non-empty list or map object.
-    static const int MIN_CAPACITY = 16;
-    // The maximum percentage of map entries that can be filled before the map is
-    // grown. A lower load takes more memory but reduces collisions which makes
-    // lookup faster.
-    static const int MAP_LOAD_PERCENT = 75;
-private:
-    // Updates [map]'s entry array to [capacity].
-    void resizeMap(Interpreter* vm, u32 capacity);
-    // Inserts [key] and [value] in the array of [entries] with the given
-    // [capacity].
-    // Returns `true` if this is the first time [key] was added to the map.
-    bool insertEntry(Value key, Value value);
-    // Looks for an entry with [key] in an array of [capacity] [entries].
-    // If found, sets [result] to point to it and returns `true`. Otherwise,
-    // returns `false` and points [result] to the entry where the key/value pair
-    // should be inserted.
-    bool findEntry(Value key, MapEntry** result);
 };
 
 /**********************************************************

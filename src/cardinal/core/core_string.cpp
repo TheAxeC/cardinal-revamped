@@ -81,6 +81,14 @@ CRD_CODE primitiveMap stringMethods[] = {
         u32 index = string->find(search, start);
         return NUM_VAL(index == u32_max ? -1 : (int)index);
     }},
+    {"hash", [](PrimitiveInterface* meth, Value* args) -> Value {
+        ObjString* string = AS_STRING(args[0]);
+        if (string->hash == 0) {
+            string->hashString();
+        }
+        return NUM_VAL(string->hash);
+
+    }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
         // If we're starting the iteration, return the first index.

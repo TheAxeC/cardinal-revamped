@@ -59,7 +59,7 @@ static u32 hashObject(Obj* object) {
 
 // Generates a hash code for [value], which must be one of the built-in
 // immutable types: null, bool, class, num, range, or string.
-static u32 hashValue(Value value) {
+u32 hashValue(Value value) {
 #if NAN_TAGGING
     if (IS_OBJ(value)) return hashObject(AS_OBJ(value));
     // Hash the raw bits of the unboxed value.
@@ -787,143 +787,32 @@ CRD_CODE Value ObjList::removeAt(Interpreter* vm, u32 index) {
 */
 
 CRD_CODE ObjMap* ObjMap::create(Interpreter* vm) {
-    ObjMap* map = vm->allocate<ObjMap>();
+    ObjMap* map = new (vm->allocate<ObjMap>()) ObjMap();
     map->obj.init(vm, ObjType::OBJ_MAP, vm->mapClass);
-    map->capacity = 0;
-    map->count = 0;
-    map->entries = nullptr;
     return map;
 }
 
-CRD_CODE bool ObjMap::findEntry(Value key, MapEntry** result) {
-    // If there is no entry array (an empty map), we definitely won't find it.
-    if (this->capacity == 0) return false;
-    // Figure out where to insert it in the table. Use open addressing and
-    // basic linear probing.
-    u32 startIndex = hashValue(key) % this->capacity;
-    u32 index = startIndex;
-    // If we pass a tombstone and don't end up finding the key, its entry will
-    // be re-used for the insert.
-    MapEntry* tombstone = NULL;
-    // Walk the probe sequence until we've tried every slot.
-    do {
-        MapEntry* entry = &this->entries[index];
-        if (IS_UNDEFINED(entry->key)) {
-            // If we found an empty slot, the key is not in the table. If we found a
-            // slot that contains a deleted key, we have to keep looking.
-            if (IS_FALSE(entry->value)) {
-                // We found an empty slot, so we've reached the end of the probe
-                // sequence without finding the key. If we passed a tombstone, then
-                // that's where we should insert the item, otherwise, put it here at
-                // the end of the sequence.
-                *result = tombstone != NULL ? tombstone : entry;
-                return false;
-            } else {
-                // We found a tombstone. We need to keep looking in case the key is
-                // after it, but we'll use this entry as the insertion point if the
-                // key ends up not being found.
-                if (tombstone == NULL) tombstone = entry;
-            }
-        } else if (ValueUtils::valuesEqual(entry->key, key)) {
-            // We found the key.
-            *result = entry;
-            return true;
-        }
-        // Try the next slot.
-        index = (index + 1) % this->capacity;
-    } while (index != startIndex);
-    // If we get here, the table is full of tombstones. Return the first one we
-    // found.
-    ASSERT(tombstone != NULL, "Map should have tombstones or empty entries.");
-    *result = tombstone;
-    return false;
-}
-
-CRD_CODE bool ObjMap::insertEntry(Value key, Value value) {
-    ASSERT(this->entries != NULL, "Should ensure capacity before inserting.");
-    MapEntry* entry;
-    if (this->findEntry(key, &entry)) {
-        // Already present, so just replace the value.
-        entry->value = value;
-        return false;
-    } else {
-        entry->key = key;
-        entry->value = value;
-        return true;
-    }
-}
-
-CRD_CODE void ObjMap::resizeMap(Interpreter* vm, u32 capacity) {
-    // Create the new empty hash table.
-    MapEntry* entries = vm->allocateArray<MapEntry>(capacity);
-    for (u32 i = 0; i < capacity; i++) {
-        entries[i].key = UNDEFINED_VAL;
-        entries[i].value = FALSE_VAL;
-    }
-    // Re-add the existing entries.
-    MapEntry* oldentries = this->entries;
-    u32 oldcapacity = this->capacity;
-    this->entries = entries;
-    this->capacity = capacity;
-    if (oldcapacity > 0) {
-        for (u32 i = 0; i < oldcapacity; i++) {
-            MapEntry* entry = &oldentries[i];
-            // Don't copy empty entries or tombstones.
-            if (IS_UNDEFINED(entry->key)) continue;
-            this->insertEntry(entry->key, entry->value);
-        }
-    }
-    // Replace the array.
-    vm->deallocate<MapEntry>(oldentries);
-}
-
 CRD_CODE Value ObjMap::get(Value key) {
-    MapEntry* entry;
-    if (this->findEntry(key, &entry)) return entry->value;
+    auto it = this->map.find(key);
+    if (it != this->map.end()) {
+        return it->second;
+    }
     return UNDEFINED_VAL;
 }
 
 CRD_CODE void ObjMap::set(Interpreter* vm, Value key, Value value) {
-    // If the map is getting too full, make room first.
-    if (this->count + 1 > this->capacity * ObjMap::MAP_LOAD_PERCENT / 100) {
-        // Figure out the new hash table size.
-        u32 capacity = this->capacity * ObjMap::GROW_FACTOR;
-        if (capacity < ObjMap::MIN_CAPACITY) capacity = ObjMap::MIN_CAPACITY;
-        this->resizeMap(vm, capacity);
-    }
-    // A new key was added.
-    if (this->insertEntry(key, value)) this->count++;
+    this->map.insert_or_assign(key, value);
 }
 
 CRD_CODE void ObjMap::clear(Interpreter* vm) {
-    vm->deallocate<MapEntry>(this->entries);
-    this->entries = NULL;
-    this->capacity = 0;
-    this->count = 0;
+    this->map.clear();
 }
 
 CRD_CODE Value ObjMap::removeKey(Interpreter* vm, Value key) {
-    MapEntry* entry;
-    if (!this->findEntry(key, &entry)) return NULL_VAL;
-    // Remove the entry from the map. Set this value to true, which marks it as a
-    // deleted slot. When searching for a key, we will stop on empty slots, but
-    // continue past deleted slots.
-    Value value = entry->value;
-    entry->key = UNDEFINED_VAL;
-    entry->value = TRUE_VAL;
-    if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
-    this->count--;
-    // Removed the last item, so free the array.
-    if (this->count == 0) this->clear(vm);
-    else if (this->capacity > ObjMap::MIN_CAPACITY &&
-            this->count < this->capacity / ObjMap::GROW_FACTOR * ObjMap::MAP_LOAD_PERCENT / 100) {
-        u32 capacity = this->capacity / ObjMap::GROW_FACTOR;
-        if (capacity < ObjMap::MIN_CAPACITY) capacity = ObjMap::MIN_CAPACITY;
-        // The map is getting empty, so shrink the entry array back down.
-        this->resizeMap(vm, capacity);
-    }
-    if (IS_OBJ(value)) vm->popRoot();
-    return value;
+    Value res = this->get(key);
+    if (IS_UNDEFINED(res)) return NULL_VAL;
+    this->map.erase(key);
+    return res;
 }
 
 /**********************************************************
