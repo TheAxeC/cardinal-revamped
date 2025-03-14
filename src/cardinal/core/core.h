@@ -1,8 +1,18 @@
 #pragma once
 
-#include "base.h"
+#include "runtime/vm.h"
 
 namespace Cardinal {
+
+struct primitiveMap {
+    const char* name;
+    Primitive prim;
+};
+
+struct primitiveFuncList {
+    int length;
+    primitiveMap* list;
+};
 
 // This module defines the built-in classes and their primitives methods that
 // are implemented directly in C code. Some languages try to implement as much
@@ -44,11 +54,32 @@ namespace Cardinal {
 // are implemented directly in C code. Some languages try to implement as much
 // of the core module itself in the primary language instead of in the host
 // language.
-class CoreFunctionality : public CoreInterface {
+class CoreFunctionality {
 public:
     CoreFunctionality(Interpreter* vm);
 private:
     void setupClassDiagram(ObjModule* coreModule);
+
+    void initialize_core_bool();
+    void initialize_core_fiber();
+    void initialize_core_fn();
+    void initialize_core_null();
+    void initialize_core_num();
+    void initialize_core_string();
+    void initialize_core_list();
+    void initialize_core_map();
+    void initialize_core_range();
+    void initialize_core_system();
+    void initialize_core_meta();
+
+    ObjClass* setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
+    void registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type = MethodType::METHOD_PRIMITIVE);  
+    ObjClass* defineClass(const char* name);
+    ObjClass* defineFullClass(ObjClass* cls, const char* name);
+
+    Interpreter* m_vm;
+    ObjModule* m_coreModule;
+    primitiveFuncList m_empty = {0, nullptr};
 };
 
 } // namespace Cardinal
