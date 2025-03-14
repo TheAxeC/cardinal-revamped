@@ -39,22 +39,6 @@ CRD_CODE extern void defaultErrorFn(LangResult type, const char* module, int lin
         default:
             break;
     }
-    // switch (type) {
-    //     case LangResult::COMPILE_ERROR:
-    //         fprintf(stderr, "[%s line %d] %s\n", module, line, message);
-    //         break;
-
-    //     case LangResult::RUNTIME_ERROR:
-    //         fprintf(stderr, "%s\n", message);
-    //         break;
-
-    //     case LangResult::ERROR_STACK_TRACE:
-    //         fprintf(stderr, "[%s line %d] in %s\n", module, line, message);
-    //         break;
-    //     case LangResult::SUCCESS:
-    //     default:
-    //         break;
-    // }
 }
 
 CRD_CODE std::string DefaultModuleLoader::resolveModule(const char* importer, const char* name) {
