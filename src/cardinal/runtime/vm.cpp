@@ -49,6 +49,7 @@ CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
     this->vm->methodNames.init();
     this->vm->modules = ObjMap::create(vm);
     CoreFunctionality core(this->vm);
+    this->vm->initialised = true;
 }
 
 CRD_CODE VirtualMachine::~VirtualMachine() {
@@ -126,11 +127,6 @@ CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
             for(auto it = coreModule->foreignCls->map.begin(); it != coreModule->foreignCls->map.end(); it++) {
                 module->foreignCls->set(this, it->first, it->second);
             }
-            // for (u32 attrIdx = 0; attrIdx < coreModule->foreignCls->capacity; attrIdx++) {
-            //     const MapEntry* attrEntry = &coreModule->foreignCls->entries[attrIdx];
-            //     if (IS_UNDEFINED(attrEntry->key)) continue;
-            //     module->foreignCls->set(this, attrEntry->key, attrEntry->value);
-            // }
         }
     }
     return module;
@@ -499,8 +495,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         // Prints the stack and instruction before each instruction is executed.
         #define DEBUG_TRACE_INSTRUCTIONS_CODE()                            \
             do {                                                           \
-                Debug::dumpStack(fiber);                                   \
-                Debug::dumpInstruction(this, fn, (int)(ip - fn->code.data)); \
+                if (this->initialised) Debug::dumpStack(fiber);                                   \
+                if (this->initialised) Debug::dumpInstruction(this, fn, (int)(ip - fn->code.data)); \
             } while (false)
     #else
         #define DEBUG_TRACE_INSTRUCTIONS_CODE() \

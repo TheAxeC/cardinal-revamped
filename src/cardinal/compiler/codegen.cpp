@@ -77,7 +77,7 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
     }
     this->m_obj.compiler = this->m_parent;
     #if DEBUG_DUMP_COMPILED_CODE
-        Debug::dumpCode(&this->m_obj, this->m_fn);
+        if (this->m_obj.initialised) Debug::dumpCode(&this->m_obj, this->m_fn);
     #endif
     return this->m_fn;
 }

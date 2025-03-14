@@ -37,6 +37,8 @@ struct Interpreter {
     ObjClass* rangeClass;
     ObjClass* stringClass;
 
+    bool initialised = false;
+
     // The fiber that is currently running.
     ObjFiber* fiber = nullptr;
 
