@@ -35,6 +35,7 @@ def runMake(config, make):
     Run make to build the project.
     """
     print("Run make...")
+    retcode = 0
     for c in config:
         if c not in make_config:
             print("\tInvalid configuration: '" + c + "'. Possible values are: " + str(make_config) + ".")
@@ -44,10 +45,11 @@ def runMake(config, make):
             print("\tRunning make command '" + m + "'...")
             if m in (make_build_groups + make_build):
                 print("=========================================")
-                call(["make", "-C", make_dir, m, "config=" + c])
+                retcode += call(["make", "-C", make_dir, m, "config=" + c])
                 print("=========================================")
             else:
                 print("\tInvalid make target: '" + m + "'. Possible values are: " + str(make + make_build_groups) + ".")
+    return retcode
             
 def cleanMake():
     """
@@ -83,6 +85,7 @@ def main(config):
     Main function to build the project based on the given configuration.
     """
     try:
+        retcode = 0
         if config.cloc: metrics.printMetrics()
         if config.todo: metrics.printTodos()
         if (config.premake or config.build): 
@@ -91,7 +94,10 @@ def main(config):
         # Only run make for the gmake2 action
         if config.run_make or (config.build and "gmake2" in config.action):
             crd_to_c_string.convert(STD_CPP, STD_CRD)
-            runMake(config.config, config.make)
+            retcode = runMake(config.config, config.make)
+        if retcode != 0:
+            print("Quitting due to errors in the build process.")
+            return
         if config.clean: cleanMake()
         if config.run: runProject(config.run[0][0], config.run_config, config.run[0][1] if len(config.run[0]) > 1 else "")
         if config.convert: crd_to_c_string.convert(config.convert[1], config.convert[0])
