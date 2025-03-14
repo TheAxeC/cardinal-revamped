@@ -4,7 +4,7 @@
 #include <format>
 
 #if DEBUG_DUMP_COMPILED_CODE
-    #include "utils/debug.h"
+    #include "debug/debug.h"
 #endif
 
 namespace Cardinal {

@@ -12,9 +12,8 @@
 #include "default.h"
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC || DEBUG_RUNTIME_ERROR_STACK_TRACE
-    #include <ctime>
-    #include <cstdio>
-    #include "utils/debug.h"
+    #include <iostream>
+    #include "debug/debug.h"
 #endif
 
 namespace Cardinal {
@@ -152,7 +151,7 @@ CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newS
 #if DEBUG_TRACE_MEMORY
     // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
     // we need a consistent type for the format string.
-    printf("reallocate %p %lu -> %lu\n", memory, (unsigned long)oldSize, (unsigned long)newSize);
+    std::cout << "reallocate " << memory << " " << oldSize << " -> " << newSize << std::endl;
 #endif
     // If new bytes are being allocated, add them to the total count. If objects
     // are being completely deallocated, we don't track that (since we don't

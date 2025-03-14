@@ -4,9 +4,8 @@
 #include "compiler/compiler.h"
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
-    #include "utils/debug.h"
-    #include <cstdio>
-    #include <ctime>
+    #include "debug/debug.h"
+    #include <iostream>
 #endif
 
 namespace Cardinal {
@@ -45,7 +44,7 @@ namespace Cardinal {
 
     CRD_CODE void GarbageCollector::collectGarbage(Interpreter* vm) {
     #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
-        printf("-- gc --\n");
+        std::cout << "-- gc --" << std::endl;
         size_t before = this->bytesAllocated;
         double startTime = (double)clock() / CLOCKS_PER_SEC;
     #endif
@@ -73,12 +72,14 @@ namespace Cardinal {
         double elapsed = ((double)clock() / CLOCKS_PER_SEC) - startTime;
         // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
         // we need a consistent type for the format string.
-        printf("GC %lu before, %lu after (%lu collected), next at %lu. Took %.3fms.\n",
+        std::cout << std::format(
+            "GC {} before, {} after ({} collected), next at {}. Took {:.3f}ms.\n",
             (unsigned long)before,
             (unsigned long)this->bytesAllocated,
             (unsigned long)(before - this->bytesAllocated),
             (unsigned long)this->nextGC,
-            elapsed * 1000.0);
+            elapsed * 1000.0
+        );
     #endif
     }
 
@@ -294,9 +295,9 @@ namespace Cardinal {
 
     CRD_CODE void GarbageCollector::blackenObject(Interpreter* vm, Obj* obj) {
     #if DEBUG_TRACE_MEMORY
-        printf("mark ");
+        std::cout << "mark ";
         Debug::dumpValue(OBJ_VAL(obj));
-        printf(" @ %p\n", obj);
+        std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
     #endif
         // Traverse the object's fields.
         switch (obj->type) {
@@ -352,9 +353,9 @@ namespace Cardinal {
 
     CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
     #if DEBUG_TRACE_MEMORY
-        printf("free ");
+        std::cout << "free ";
         Debug::dumpValue(OBJ_VAL(obj));
-        printf(" @ %p\n", obj);
+        std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
     #endif
         switch (obj->type) {
             case ObjType::OBJ_CLASS:
