@@ -2,7 +2,7 @@
 
 #include "compiler.h"
 #include "parser.h"
-#include "value.h"
+
 
 #include <format>
 
@@ -60,7 +60,7 @@ CRD_CODE void Signature::call(Opcode instruction) {
     // superclass in a constant. So, here, we create a slot in the constant
     // table and store NULL in it. When the method is bound, we'll look up the
     // superclass then and store it in the constant slot.
-    if (instruction == Opcode::SUPER_0) this->m_emit.emitShort(this->m_emit.addConstant(Value()));
+    if (instruction == Opcode::SUPER_0) this->m_emit.emitShort(this->m_emit.addConstant(NULL_VAL));
 }
 
 CRD_CODE void Signature::methodCall(Opcode instruction) {
