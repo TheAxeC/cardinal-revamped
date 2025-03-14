@@ -6,6 +6,7 @@
 #include "utils/utils.h"
 
 #include <unordered_map>
+#include <vector>
 
 namespace Cardinal {
 
@@ -839,7 +840,7 @@ struct ObjInstance {
 struct ObjList {
     Obj obj;
     // The elements in the list.
-    Buffer<Value> elements;
+    std::vector<Value> elements;
     // Creates a new list with [numElements] elements (which are left
     // uninitialized.)
     static ObjList* create(Interpreter* vm, u32 numElements);
@@ -849,11 +850,6 @@ struct ObjList {
     Value removeAt(Interpreter* vm, u32 index);
     // Searches for [value] in [list], returns the index or -1 if not found.
     int indexOf(Interpreter* vm, Value value);
-    // The rate at which a collection's capacity grows when the size exceeds the
-    // current capacity. The new capacity will be determined by *multiplying* the
-    // old capacity by this. Growing geometrically is necessary to ensure that
-    // adding to a collection has O(1) amortized complexity.
-    static const int GROW_FACTOR = 2;
 };
 
 /**********************************************************
@@ -861,30 +857,14 @@ struct ObjList {
  **********************************************************
 */
 
-struct MapEntry {
-    // The entry's key, or UNDEFINED_VAL if the entry is not in use.
-    Value key;
-    // The value associated with the key. If the key is UNDEFINED_VAL, this will
-    // be false to indicate an open available entry or true to indicate a
-    // tombstone -- an entry that was previously in use but was then deleted.
-    Value value;
-};
-
 u32 hashValue(Value value);
 
 struct HashClass {
-    // noexcept is recommended, but not required
-    std::size_t operator()(const Value& s) const /*noexcept*/ {
-        return hashValue(s);
-    }
+    std::size_t operator()(const Value& s) const /*noexcept*/ { return hashValue(s); }
 };
 
-struct KeyEqual
-{
-    bool operator()(const Value& lhs, const Value& rhs) const
-    {
-        return ValueUtils::valuesEqual(lhs, rhs);
-    }
+struct KeyEqual {
+    bool operator()(const Value& lhs, const Value& rhs) const { return ValueUtils::valuesEqual(lhs, rhs); }
 };
 
 // A hash table mapping keys to values.
@@ -917,12 +897,11 @@ struct ObjMap {
     static inline bool isValidKey(Value arg) {
         return IS_BOOL(arg) || IS_CLASS(arg) || IS_NULL(arg) || IS_NUM(arg) || IS_RANGE(arg) || IS_STRING(arg);
     }
-    // Looks up [key] in [map]. If found, returns the value. Otherwise, returns
-    // `UNDEFINED_VAL`.
+    // Looks up [key] in [map]. If found, returns the value. Otherwise, returns `UNDEFINED_VAL`.
     Value get(Value key);
     // Associates [key] with [value] in [map].
     void set(Interpreter* vm, Value key, Value value);
-
+    // Clears all entries from [map].
     void clear(Interpreter* vm);
     // Removes [key] from [map], if present. Returns the value for the key if found
     // or `NULL_VAL` otherwise.

@@ -444,7 +444,7 @@ CRD_CODE primitiveMap listMetaMethods[] = {
         u32 size = (u32)AS_NUM(args[1]);
         ObjList* list = ObjList::create(meth->vm, size);
         for (u32 i = 0; i < size; i++) {
-            list->elements.data[i] = args[2];
+            list->elements.push_back(args[2]);
         }
         return OBJ_VAL(list);
     }},
@@ -454,28 +454,29 @@ CRD_CODE primitiveMap listMetaMethods[] = {
 
 CRD_CODE primitiveMap listMethods[] = {
     {"add(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        AS_LIST(args[0])->elements.write(meth->vm, args[1]);
+        AS_LIST(args[0])->elements.push_back(args[1]);
         return (args[1]);
     }},
     // Adds an element to the list and then returns the list itself. This is called
     // by the compiler when compiling list literals instead of using add() to
     // minimize stack churn.
     {"addCore_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        AS_LIST(args[0])->elements.write(meth->vm, args[1]);
+        // AS_LIST(args[0])->elements.write(meth->vm, args[1]);
+        AS_LIST(args[0])->elements.push_back(args[1]);
         // Return the list.
         return (args[0]);
     }},
     {"clear()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        AS_LIST(args[0])->elements.clear(meth->vm);
+        AS_LIST(args[0])->elements.clear();
         return NULL_VAL;
     }},
     {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return NUM_VAL(AS_LIST(args[0])->elements.count);
+        return NUM_VAL(AS_LIST(args[0])->elements.size());
     }},
     {"insert(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = AS_LIST(args[0]);
         // count + 1 here so you can "insert" at the very end.
-        u32 index = Validation::validateIndex(meth, args[1], list->elements.count + 1,
+        u32 index = Validation::validateIndex(meth, args[1], list->elements.size() + 1,
                                             "Index");
         if (index == u32_max) return NULL_VAL;
         list->insert(meth->vm, args[2], index);
@@ -485,25 +486,25 @@ CRD_CODE primitiveMap listMethods[] = {
         ObjList* list = AS_LIST(args[0]);
         // If we're starting the iteration, return the first index.
         if (IS_NULL(args[1])) {
-            if (list->elements.count == 0) return FALSE_VAL;
+            if (list->elements.size() == 0) return FALSE_VAL;
             return NUM_VAL(0);
         }
         if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
         // Stop if we're out of bounds.
         double index = AS_NUM(args[1]);
-        if (index < 0 || index >= list->elements.count - 1) return FALSE_VAL;
+        if (index < 0 || index >= list->elements.size() - 1) return FALSE_VAL;
         // Otherwise, move to the next index.
         return NUM_VAL(index + 1);
     }},
     {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = AS_LIST(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], list->elements.count, "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], list->elements.size(), "Iterator");
         if (index == u32_max) return NULL_VAL;
-        return (list->elements.data[index]);
+        return (list->elements[index]);
     }},
     {"removeAt(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = AS_LIST(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], list->elements.count, "Index");
+        u32 index = Validation::validateIndex(meth, args[1], list->elements.size(), "Index");
         if (index == u32_max) return NULL_VAL;
         return (list->removeAt(meth->vm, index));
     }},
@@ -519,42 +520,42 @@ CRD_CODE primitiveMap listMethods[] = {
     }},
     {"swap(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = AS_LIST(args[0]);
-        u32 indexA = Validation::validateIndex(meth, args[1], list->elements.count, "Index 0");
+        u32 indexA = Validation::validateIndex(meth, args[1], list->elements.size(), "Index 0");
         if (indexA == u32_max) return NULL_VAL;
-        u32 indexB = Validation::validateIndex(meth, args[2], list->elements.count, "Index 1");
+        u32 indexB = Validation::validateIndex(meth, args[2], list->elements.size(), "Index 1");
         if (indexB == u32_max) return NULL_VAL;
-        Value a = list->elements.data[indexA];
-        list->elements.data[indexA] = list->elements.data[indexB];
-        list->elements.data[indexB] = a;
+        Value a = list->elements[indexA];
+        list->elements[indexA] = list->elements[indexB];
+        list->elements[indexB] = a;
         return NULL_VAL;
     }},
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = AS_LIST(args[0]);
         if (IS_NUM(args[1])) {
-            u32 index = Validation::validateIndex(meth, args[1], list->elements.count,
+            u32 index = Validation::validateIndex(meth, args[1], list->elements.size(),
                                                 "Subscript");
             if (index == u32_max) return NULL_VAL;
-            return (list->elements.data[index]);
+            return (list->elements[index]);
         }
         if (!IS_RANGE(args[1])) {
             return meth->setError("Subscript must be a number or a range.");
         }
         int step;
-        u32 count = list->elements.count;
+        u32 count = list->elements.size();
         u32 start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
         if (start == u32_max) return NULL_VAL;
         ObjList* result = ObjList::create(meth->vm, count);
         for (u32 i = 0; i < count; i++) {
-            result->elements.data[i] = list->elements.data[start + i * step];
+            result->elements.push_back(list->elements[start + i * step]);
         }
         return OBJ_VAL(result);
     }},
     {"[_]=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = AS_LIST(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], list->elements.count,
+        u32 index = Validation::validateIndex(meth, args[1], list->elements.size(),
                                             "Subscript");
         if (index == u32_max) return NULL_VAL;
-        list->elements.data[index] = args[2];
+        list->elements[index] = args[2];
         return (args[2]);
     }}};
 
@@ -1167,9 +1168,8 @@ CRD_CODE primitiveMap metamMeta[] = {
         ObjList* names = ObjList::create(meth->vm, module->variableNames.count);
         // Initialize the elements to null in case a collection happens when we
         // allocate the strings below.
-        for (int i = 0; i < names->elements.count; i++) names->elements.data[i] = NULL_VAL;
-        for (int i = 0; i < names->elements.count; i++) {
-            names->elements.data[i] = OBJ_VAL(module->variableNames.data[i]);
+        for (int i = 0; i < module->variableNames.count; i++) {
+            names->elements.push_back(OBJ_VAL(module->variableNames.data[i]));
         }
         return OBJ_VAL(names);
     }}};

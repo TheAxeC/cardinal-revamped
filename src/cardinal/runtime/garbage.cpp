@@ -234,20 +234,16 @@ CRD_CODE void GarbageCollector::blackenInstance(Interpreter* vm, ObjInstance* in
 
 CRD_CODE void GarbageCollector::blackenList(Interpreter* vm, ObjList* list) {
     // Mark the elements.
-    this->grayBuffer(vm, &list->elements);
+    for (auto element : list->elements) {
+        this->grayValue(vm, element);
+    }
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjList);
-    this->m_bytesAllocated += sizeof(Value) * list->elements.capacity;
+    // this->m_bytesAllocated += sizeof(Value) * list->elements.capacity;
 }
 
 CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
     // Mark the entries.
-    // for (u32 i = 0; i < map->capacity; i++) {
-    //     MapEntry* entry = &map->entries[i];
-    //     if (IS_UNDEFINED(entry->key)) continue;
-    //     this->grayValue(vm, entry->key);
-    //     this->grayValue(vm, entry->value);
-    // }
     for (auto& pair : map->map) {
         this->grayValue(vm, pair.first);
         this->grayValue(vm, pair.second);
@@ -349,7 +345,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             break;
         }
         case ObjType::OBJ_FOREIGN: ((ObjForeign*) obj)->freeForeign(vm); break;
-        case ObjType::OBJ_LIST: ((ObjList*)obj)->elements.clear(vm); break;
+        case ObjType::OBJ_LIST: ((ObjList*)obj)->~ObjList(); break;
         case ObjType::OBJ_MAP:
             ((ObjMap*)obj)->~ObjMap();  
             break;

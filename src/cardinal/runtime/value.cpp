@@ -726,59 +726,30 @@ CRD_CODE ObjInstance* ObjInstance::create(Interpreter* vm, ObjClass* classObj) {
 */
 
 CRD_CODE ObjList* ObjList::create(Interpreter* vm, u32 numElements) {
-    // Allocate this before the list object in case it triggers a GC which would
-    // free the list.
-    Value* elements = NULL;
-    if (numElements > 0) {
-        elements = vm->allocateArray<Value>(numElements);
-    }
-    ObjList* list = vm->allocate<ObjList>();
+    ObjList* list = new (vm->allocate<ObjList>()) ObjList();
     list->obj.init(vm, ObjType::OBJ_LIST, vm->listClass);
-    list->elements.capacity = numElements;
-    list->elements.count = numElements;
-    list->elements.data = elements;
+    list->elements.reserve(numElements);
     return list;
 }
 
 CRD_CODE void ObjList::insert(Interpreter* vm, Value value, u32 index) {
     if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
-    // Add a slot at the end of the list.
-    this->elements.write(vm, NULL_VAL);
+    this->elements.insert(this->elements.begin() + index, value);
     if (IS_OBJ(value)) vm->popRoot();
-    // Shift the existing elements down.
-    for (u32 i = this->elements.count - 1; i > index; i--) {
-        this->elements.data[i] = this->elements.data[i - 1];
-    }
-    // Store the new element.
-    this->elements.data[index] = value;
 }
 
 CRD_CODE int ObjList::indexOf(Interpreter* vm, Value value) {
-    int count = this->elements.count;
-    for (int i = 0; i < count; i++) {
-        Value item = this->elements.data[i];
-        if (ValueUtils::valuesEqual(item, value)) return i;
+    auto it = std::find(this->elements.begin(), this->elements.end(), value);
+    if (it != this->elements.end()) {
+        return std::distance(this->elements.begin(), it);
     }
     return -1;
 }
 
 CRD_CODE Value ObjList::removeAt(Interpreter* vm, u32 index) {
-    Value removed = this->elements.data[index];
-    if (IS_OBJ(removed)) vm->pushRoot(AS_OBJ(removed));
-    // Shift items up.
-    for (int i = index; i < this->elements.count - 1; i++) {
-        this->elements.data[i] = this->elements.data[i + 1];
-    }
-    // If we have too much excess capacity, shrink it.
-    if (this->elements.capacity / ObjList::GROW_FACTOR >= this->elements.count) {
-        this->elements.data = (Value*)vm->reallocate(this->elements.data,
-                                                    sizeof(Value) * this->elements.capacity,
-                                                    sizeof(Value) * (this->elements.capacity / ObjList::GROW_FACTOR));
-        this->elements.capacity /= ObjList::GROW_FACTOR;
-    }
-    if (IS_OBJ(removed)) vm->popRoot();
-    this->elements.count--;
-    return removed;
+    Value res = this->elements[index];
+    this->elements.erase(this->elements.begin() + index);
+    return res;
 }
 
 /**********************************************************
