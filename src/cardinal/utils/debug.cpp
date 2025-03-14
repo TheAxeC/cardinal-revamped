@@ -3,6 +3,8 @@
 #include "debug.h"
 #include "opcodes.h"
 
+#include <format>
+
 namespace Cardinal {
     
 CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {

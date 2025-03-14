@@ -14,10 +14,8 @@ outputdir = "%{cfg.buildcfg}-%{cfg.system}-%{cfg.architecture}"
 
 group "core"
    include "cardinal.lua"
-   include "sigil.lua"
 group ""
 
 group "tools"
 	include "tests-cardinal.lua"
-   include "tests-sigil.lua"
 group ""

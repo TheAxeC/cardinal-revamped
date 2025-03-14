@@ -801,7 +801,8 @@ CRD_CODE Value ObjMap::get(Value key) {
 }
 
 CRD_CODE void ObjMap::set(Interpreter* vm, Value key, Value value) {
-    this->map.insert_or_assign(key, value);
+    // this->map.insert_or_assign(key, value);
+    this->map[key] = value;
 }
 
 CRD_CODE void ObjMap::clear(Interpreter* vm) {

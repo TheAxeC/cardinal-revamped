@@ -4,7 +4,7 @@
 #include "compiler/compiler.h"
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
-    #include "debug/debug.h"
+    #include "utils/debug.h"
     #include <iostream>
 #endif
 
@@ -351,8 +351,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
         case ObjType::OBJ_FOREIGN: ((ObjForeign*) obj)->freeForeign(vm); break;
         case ObjType::OBJ_LIST: ((ObjList*)obj)->elements.clear(vm); break;
         case ObjType::OBJ_MAP:
-            // vm->deallocate<MapEntry>(((ObjMap*)obj)->entries);
-            ((ObjMap*)obj)->map.clear();
+            ((ObjMap*)obj)->~ObjMap();  
             break;
         case ObjType::OBJ_MODULE:
             ((ObjModule*)obj)->variables.clear(vm);

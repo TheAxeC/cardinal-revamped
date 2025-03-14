@@ -185,7 +185,7 @@ def run_benchmark_language(benchmark, language, benchmark_result):
 
   bpath = os.path.join(BENCHMARK_DIR, benchmark[0] + language[2])
   if not os.path.exists(bpath):
-    print("No implementation for this language: " + bpath)
+    print("No implementation for this language")
     return
 
   times = []

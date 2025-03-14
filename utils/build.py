@@ -82,22 +82,28 @@ def main(config):
     """
     Main function to build the project based on the given configuration.
     """
-    if config.cloc: metrics.printMetrics()
-    if config.todo: metrics.printTodos()
-    if (config.premake or config.build): 
-        if config.dev: runPremake(config.action, premake_dev_config)
-        else: runPremake(config.action, premake_config)
-    # Only run make for the gmake2 action
-    if config.run_make or (config.build and "gmake2" in config.action):
-        crd_to_c_string.convert(STD_CPP, STD_CRD)
-        runMake(config.config, config.make)
-    if config.clean: cleanMake()
-    if config.run: runProject(config.run[0][0], config.run_config, config.run[0][1] if len(config.run[0]) > 1 else "")
-    if config.convert: crd_to_c_string.convert(config.convert[1], config.convert[0])
-    if config.amalgamation: generate_amalgamation.generate(config.amalgamation)
-    if config.test: test.main()
-    if config.baseline: benchmark.main_benchmark(baseline=True)
-    if config.benchmark: benchmark.main_benchmark(benchmarks=config.type, languages=config.language, graph=config.graph, output_html=config.html)
+    try:
+        if config.cloc: metrics.printMetrics()
+        if config.todo: metrics.printTodos()
+        if (config.premake or config.build): 
+            if config.dev: runPremake(config.action, premake_dev_config)
+            else: runPremake(config.action, premake_config)
+        # Only run make for the gmake2 action
+        if config.run_make or (config.build and "gmake2" in config.action):
+            crd_to_c_string.convert(STD_CPP, STD_CRD)
+            runMake(config.config, config.make)
+        if config.clean: cleanMake()
+        if config.run: runProject(config.run[0][0], config.run_config, config.run[0][1] if len(config.run[0]) > 1 else "")
+        if config.convert: crd_to_c_string.convert(config.convert[1], config.convert[0])
+        if config.amalgamation: generate_amalgamation.generate(config.amalgamation)
+        if config.test: test.main()
+        if config.baseline: benchmark.main_benchmark(baseline=True)
+        if config.benchmark: benchmark.main_benchmark(benchmarks=config.type, languages=config.language, graph=config.graph, output_html=config.html)
+    except KeyboardInterrupt:
+        print()
+        print("Interrupted by user")
+        print("Exiting...")
+        return
     
 
 class LimitedAppend(_AppendAction):

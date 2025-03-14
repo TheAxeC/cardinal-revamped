@@ -13,7 +13,7 @@
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC || DEBUG_RUNTIME_ERROR_STACK_TRACE
     #include <iostream>
-    #include "debug/debug.h"
+    #include "utils/debug.h"
 #endif
 
 namespace Cardinal {
@@ -593,7 +593,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         #define INTERPRET_LOOP               \
             loop:                            \
             DEBUG_TRACE_INSTRUCTIONS_CODE(); \
-            switch (instruction = (Code)READ_BYTE())
+            switch (instruction = (Opcode)READ_BYTE())
 
         #define CASE_CODE(name) case Opcode::##name
         #define DISPATCH() goto loop
