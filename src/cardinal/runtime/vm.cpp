@@ -595,13 +595,13 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DEBUG_TRACE_INSTRUCTIONS_CODE(); \
             switch (instruction = (Opcode)READ_BYTE())
 
-        #define CASE_CODE(name) case Opcode::##name
+        #define CASE_CODE(name) case Opcode::name
         #define DISPATCH() goto loop
     #endif
     LOAD_FRAME();
     Opcode instruction;
     INTERPRET_LOOP {
-        CASE_CODE(LOAD_LOCAL_0) : 
+        CASE_CODE(LOAD_LOCAL_0): 
         CASE_CODE(LOAD_LOCAL_1) : 
         CASE_CODE(LOAD_LOCAL_2) : 
         CASE_CODE(LOAD_LOCAL_3) : 

@@ -168,6 +168,8 @@ struct Value {
         double num;
         Obj* obj;
     } as;
+
+    bool operator==(const Value& other) const;
 };
 
 // Value -> 0 or 1.

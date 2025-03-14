@@ -29,6 +29,14 @@ static inline int powerOf2Ceil(int n) {
  **********************************************************
 */
 
+#if not NAN_TAGGING
+
+bool Value::operator==(const Value& other) const {
+    return ValueUtils::valuesEqual(*this, other);
+}
+
+#endif
+
 static inline u32 hashBits(u64 hash) {
     // From v8's ComputeLongHash() which in turn cites:
     // Thomas Wang, Integer Hash Functions.
