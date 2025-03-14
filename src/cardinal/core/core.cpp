@@ -103,10 +103,8 @@ CRD_CODE primitiveMap classMethods[] = {
      }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
          return OBJ_VAL(AS_CLASS(args[0])->name);
-     }},
-    {"attributes", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return (AS_CLASS(args[0])->attributes);
-     }}};
+     }}
+};
 
 CRD_CODE primitiveFuncList classMethodList = {
     sizeof(classMethods) / sizeof(classMethods[0]),

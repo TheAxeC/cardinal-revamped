@@ -622,9 +622,8 @@ CRD_CODE ObjClass* ObjClass::createSingleClass(Interpreter* vm, int numFields, O
     classObj->superclass = NULL;
     classObj->numFields = numFields;
     classObj->name = name;
-    classObj->attributes = NULL_VAL;
     vm->pushRoot((Obj*)classObj);
-    classObj->methods.init();
+    // classObj->methods.init();
     vm->popRoot();
     return classObj;
 }
@@ -640,8 +639,8 @@ CRD_CODE void ObjClass::bindSuperclass(Interpreter* vm, ObjClass* superclass) {
             "A foreign class cannot inherit from a class with fields.");
     }
     // Inherit methods from its superclass.
-    for (int i = 0; i < superclass->methods.count; i++) {
-        this->bindMethod(vm, i, superclass->methods.data[i]);
+    for (int i = 0; i < superclass->methods.size(); i++) {
+        this->bindMethod(vm, i, superclass->methods[i]);
     }
 }
 
@@ -670,10 +669,10 @@ CRD_CODE ObjClass* ObjClass::create(Interpreter* vm, ObjClass* superclass, int n
 
 CRD_CODE void ObjClass::bindMethod(Interpreter* vm, int symbol, Method method) {
     // Make sure the buffer is big enough to contain the symbol's index.
-    if (symbol >= this->methods.count) {
-        this->methods.fill(vm, Method(), symbol - this->methods.count + 1);
+    if (symbol >= this->methods.size()) {
+        for (int i = this->methods.size(); i < symbol+1; i++) this->methods.emplace_back();
     }
-    this->methods.data[symbol] = method;
+    this->methods[symbol] = method;
 }
 
 const int ObjClass::MAX_FIELDS = 255;
@@ -699,8 +698,8 @@ CRD_CODE void ObjForeign::freeForeign(Interpreter* vm) {
     if (symbol == -1) return;
     // If the class doesn't have a finalizer, bail out.
     ObjClass* classObj = this->obj.classObj;
-    if (symbol >= classObj->methods.count) return;
-    Method* method = &classObj->methods.data[symbol];
+    if (symbol >= classObj->methods.size()) return;
+    Method* method = &classObj->methods[symbol];
     if (method->type == MethodType::METHOD_NONE) return;
     ASSERT(method->type == MethodType::METHOD_FOREIGN, "Finalizer should be foreign.");
     FinalizerFn finalizer = (FinalizerFn)method->as.foreign;

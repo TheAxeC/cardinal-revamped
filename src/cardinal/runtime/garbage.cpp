@@ -152,16 +152,15 @@ CRD_CODE void GarbageCollector::blackenClass(Interpreter* vm, ObjClass* classObj
     // The superclass.
     this->grayObj(vm, (Obj*)classObj->superclass);
     // Method function objects.
-    for (int i = 0; i < classObj->methods.count; i++) {
-        if (classObj->methods.data[i].type == MethodType::METHOD_BLOCK) {
-            this->grayObj(vm, (Obj*)classObj->methods.data[i].as.closure);
+    for (auto method : classObj->methods) {
+        if (method.type == MethodType::METHOD_BLOCK) {
+            this->grayObj(vm, (Obj*)method.as.closure);
         }
     }
     this->grayObj(vm, (Obj*)classObj->name);
-    if (!IS_NULL(classObj->attributes)) this->grayObj(vm, AS_OBJ(classObj->attributes));
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjClass);
-    this->m_bytesAllocated += classObj->methods.capacity * sizeof(Method);
+    // this->m_bytesAllocated += classObj->methods.capacity * sizeof(Method);
 }
 
 CRD_CODE void GarbageCollector::blackenClosure(Interpreter* vm, ObjClosure* closure) {
@@ -328,7 +327,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
     std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
 #endif
     switch (obj->type) {
-        case ObjType::OBJ_CLASS: ((ObjClass*)obj)->methods.clear(vm); break;
+        case ObjType::OBJ_CLASS: ((ObjClass*)obj)->~ObjClass(); break;
         case ObjType::OBJ_FIBER: {
             ObjFiber* fiber = (ObjFiber*)obj;
             vm->deallocate<CallFrame>(fiber->frames);

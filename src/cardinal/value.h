@@ -782,11 +782,9 @@ struct ObjClass {
     // You can think of it as a hash table that never has collisions but has a
     // really low load factor. Since methods are pretty small (just a type and a
     // pointer), this should be a worthwhile trade-off.
-    Buffer<Method> methods;
+    std::vector<Method> methods;
     // The name of the class.
     ObjString* name;
-    // The ClassAttribute for the class, if any
-    Value attributes;
     // Creates a new "raw" class. It has no metaclass or superclass whatsoever.
     // This is only used for bootstrapping the initial Object and Class classes,
     // which are a little special.

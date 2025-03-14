@@ -386,8 +386,8 @@ CRD_CODE void Interpreter::createForeign(Value* stack) {
     ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
     int symbol = this->methodNames.find("<allocate>", 10);
     ASSERT(symbol != -1, "Should have defined <allocate> symbol.");
-    ASSERT(classObj->methods.count > symbol, "Class should have allocator.");
-    Method* method = &classObj->methods.data[symbol];
+    ASSERT(classObj->methods.size() > symbol, "Class should have allocator.");
+    Method* method = &classObj->methods[symbol];
     ASSERT(method->type == MethodType::METHOD_FOREIGN, "Allocator should be foreign.");
     // Wrap arguments into a foreign-friendly buffer
     int numArgs = fiber->stackTop - stack;
@@ -696,8 +696,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 goto completeCall;
             completeCall:
                 // If the class's method table doesn't include the symbol, bail.
-                if (symbol >= classObj->methods.count ||
-                    (method = &classObj->methods.data[symbol])->type == MethodType::METHOD_NONE) {
+                if (symbol >= classObj->methods.size() ||
+                    (method = &classObj->methods[symbol])->type == MethodType::METHOD_NONE) {
                     this->fiber->error = ObjString::format(this, "@ does not implement '$'.",
                                             OBJ_VAL(classObj->name), this->methodNames.data[symbol]->value);
                     RUNTIME_ERROR();
@@ -916,7 +916,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             // Remove the stack items
             this->fiber->stackTop -= 2;
             ObjClass* classObj = AS_CLASS(classValue);
-            classObj->attributes = attributes;
+            // classObj->attributes = attributes;
             if (fiber->hasError()) RUNTIME_ERROR();
             DISPATCH();
         }
