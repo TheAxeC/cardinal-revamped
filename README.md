@@ -49,12 +49,19 @@ while (!adjectives.isDone) System.print(adjectives.call())
     decrease in the Foreign Method calling (calling C++ code from Cardinal). 
     Requires C++20 due to usage of inline variables.
 
-### Future additions
+### Refactoring
 
-python3 build.py -b -m cardinal_test -c debug --run cardinal_test test.sig -rc debug --cloc
-python3 build.py -b -m cardinal_test --run cardinal_test --cloc
+- remove buffers and symboltable
+- encapsulate objects
+- object creation with new / std::pmr
+- extract environment from interpreter
+- encapsulate value
+
+### Future additions
 
 - adding a type system
 - adding effects with handlers
 - multishot continuations
-- core module needs name <core>
+- updating language
+    - Ocaml like?
+    - lisp like?
