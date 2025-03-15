@@ -262,12 +262,12 @@ CRD_CODE ObjFiber* Interpreter::createFunctionCall(const char* signature) {
     this->pushRoot((Obj*) fn);
     ObjClosure* closure = ObjClosure::create(this, fn);
     this->pushRoot((Obj*) closure);
-    fn->code.write(this, (u8)((u8)Opcode::CALL_0 + numParams));
-    fn->code.write(this, (method >> 8) & 0xff);
-    fn->code.write(this, method & 0xff);
-    fn->code.write(this, (u8)Opcode::RETURN);
-    fn->code.write(this, (u8)Opcode::END);
-    fn->debug->sourceLines.fill(this, 0, 5);
+    fn->code.emplace_back(((u8)Opcode::CALL_0 + numParams));
+    fn->code.emplace_back((method >> 8) & 0xff);
+    fn->code.emplace_back(method & 0xff);
+    fn->code.emplace_back((u8)Opcode::RETURN);
+    fn->code.emplace_back((u8)Opcode::END);
+    for(int i = 0; i < 5; i++) fn->lines.emplace_back(0);
     fn->bindName(this, signature, signatureLength);
     ObjFiber* fiber = ObjFiber::create(this, closure);
     this->popRoot();
@@ -632,7 +632,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             stackStart[READ_BYTE()] = PEEK();
             DISPATCH();
         CASE_CODE(CONSTANT) : 
-            PUSH(fn->constants.data[READ_SHORT()]);
+            PUSH(fn->constants[READ_SHORT()]);
             DISPATCH();
         {
             // The opcodes for doing method and superclass calls share a lot of code.
@@ -692,7 +692,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 // The receiver is the first argument.
                 args = fiber->stackTop - numArgs;
                 // The superclass is stored in a constant.
-                classObj = AS_CLASS(fn->constants.data[READ_SHORT()]);
+                classObj = AS_CLASS(fn->constants[READ_SHORT()]);
                 goto completeCall;
             completeCall:
                 // If the class's method table doesn't include the symbol, bail.
@@ -891,7 +891,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(CLOSURE) : {
             // Create the closure and push it on the stack before creating upvalues
             // so that it doesn't get collected.
-            ObjFn* function = AS_FN(fn->constants.data[READ_SHORT()]);
+            ObjFn* function = AS_FN(fn->constants[READ_SHORT()]);
             ObjClosure* closure = ObjClosure::create(this, function);
             PUSH(OBJ_VAL(closure));
             // Capture upvalues, if any.
@@ -951,7 +951,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             // value. It will be popped after this fiber is resumed. Store the
             // imported module's closure in the slot in case a GC happens when
             // invoking the closure.
-            PUSH(this->importModule(fn->constants.data[READ_SHORT()]));
+            PUSH(this->importModule(fn->constants[READ_SHORT()]));
             if (fiber->hasError()) RUNTIME_ERROR();
             // If we get a closure, call it to execute the module body.
             if (IS_CLOSURE(PEEK())) {
@@ -967,7 +967,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(IMPORT_VARIABLE) : {
-            Value variable = fn->constants.data[READ_SHORT()];
+            Value variable = fn->constants[READ_SHORT()];
             ASSERT(this->lastModule != NULL, "Should have already imported module.");
             ObjString* variableStr = AS_STRING(variable);
             u32 variableEntry = this->lastModule->variableNames.find(variableStr->value, variableStr->length);

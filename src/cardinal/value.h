@@ -487,8 +487,8 @@ struct ObjForeignClass {
     Obj obj;
     ForeignClassMethods classMethod;
 
-    Buffer<ForeignMethodFn> methods;
-    Buffer<ForeignMethodFn> staticMethods;
+    std::vector<ForeignMethodFn> methods;
+    std::vector<ForeignMethodFn> staticMethods;
 
     static ObjForeignClass* create(Interpreter* vm);
     ForeignMethodFn getMethod(bool isStatic, int symbol);
@@ -561,17 +561,6 @@ struct ObjModule {
  **********************************************************
 */
 
-// Stores debugging information for a function used for things like stack
-// traces.
-struct FnDebug {
-    // The name of the function. Heap allocated and owned by the FnDebug.
-    char* name;
-    // An array of line numbers. There is one element in this array for each
-    // bytecode in the function's bytecode array. The value of that element is
-    // the line in the source code that generated that instruction.
-    Buffer<int> sourceLines;
-};
-
 // A function object. It wraps and owns the bytecode and other debug information
 // for a callable chunk of code.
 //
@@ -582,19 +571,23 @@ struct FnDebug {
 // be closures.
 struct ObjFn {
     Obj obj;
-    Buffer<u8> code;
-    Buffer<Value> constants;
+    std::vector<u8> code;
+    // An array of line numbers. There is one element in this array for each
+    // bytecode in the function's bytecode array. The value of that element is
+    // the line in the source code that generated that instruction.
+    std::vector<int> lines;
+    std::vector<Value> constants;
+    std::string name;
     // The module where this function was defined.
     ObjModule* module;
     // The maximum number of stack slots this function may use.
     int maxSlots;
     // The number of upvalues this function closes over.
-    int numUpvalues;
+    int numUpvalues = 0;
     // The number of parameters this function expects. Used to ensure that .call
     // handles a mismatch between number of parameters and arguments. This will
     // only be set for fns, and not ObjFns that represent methods or scripts.
-    int arity;
-    FnDebug* debug;
+    int arity = 0;
 
     // Creates a new empty function. Before being used, it must have code,
     // constants, etc. added to it.
@@ -695,7 +688,7 @@ struct ObjFiber {
         CallFrame* frame = &this->frames[this->numFrames++];
         frame->stackStart = stackStart;
         frame->closure = closure;
-        frame->ip = closure->fn->code.data;
+        frame->ip = closure->fn->code.data();
     }
 
     // Ensures [fiber]'s stack has at least [needed] slots.

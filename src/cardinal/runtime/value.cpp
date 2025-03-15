@@ -68,7 +68,7 @@ static u32 hashObject(Obj* object) {
             // cannot use them as map keys.
         case ObjType::OBJ_FN: {
             ObjFn* fn = (ObjFn*)object;
-            return hashNumber(fn->arity) ^ hashNumber(fn->code.count);
+            return hashNumber(fn->arity) ^ hashNumber(fn->code.size());
         }
         case ObjType::OBJ_RANGE: {
             ObjRange* range = (ObjRange*)object;
@@ -377,28 +377,26 @@ CRD_CODE ObjUpvalue* ObjUpvalue::create(Interpreter* vm, Value* value) {
 */
 
 CRD_CODE ObjForeignClass* ObjForeignClass::create(Interpreter* vm) {
-    ObjForeignClass* cls = vm->allocate<ObjForeignClass>();
+    ObjForeignClass* cls = new (vm->allocate<ObjForeignClass>()) ObjForeignClass();
     // Upvalues are never used as first-class objects, so don't need a class.
     cls->obj.init(vm, ObjType::OBJ_FOREIGNCLASS, NULL);
     cls->classMethod = {nullptr, nullptr};
-    cls->methods.init();
-    cls->staticMethods.init();
     return cls;
 }
 
 CRD_CODE ForeignMethodFn ObjForeignClass::getMethod(bool isStatic, int symbol) {
-    Buffer<ForeignMethodFn>* buff = (isStatic) ? &this->staticMethods : &this->methods;
-    if (symbol >= buff->count) return nullptr;
-    return buff->data[symbol];
+    std::vector<ForeignMethodFn>& buff = (isStatic) ? this->staticMethods : this->methods;
+    if (symbol >= buff.size()) return nullptr;
+    return buff[symbol];
 }
 
 CRD_CODE void ObjForeignClass::addMethod(Interpreter* vm, bool isStatic, int symbol, ForeignMethodFn method) {
-    if (isStatic && symbol >= this->staticMethods.count) 
-        this->staticMethods.fill(vm, nullptr, symbol - this->staticMethods.count + 1);
-    if (!isStatic && symbol >= this->methods.count) 
-        this->methods.fill(vm, nullptr, symbol - this->methods.count + 1);
-    if (isStatic) this->staticMethods.data[symbol] = method;
-    else this->methods.data[symbol] = method;
+    if (isStatic && symbol >= this->staticMethods.size()) 
+        for (int i = this->staticMethods.size(); i < symbol+1; i++) this->staticMethods.emplace_back();
+    if (!isStatic && symbol >= this->methods.size()) 
+        for (int i = this->methods.size(); i < symbol+1; i++) this->methods.emplace_back();
+    if (isStatic) this->staticMethods[symbol] = method;
+    else this->methods[symbol] = method;
 }
 
 /**********************************************************
@@ -497,25 +495,15 @@ CRD_CODE ObjForeignClass* ObjModule::getForeignClass(Interpreter* vm, ObjString*
 */
 
 CRD_CODE ObjFn* ObjFn::create(Interpreter* vm, ObjModule* module, int maxSlots) {
-    FnDebug* debug = vm->allocate<FnDebug>();
-    debug->name = NULL;
-    debug->sourceLines.init();
-    ObjFn* fn = vm->allocate<ObjFn>();
+    ObjFn* fn = new (vm->allocate<ObjFn>()) ObjFn();
     fn->obj.init(vm, ObjType::OBJ_FN, vm->fnClass);
-    fn->constants.init();
-    fn->code.init();
     fn->module = module;
     fn->maxSlots = maxSlots;
-    fn->numUpvalues = 0;
-    fn->arity = 0;
-    fn->debug = debug;
     return fn;
 }
 
 CRD_CODE void ObjFn::bindName(Interpreter* vm, const char* name, int length) {
-    this->debug->name = vm->allocateArray<char>(length + 1);
-    memcpy(this->debug->name, name, length);
-    this->debug->name[length] = '\0';
+    this->name = std::string(name, length);
 }
 
 /**********************************************************

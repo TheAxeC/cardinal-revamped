@@ -10,7 +10,7 @@ namespace Cardinal {
 
 // Returns the number of bytes for the arguments to the instruction 
 // at [ip] in [fn]'s bytecode.
-extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip);
+extern int getByteCountForArguments(const std::vector<u8>& bytecode, std::vector<Value>& constants, int ip);
 
 class Analyser;
 class Parser;

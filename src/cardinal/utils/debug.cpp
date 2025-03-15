@@ -28,10 +28,10 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
         // detail of what part of the core module is written in C and what is Custom.
         if (fn->module->name == nullptr) continue;
         // -1 because IP has advanced past the instruction that it just executed.
-        int line = fn->debug->sourceLines.data[frame->ip - fn->code.data - 1];
+        int line = fn->lines[frame->ip - fn->code.data() - 1];
         vm->config.errorFn(LangResult::ERROR_STACK_TRACE,
                           fn->module->name->value, line,
-                          fn->debug->name);
+                          fn->name.c_str());
     }
 }
 
@@ -84,9 +84,9 @@ CRD_CODE void Debug::dumpValue(Value value) {
 
 CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* lastLine) {
     int start = i;
-    u8* bytecode = fn->code.data;
+    u8* bytecode = fn->code.data();
     Opcode code = (Opcode)bytecode[i];
-    int line = fn->debug->sourceLines.data[i];
+    int line = fn->lines[i];
     if (lastLine == nullptr || *lastLine != line) {
         std::cout << std::format("{:4d}:", line);
         if (lastLine != nullptr) *lastLine = line;
@@ -101,7 +101,7 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
         case Opcode::CONSTANT: {
             int constant = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} '", "CONSTANT", constant);
-            Debug::dumpValue(fn->constants.data[constant]);
+            Debug::dumpValue(fn->constants[constant]);
             std::cout << "'\n";
             break;
         }
@@ -216,9 +216,9 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
         case Opcode::CLOSURE: {
             int constant = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} ", "CLOSURE", constant);
-            Debug::dumpValue(fn->constants.data[constant]);
+            Debug::dumpValue(fn->constants[constant]);
             std::cout << " ";
-            ObjFn* loadedFn = AS_FN(fn->constants.data[constant]);
+            ObjFn* loadedFn = AS_FN(fn->constants[constant]);
             for (int j = 0; j < loadedFn->numUpvalues; j++) {
                 int isLocal = READ_BYTE();
                 int index = READ_BYTE();
@@ -255,14 +255,14 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
         case Opcode::IMPORT_MODULE: {
             int name = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} '", "IMPORT_MODULE", name);
-            Debug::dumpValue(fn->constants.data[name]);
+            Debug::dumpValue(fn->constants[name]);
             std::cout << "'\n";
             break;
         }
         case Opcode::IMPORT_VARIABLE: {
             int variable = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} '", "IMPORT_VARIABLE", variable);
-            Debug::dumpValue(fn->constants.data[variable]);
+            Debug::dumpValue(fn->constants[variable]);
             std::cout << "'\n";
             break;
         }
@@ -281,7 +281,7 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
 }
 
 CRD_CODE void Debug::dumpCode(Interpreter* vm, ObjFn* fn) {
-    std::cout << (fn->module->name == nullptr ? "<core>" : fn->module->name->value) << ": " << fn->debug->name << std::endl;
+    std::cout << (fn->module->name == nullptr ? "<core>" : fn->module->name->value) << ": " << fn->name << std::endl;
     int i = 0;
     int lastLine = -1;
     for (;;) {

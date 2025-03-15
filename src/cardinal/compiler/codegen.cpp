@@ -11,11 +11,11 @@ namespace Cardinal {
 
 // Returns the number of bytes for the arguments to the instruction 
 // at [ip] in [fn]'s bytecode.
-CRD_CODE extern int getByteCountForArguments(const Buffer<u8>& bytecode, Buffer<Value>& constants, int ip) {
-    int byteCnt = opcodeInfos[bytecode.data[ip]].argCount;
+CRD_CODE extern int getByteCountForArguments(const std::vector<u8>& bytecode, std::vector<Value>& constants, int ip) {
+    int byteCnt = opcodeInfos[bytecode[ip]].argCount;
     if (byteCnt < 0) {
-        int constant = (bytecode.data[ip + 1] << 8) | bytecode.data[ip + 2];
-        ObjFn* loadedFn = AS_FN(constants.data[constant]);
+        int constant = (bytecode[ip + 1] << 8) | bytecode[ip + 2];
+        ObjFn* loadedFn = AS_FN(constants[constant]);
         // There are two bytes for the constant, then two for each upvalue.
         byteCnt = 2 + (loadedFn->numUpvalues * 2);
     }
@@ -84,9 +84,9 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
 
 // Emits one single-byte argument. Returns its index.
 CRD_CODE int CodeGenerator::emitByte(int byte) {
-    this->m_fn->code.write(&this->m_obj, (u8)byte);
-    this->m_fn->debug->sourceLines.write(&this->m_obj, this->m_parser.getLine());
-    return this->m_fn->code.count - 1;
+    this->m_fn->code.emplace_back(byte);
+    this->m_fn->lines.emplace_back(this->m_parser.getLine());
+    return this->m_fn->code.size() - 1;
 }
 
 // Emits one bytecode instruction.
@@ -128,17 +128,17 @@ CRD_CODE int CodeGenerator::emitJump(Opcode instruction) {
 
 CRD_CODE void CodeGenerator::patchJump(int offset) {
     // -2 to adjust for the bytecode for the jump offset itself.
-    int jump = this->m_fn->code.count - offset - 2;
+    int jump = this->m_fn->code.size() - offset - 2;
     if (jump > CodeGenerator::s_MAX_JUMP) this->m_parser.parseError("Too much code to jump over.");
 
-    this->m_fn->code.data[offset] = (jump >> 8) & 0xff;
-    this->m_fn->code.data[offset + 1] = jump & 0xff;
+    this->m_fn->code[offset] = (jump >> 8) & 0xff;
+    this->m_fn->code[offset + 1] = jump & 0xff;
 }
 
 CRD_CODE void CodeGenerator::replacePlaceholderJump(int i) {
-    while (i < this->m_fn->code.count) {
-        if (this->m_fn->code.data[i] == (u8)Opcode::END) {
-            this->m_fn->code.data[i] = (u8)Opcode::JUMP;
+    while (i < this->m_fn->code.size()) {
+        if (this->m_fn->code[i] == (u8)Opcode::END) {
+            this->m_fn->code[i] = (u8)Opcode::JUMP;
             this->patchJump(i + 1);
             i += 3;
         }
@@ -150,7 +150,7 @@ CRD_CODE void CodeGenerator::replacePlaceholderJump(int i) {
 }
 
 CRD_CODE void CodeGenerator::updateForeignClass(int numFieldsInstruction, u8 cnt) {
-    this->m_fn->code.data[numFieldsInstruction] = cnt;
+    this->m_fn->code[numFieldsInstruction] = cnt;
 }
 
 CRD_CODE void CodeGenerator::callMethod(int numArgs, const char* name, int length) {
@@ -175,19 +175,19 @@ CRD_CODE int CodeGenerator::addConstant(Value constant) {
         if (IS_NUM(existing)) return (int)AS_NUM(existing);
     }
     // It's a new constant.
-    if (this->m_fn->constants.count < CodeGenerator::s_MAX_CONSTANTS) {
+    if (this->m_fn->constants.size() < CodeGenerator::s_MAX_CONSTANTS) {
         if (IS_OBJ(constant)) this->m_obj.pushRoot(AS_OBJ(constant));
-        this->m_fn->constants.write(&this->m_obj, constant);
+        this->m_fn->constants.emplace_back(constant);
         if (IS_OBJ(constant)) this->m_obj.popRoot();
 
         if (this->m_constants == NULL) {
             this->m_constants = ObjMap::create(&this->m_obj);
         }
-        this->m_constants->set(&this->m_obj, constant, NUM_VAL(this->m_fn->constants.count - 1));
+        this->m_constants->set(&this->m_obj, constant, NUM_VAL(this->m_fn->constants.size() - 1));
     }
     else this->m_parser.parseError(std::format("A function may only contain {} unique constants.", CodeGenerator::s_MAX_CONSTANTS));
 
-    return this->m_fn->constants.count - 1;
+    return this->m_fn->constants.size() - 1;
 }
 
 CRD_CODE void CodeGenerator::loadLocal(int slot) {

@@ -201,13 +201,14 @@ CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
 
 CRD_CODE void GarbageCollector::blackenFn(Interpreter* vm, ObjFn* fn) {
     // Mark the constants.
-    this->grayBuffer(vm, &fn->constants);
+    // this->grayBuffer(vm, &fn->constants);
+    for(auto constant : fn->constants) this->grayValue(vm, constant);
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjFn);
-    this->m_bytesAllocated += sizeof(u8) * fn->code.capacity;
-    this->m_bytesAllocated += sizeof(Value) * fn->constants.capacity;
+    // this->m_bytesAllocated += sizeof(u8) * fn->code.capacity;
+    // this->m_bytesAllocated += sizeof(Value) * fn->constants.capacity;
     // The debug line number buffer.
-    this->m_bytesAllocated += sizeof(int) * fn->code.capacity;
+    // this->m_bytesAllocated += sizeof(int) * fn->code.capacity;
 }
 
 CRD_CODE void GarbageCollector::blackenForeign(Interpreter* vm, ObjForeign* foreign) {
@@ -284,8 +285,8 @@ CRD_CODE void GarbageCollector::blackenUpvalue(Interpreter* vm, ObjUpvalue* upva
 CRD_CODE void GarbageCollector::blackenForeignClass(Interpreter* vm, ObjForeignClass* classObj) {
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjForeignClass);
-    this->m_bytesAllocated += sizeof(ForeignMethodFn) * classObj->methods.capacity;
-    this->m_bytesAllocated += sizeof(ForeignMethodFn) * classObj->staticMethods.capacity;
+    // this->m_bytesAllocated += sizeof(ForeignMethodFn) * classObj->methods.capacity;
+    // this->m_bytesAllocated += sizeof(ForeignMethodFn) * classObj->staticMethods.capacity;
 }
 
 CRD_CODE void GarbageCollector::blackenObject(Interpreter* vm, Obj* obj) {
@@ -334,20 +335,10 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             vm->deallocate<Value>(fiber->stack);
             break;
         }
-        case ObjType::OBJ_FN: {
-            ObjFn* fn = (ObjFn*)obj;
-            fn->constants.clear(vm);
-            fn->code.clear(vm);
-            fn->debug->sourceLines.clear(vm);
-            vm->deallocate<char>(fn->debug->name);
-            vm->deallocate<FnDebug>(fn->debug);
-            break;
-        }
+        case ObjType::OBJ_FN: ((ObjFn*)obj)->~ObjFn(); break;
         case ObjType::OBJ_FOREIGN: ((ObjForeign*) obj)->freeForeign(vm); break;
         case ObjType::OBJ_LIST: ((ObjList*)obj)->~ObjList(); break;
-        case ObjType::OBJ_MAP:
-            ((ObjMap*)obj)->~ObjMap();  
-            break;
+        case ObjType::OBJ_MAP: ((ObjMap*)obj)->~ObjMap(); break;
         case ObjType::OBJ_MODULE:
             ((ObjModule*)obj)->variables.clear(vm);
             ((ObjModule*)obj)->variableNames.clear(vm);

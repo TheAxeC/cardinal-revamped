@@ -242,7 +242,7 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
     // need one slot for the result, so discard the other slot now.
     if (hasValue) vm->vm->fiber->stackTop--;
     if (fiber->numFrames == 1 &&
-        fiber->frames[0].ip == fiber->frames[0].closure->fn->code.data) {
+        fiber->frames[0].ip == fiber->frames[0].closure->fn->code.data()) {
         // The fiber is being started for the first time. If its function takes a
         // parameter, bind an argument to it.
         if (fiber->frames[0].closure->fn->arity == 1) {

@@ -168,7 +168,7 @@ public:
 
     void setEnclosingClass(ClassInfo* info) { this->m_enclosingClass = info; }
 
-    int getCodeSize() const { return this->m_fn->code.count; }
+    int getCodeSize() const { return this->m_fn->code.size(); }
 
     // The maximum number of local (i.e. not module level) variables that can be
     // declared in a single function, method, or chunk of top level code. This is
