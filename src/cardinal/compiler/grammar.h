@@ -1,7 +1,6 @@
 #pragma once
 
 #include "opcodes.h"
-#include "value.h"
 #include "token.h"
 
 #include "codegen.h"

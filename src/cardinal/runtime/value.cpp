@@ -863,14 +863,11 @@ CRD_CODE ObjMap::ObjMap(Interpreter* vm) {
 
 CRD_CODE Value ObjMap::get(Value key) {
     auto it = this->map.find(key);
-    if (it != this->map.end()) {
-        return it->second;
-    }
+    if (it != this->map.end()) return it->second;
     return UNDEFINED_VAL;
 }
 
 CRD_CODE void ObjMap::set(Value key, Value value) {
-    // this->map.insert_or_assign(key, value);
     this->map[key] = value;
 }
 

@@ -51,10 +51,9 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 ### Refactoring
 
-- remove buffers and symboltable
-- encapsulate objects
-- object creation with new / std::pmr
+- encapsulate objects + object creation with new / std::pmr
 - extract environment from interpreter
+- refactor interpreter
 - encapsulate value
 
 ### Future additions
