@@ -22,7 +22,19 @@ enum class MemoryTag {
     UNKNOWN, ///< Unknown memory tag.
     PMR, ///< Memory tag for polymorphic memory resources.
 
+    OBJ_CLASS,
+    OBJ_FOREIGNCLASS,
+    OBJ_CLOSURE,
+    OBJ_FIBER,
+    OBJ_FN,
+    OBJ_FOREIGN,
+    OBJ_INSTANCE,
+    OBJ_LIST,
+    OBJ_MAP,
+    OBJ_MODULE,
     OBJ_RANGE,
+    OBJ_STRING,
+    OBJ_UPVALUE,
 
     MAX_TAGS ///< Maximum number of memory tags.
 };
@@ -37,7 +49,7 @@ enum class MemoryTag {
  *             └─────────────────┴──┴────────────────┴──┴───────────...
  * Offset:     ↑ SIZE_OFFSET        ↑ ELEMENT_OFFSET    ↑ DATA_OFFSET
  */
-class Memory : public std::pmr::memory_resource {
+class Memory {
 private:
     u64 m_memUsage = 0; ///< SafeNumeric object to track memory usage.
     u64 m_maxUsage = 0; ///< SafeNumeric object to track maximum memory usage.
@@ -58,6 +70,8 @@ public:
 
     void* alloc(u64 size, MemoryTag tag = MemoryTag::UNKNOWN, bool p_pad_align = false);
 
+    void* realloc(void* memory, u64 newSize, MemoryTag tag = MemoryTag::UNKNOWN, bool p_pad_align = false);
+
     void free(void* memory, MemoryTag tag = MemoryTag::UNKNOWN, bool p_pad_align = false);
 
     template <class T>
@@ -65,25 +79,11 @@ public:
         return static_cast<T*>(this->alloc(sizeof(T)*cnt, tag, false));
     }
 
-    template <class T>
-    T* realloc(T* ptr, u64 cnt, MemoryTag tag, bool p_pad_align = false) {
-        return static_cast<T*>(this->realloc(ptr, sizeof(T)*cnt, tag, p_pad_align));
-    }
+    template <class T, class A>
+    T* allocateFlex(u32 count, MemoryTag tag = MemoryTag::UNKNOWN) { return (T*) this->alloc(sizeof(T) + sizeof(A) * count, tag); }
 
     template <class T, class... Args>
-    T* create(MemoryTag tag, const Args&...p_args) { 
-        return new (this->alloc<T>(tag)) T(p_args...);
-    }
-
-    template <class T, class... Args>
-    T* placement(T* mem, const Args&...p_args) { 
-        return new (mem) T(p_args...);
-    }
-
-    template <class T>
-    void destruct(T *p_class) {
-        p_class->~T();
-    }
+    T* create(MemoryTag tag, const Args&...p_args) { return new (this->alloc<T>(tag)) T(p_args...); }
 
     template <class T>
     void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {
@@ -91,18 +91,15 @@ public:
         this->free(p_class, tag, false);
     }
 
-    void* do_allocate(std::size_t bytes, std::size_t alignment) {
-        return this->alloc(bytes, MemoryTag::PMR, false);
-    }
+    // class Memory : public std::pmr::memory_resource {
+    // void* do_allocate(std::size_t bytes, std::size_t alignment) { return this->alloc(bytes, MemoryTag::PMR, false); }
 
-    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) {
-        this->free(p, MemoryTag::PMR, false);
-    }
+    // void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) { this->free(p, MemoryTag::PMR, false); }
 
-    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept {
-        if (auto* ptr = dynamic_cast<const Memory*>(&other); ptr != nullptr) return true;
-        return false;
-    } 
+    // bool do_is_equal(const std::pmr::memory_resource& other) const noexcept {
+    //     if (auto* ptr = dynamic_cast<const Memory*>(&other); ptr != nullptr) return true;
+    //     return false;
+    // } 
 };
 
 } // namespace Cardinal

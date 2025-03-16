@@ -21,13 +21,13 @@
 // Set this to true to stress test the GC. It will perform a collection before
 // every allocation. This is useful to ensure that memory is always correctly
 // reachable.
-#define DEBUG_GC_STRESS 0
+#define DEBUG_GC_STRESS 1
 
 // Set this to true to log memory operations as they occur.
-#define DEBUG_TRACE_MEMORY 0
+#define DEBUG_TRACE_MEMORY 1
 
 // Set this to true to log garbage collections as they occur.
-#define DEBUG_TRACE_GC 0
+#define DEBUG_TRACE_GC 1
 
 // Set this to true to print out the compiled bytecode of each function.
 #define DEBUG_DUMP_COMPILED_CODE 0

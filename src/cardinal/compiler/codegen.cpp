@@ -31,9 +31,11 @@ CRD_CODE const int CodeGenerator::s_MAX_CONSTANTS = (1 << 16);;
 CRD_CODE CodeGenerator::CodeGenerator(Interpreter& obj, Parser& parser, bool isMethod, CodeGenerator* parent) : m_obj(obj), m_parser(parser) {
     if (parent) {
         this->m_parent = parent;
+        this->m_obj.compiler = this;
         this->m_module = parent->m_module;
         this->m_fn = ObjFn::create(&this->m_obj, this->m_module, this->m_numLocals);
     }
+    this->m_constants = this->m_obj.mem.create<ObjMap>(MemoryTag::OBJ_MAP, &this->m_obj);
     if (isMethod) this->m_locals[0] = Local{"this", 4, -1, false};
     else this->m_locals[0] = Local{nullptr, 0, -1, false};
     if (parent == nullptr) this->m_scopeDepth = -1;
@@ -176,14 +178,8 @@ CRD_CODE int CodeGenerator::addConstant(Value constant) {
     }
     // It's a new constant.
     if (this->m_fn->constants.size() < CodeGenerator::s_MAX_CONSTANTS) {
-        if (IS_OBJ(constant)) this->m_obj.pushRoot(AS_OBJ(constant));
         this->m_fn->constants.emplace_back(constant);
-        if (IS_OBJ(constant)) this->m_obj.popRoot();
-
-        if (this->m_constants == NULL) {
-            this->m_constants = ObjMap::create(&this->m_obj);
-        }
-        this->m_constants->set(&this->m_obj, constant, NUM_VAL(this->m_fn->constants.size() - 1));
+        this->m_constants->set(constant, NUM_VAL(this->m_fn->constants.size() - 1));
     }
     else this->m_parser.parseError(std::format("A function may only contain {} unique constants.", CodeGenerator::s_MAX_CONSTANTS));
 

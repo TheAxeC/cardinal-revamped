@@ -9,6 +9,7 @@
 #include <cfloat>
 #include <cmath>
 #include <ctime>
+#include <format>
 
 namespace Cardinal {
 
@@ -18,9 +19,7 @@ namespace Cardinal {
 */
 CRD_CODE CoreFunctionality::CoreFunctionality(Interpreter* vm): m_vm(vm) {
     this->m_coreModule = ObjModule::create(vm, nullptr);
-    vm->pushRoot((Obj*)this->m_coreModule);
-    this->m_vm->modules->set(this->m_vm, NULL_VAL, OBJ_VAL(this->m_coreModule));
-    vm->popRoot();
+    this->m_vm->modules->set(NULL_VAL, OBJ_VAL(this->m_coreModule));
     this->setupClassDiagram(this->m_coreModule);
     // The rest of the classes can now be defined normally.
     this->m_vm->interpret(NULL, coreModuleSource);
@@ -77,10 +76,8 @@ CRD_CODE ObjClass* CoreFunctionality::defineClass(const char* name) {
 
 CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, const char* name) {
     ObjString* nameString = AS_STRING(ObjString::create(m_vm, name));
-    m_vm->pushRoot((Obj*)nameString);
     ObjClass* classObj = ObjClass::create(m_vm, cls, 0, nameString);
     this->m_coreModule->defineVariable(m_vm, name, nameString->length, OBJ_VAL(classObj), nullptr);
-    m_vm->popRoot();
     return classObj;
 }
 
@@ -576,7 +573,7 @@ CRD_CODE void CoreFunctionality::initialize_core_list() {
 
 CRD_CODE primitiveMap mapMetaMethods[] = {
     {"new()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return OBJ_VAL(ObjMap::create(meth->vm));
+        return OBJ_VAL(meth->vm->mem.create<ObjMap>(MemoryTag::OBJ_MAP, meth->vm));
     }}};
 
 CRD_CODE primitiveMap mapMethods[] = {
@@ -589,7 +586,7 @@ CRD_CODE primitiveMap mapMethods[] = {
     }},
     {"[_]=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-        AS_MAP(args[0])->set(meth->vm, args[1], args[2]);
+        AS_MAP(args[0])->set(args[1], args[2]);
         return (args[2]);
     }},
     // Adds an entry to the map and then returns the map itself. This is called by
@@ -597,12 +594,12 @@ CRD_CODE primitiveMap mapMethods[] = {
     // minimize stack churn.
     {"addCore_(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-        AS_MAP(args[0])->set(meth->vm, args[1], args[2]);
+        AS_MAP(args[0])->set(args[1], args[2]);
         // Return the map itself.
         return (args[0]);
     }},
     {"clear()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        AS_MAP(args[0])->clear(meth->vm);
+        AS_MAP(args[0])->clear();
         return NULL_VAL;
     }},
     {"containsKey(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -610,11 +607,11 @@ CRD_CODE primitiveMap mapMethods[] = {
         return BOOL_VAL(!IS_UNDEFINED(AS_MAP(args[0])->get(args[1])));
     }},
     {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return NUM_VAL(AS_MAP(args[0])->map.size());
+        return NUM_VAL(AS_MAP(args[0])->count());
     }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = AS_MAP(args[0]);
-        if (map->map.size() == 0) return FALSE_VAL;
+        if (map->count() == 0) return FALSE_VAL;
         // If we're starting the iteration, start at the first used entry.
         u32 index = 0;
         // Otherwise, start one past the last entry we stopped at.
@@ -622,7 +619,7 @@ CRD_CODE primitiveMap mapMethods[] = {
             if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
             if (AS_NUM(args[1]) < 0) return FALSE_VAL;
             index = (u32)AS_NUM(args[1]);
-            if (index >= map->map.size()-1) return FALSE_VAL;
+            if (index >= map->count()-1) return FALSE_VAL;
             // Advance the iterator.
             index++;
         }
@@ -630,29 +627,23 @@ CRD_CODE primitiveMap mapMethods[] = {
     }},
     {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-        return (AS_MAP(args[0])->removeKey(meth->vm, args[1]));
+        return (AS_MAP(args[0])->removeKey(args[1]));
     }},
     {"keyIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = AS_MAP(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], map->map.size(), "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], map->count(), "Iterator");
         if (index == u32_max) return NULL_VAL;
-        auto it = map->map.begin();
-        for(u32 i = 0; i < index; i++) {
-            it++;
-        }
-        if (IS_UNDEFINED(it->first)) return meth->setError("Invalid map iterator.");
-        return it->first;
+        Value res = map->getElementKey(index);
+        if (IS_UNDEFINED(res)) return meth->setError("Invalid map iterator.");
+        return res;
     }},
     {"valueIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = AS_MAP(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], map->map.size(), "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], map->count(), "Iterator");
         if (index == u32_max) return NULL_VAL;
-        auto it = map->map.begin();
-        for(u32 i = 0; i < index; i++) {
-            it++;
-        }
-        if (IS_UNDEFINED(it->first)) return meth->setError("Invalid map iterator.");
-        return it->second;
+        Value res = map->getElementValue(index);
+        if (IS_UNDEFINED(res)) return meth->setError("Invalid map iterator.");
+        return res;
     }}};
 
 CRD_CODE primitiveFuncList mapFuncs = {
@@ -929,15 +920,8 @@ CRD_CODE primitiveMap rangeMethods[] = {
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjRange* range = AS_RANGE(args[0]);
-        Value from = ObjString::createNum(meth->vm, range->from);
-        meth->vm->pushRoot(AS_OBJ(from));
-        Value to = ObjString::createNum(meth->vm, range->to);
-        meth->vm->pushRoot(AS_OBJ(to));
-        Value result = ObjString::format(meth->vm, "@$@", from,
-                                        range->isInclusive ? ".." : "...", to);
-        meth->vm->popRoot();
-        meth->vm->popRoot();
-        return (result);
+        std::string res = std::format("{}{}{}", range->from, range->isInclusive ? ".." : "...", range->to);
+        return ObjString::create(meth->vm, res.c_str(), res.length());
     }}};
 
 CRD_CODE primitiveFuncList rangeFuncs = {

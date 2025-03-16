@@ -10,26 +10,22 @@ namespace Cardinal {
  **********************************************************
 */
 
-CRD_CODE static ObjModule* getCheckedModule(Interpreter* vm, const char* module) {
-    if (module == nullptr) return vm->getModule(NULL_VAL);
-    Value moduleName = ObjString::format(vm, "$", module);
-    vm->pushRoot(AS_OBJ(moduleName));
+CRD_CODE static ObjModule* getCheckedModule(Interpreter* vm, std::string module) {
+    if (module == "") return vm->getModule(NULL_VAL);
+    Value moduleName = ObjString::format(vm, "$", module.c_str());
     ObjModule* moduleObj = vm->getModule(moduleName);
     ASSERT(moduleObj != nullptr, "Could not find module.");
-    vm->popRoot();  // moduleName.
     return moduleObj;
 }
 
-CRD_CODE void ForeignInterface::foreignClass(const char* module, 
-            const char* className, ForeignClassMethods methods) {
-    ObjModule* mod = getCheckedModule(this->vm, module);
+CRD_CODE void ForeignInterface::foreignClass(std::string module, std::string className, ForeignClassMethods methods) {
+    ObjModule* mod = getCheckedModule(this->vm, module.c_str());
     mod->defineForeignClass(this->vm, className, methods);
 }
 
-CRD_CODE void ForeignInterface::foreignMethod(const char* module, const char* className, 
-            bool isStatic, const char* signature, ForeignMethodFn func) {
+CRD_CODE void ForeignInterface::foreignMethod(std::string module, std::string className, bool isStatic, std::string signature, ForeignMethodFn func) {
     int symbol = this->vm->ensureMethodName(signature);
-    ObjModule* mod = getCheckedModule(this->vm, module);
+    ObjModule* mod = getCheckedModule(this->vm, module.c_str());
     mod->defineForeignMethod(this->vm, className, symbol, isStatic, func);
 }
 
@@ -151,7 +147,7 @@ CRD_CODE void ExternalValue::makeList(int size) {
 }
 
 CRD_CODE void ExternalValue::makeMap() {
-    this->obj->value = OBJ_VAL(ObjMap::create(this->vm));
+    this->obj->value = OBJ_VAL(this->vm->mem.create<ObjMap>(MemoryTag::OBJ_MAP, this->vm));
 }
 
 /**********************************************************

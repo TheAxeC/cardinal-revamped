@@ -495,11 +495,7 @@ CRD_CODE void ObjForeignClass::addMethod(Interpreter* vm, bool isStatic, int sym
 
 
 CRD_CODE int SymbolTable::add(Interpreter* vm, const char* name, u32 length) {
-    // ObjString* symbol = AS_STRING(ObjString::create(vm, name, length));
-    // vm->pushRoot(&symbol->obj);
-    // this->write(vm, symbol);
     this->m_data.push_back(std::string(name, length));
-    // vm->popRoot();
     return this->m_data.size() - 1;
 }
 
@@ -519,22 +515,11 @@ CRD_CODE int SymbolTable::find(const char* name, u32 length) const {
     return -1;
 }
 
-CRD_CODE void SymbolTable::blacken(Interpreter* vm) {
-    // for (int i = 0; i < this->m_data.size(); i++) {
-    //     vm->gc.grayObj(vm, &this->m_data[i]->obj);
-    // }
-    // Keep track of how much memory is still in use.
-    // vm->gc.addBytes(this->capacity * sizeof(*this->m_data));
-}
-
 CRD_CODE ObjModule* ObjModule::create(Interpreter* vm, ObjString* name) {
     ObjModule* module = new (vm->allocate<ObjModule>()) ObjModule();
     // Modules are never used as first-class objects, so don't need a class.
     module->obj.init(vm, ObjType::OBJ_MODULE, NULL);
-    vm->pushRoot((Obj*)module);
     module->name = name;
-    module->foreignCls = nullptr;
-    vm->popRoot();
     return module;
 }
 
@@ -554,7 +539,6 @@ CRD_CODE int ObjModule::declareVariable(Interpreter* vm, const char* name, size_
 
 CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line) {
     if (this->variables.size() == ObjModule::MAX_MODULE_VARS) return -2;
-    if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
     // See if the variable is already explicitly or implicitly declared.
     int symbol = this->variableNames.find(name, length);
     if (symbol == -1) {
@@ -573,41 +557,30 @@ CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t
         // Already explicitly declared.
         symbol = -1;
     }
-    if (IS_OBJ(value)) vm->popRoot();
     return symbol;
 }
 
-CRD_CODE void ObjModule::defineForeignClass(Interpreter* vm, const char* className, 
-            ForeignClassMethods methods) {
+CRD_CODE void ObjModule::defineForeignClass(Interpreter* vm, std::string& className, ForeignClassMethods methods) {
     ObjForeignClass* foreign = this->ensureForeignClass(vm, className);
     foreign->classMethod = methods;
 }
 
-CRD_CODE void ObjModule::defineForeignMethod(Interpreter* vm, const char* className, 
-            int symbol, bool isStatic, ForeignMethodFn method) {
+CRD_CODE void ObjModule::defineForeignMethod(Interpreter* vm, std::string& className, int symbol, bool isStatic, ForeignMethodFn method) {
     ObjForeignClass* foreign = this->ensureForeignClass(vm, className);
     foreign->addMethod(vm, isStatic, symbol, method);
 }
 
-CRD_CODE ObjForeignClass* ObjModule::ensureForeignClass(Interpreter* vm, const char* className) {
-    if (this->foreignCls == nullptr) this->foreignCls = ObjMap::create(vm);
-    Value name = ObjString::create(vm, className);
-    vm->pushRoot(AS_OBJ(name));
-    ObjForeignClass* foreign = this->getForeignClass(vm, AS_STRING(name));
-    if (foreign != nullptr) return foreign;    
-    Value key = OBJ_VAL(ObjForeignClass::create(vm)); 
-    vm->pushRoot(AS_OBJ(key));
-    this->foreignCls->set(vm, name, key);
-    vm->popRoot();
-    vm->popRoot();
-    return AS_FOREIGNCLASS(key);
+CRD_CODE ObjForeignClass* ObjModule::ensureForeignClass(Interpreter* vm, std::string& className) {
+    ObjForeignClass* foreign = this->getForeignClass(vm, className);
+    if (foreign != nullptr) return foreign;
+    this->foreignCls[className] = OBJ_VAL(ObjForeignClass::create(vm)); 
+    return AS_FOREIGNCLASS(this->foreignCls[className]);
 }
 
-CRD_CODE ObjForeignClass* ObjModule::getForeignClass(Interpreter* vm, ObjString* className) {
-    if (this->foreignCls == nullptr) return nullptr;
-    Value res = this->foreignCls->get(OBJ_VAL(className));
-    if (!IS_UNDEFINED(res)) return AS_FOREIGNCLASS(res);
-    return nullptr;
+CRD_CODE ObjForeignClass* ObjModule::getForeignClass(Interpreter* vm, std::string& className) {
+    auto it = this->foreignCls.find(className);
+    if (it == this->foreignCls.end()) return nullptr;
+    return AS_FOREIGNCLASS(it->second);
 }
 
 /**********************************************************
@@ -755,9 +728,6 @@ CRD_CODE ObjClass* ObjClass::createSingleClass(Interpreter* vm, int numFields, O
     classObj->superclass = NULL;
     classObj->numFields = numFields;
     classObj->name = name;
-    vm->pushRoot((Obj*)classObj);
-    // classObj->methods.init();
-    vm->popRoot();
     return classObj;
 }
 
@@ -865,9 +835,7 @@ CRD_CODE ObjList* ObjList::create(Interpreter* vm, u32 numElements) {
 }
 
 CRD_CODE void ObjList::insert(Interpreter* vm, Value value, u32 index) {
-    if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
     this->elements.insert(this->elements.begin() + index, value);
-    if (IS_OBJ(value)) vm->popRoot();
 }
 
 CRD_CODE int ObjList::indexOf(Interpreter* vm, Value value) {
@@ -889,10 +857,8 @@ CRD_CODE Value ObjList::removeAt(Interpreter* vm, u32 index) {
  **********************************************************
 */
 
-CRD_CODE ObjMap* ObjMap::create(Interpreter* vm) {
-    ObjMap* map = new (vm->allocate<ObjMap>()) ObjMap();
-    map->obj.init(vm, ObjType::OBJ_MAP, vm->mapClass);
-    return map;
+CRD_CODE ObjMap::ObjMap(Interpreter* vm) {
+    this->init(vm, ObjType::OBJ_MAP, vm->mapClass);
 }
 
 CRD_CODE Value ObjMap::get(Value key) {
@@ -903,16 +869,30 @@ CRD_CODE Value ObjMap::get(Value key) {
     return UNDEFINED_VAL;
 }
 
-CRD_CODE void ObjMap::set(Interpreter* vm, Value key, Value value) {
+CRD_CODE void ObjMap::set(Value key, Value value) {
     // this->map.insert_or_assign(key, value);
     this->map[key] = value;
 }
 
-CRD_CODE void ObjMap::clear(Interpreter* vm) {
+CRD_CODE Value ObjMap::getElementKey(u32 index) {
+    auto it = this->map.begin();
+    for(u32 i = 0; i < index; i++) it++;
+    if (IS_UNDEFINED(it->first)) return UNDEFINED_VAL;
+    return it->first;
+}
+
+CRD_CODE Value ObjMap::getElementValue(u32 index) {
+    auto it = this->map.begin();
+    for(u32 i = 0; i < index; i++) it++;
+    if (IS_UNDEFINED(it->first)) return UNDEFINED_VAL;
+    return it->second;
+}
+
+CRD_CODE void ObjMap::clear() {
     this->map.clear();
 }
 
-CRD_CODE Value ObjMap::removeKey(Interpreter* vm, Value key) {
+CRD_CODE Value ObjMap::removeKey(Value key) {
     Value res = this->get(key);
     if (IS_UNDEFINED(res)) return NULL_VAL;
     this->map.erase(key);

@@ -45,7 +45,7 @@ CRD_CODE void GarbageCollector::freeAll(Interpreter* vm) {
 CRD_CODE void GarbageCollector::collectGarbage(Interpreter* vm) {
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
     std::cout << "-- gc --" << std::endl;
-    size_t before = this->bytesAllocated;
+    size_t before = this->m_bytesAllocated;
     double startTime = (double)clock() / CLOCKS_PER_SEC;
 #endif
     // Mark all reachable objects.
@@ -75,9 +75,9 @@ CRD_CODE void GarbageCollector::collectGarbage(Interpreter* vm) {
     std::cout << std::format(
         "GC {} before, {} after ({} collected), next at {}. Took {:.3f}ms.\n",
         (unsigned long)before,
-        (unsigned long)this->bytesAllocated,
-        (unsigned long)(before - this->bytesAllocated),
-        (unsigned long)this->nextGC,
+        (unsigned long)this->m_bytesAllocated,
+        (unsigned long)(before - this->m_bytesAllocated),
+        (unsigned long)this->m_bytesAllocated,
         elapsed * 1000.0
     );
 #endif
@@ -99,8 +99,6 @@ CRD_CODE void GarbageCollector::grayRootObjects(Interpreter* vm) {
     }
     // Any object the compiler is using (if there is one).
     if (vm->compiler != nullptr) this->markCompiler(vm);
-    // Method names.
-    // vm->methodNames.blacken(vm);
 }
 
 CRD_CODE void GarbageCollector::whiteOrFreeObjects(Interpreter* vm) {
@@ -251,9 +249,8 @@ CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
 CRD_CODE void GarbageCollector::blackenModule(Interpreter* vm, ObjModule* module) {
     // Top-level variables.
     for(auto name : module->variables) this->grayValue(vm, name);
-    module->variableNames.blacken(vm);
     this->grayObj(vm, (Obj*)module->name);
-    this->grayObj(vm, (Obj*)module->foreignCls);
+    for(auto pair : module->foreignCls) this->grayValue(vm, pair.second);
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjModule);
 }
@@ -283,11 +280,11 @@ CRD_CODE void GarbageCollector::blackenForeignClass(Interpreter* vm, ObjForeignC
 }
 
 CRD_CODE void GarbageCollector::blackenObject(Interpreter* vm, Obj* obj) {
-#if DEBUG_TRACE_MEMORY
-    std::cout << "mark ";
-    Debug::dumpValue(OBJ_VAL(obj));
-    std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
-#endif
+// #if DEBUG_TRACE_MEMORY
+//     std::cout << "mark ";
+//     Debug::dumpValue(OBJ_VAL(obj));
+//     std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
+// #endif
     // Traverse the object's fields.
     switch (obj->type) {
         case ObjType::OBJ_CLASS: this->blackenClass(vm, (ObjClass*)obj); break;
@@ -344,10 +341,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             ((ObjList*)obj)->~ObjList(); 
             vm->deallocate<Obj>(obj);
             break;
-        case ObjType::OBJ_MAP: 
-            ((ObjMap*)obj)->~ObjMap(); 
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_MAP: vm->mem.destroy<ObjMap>((ObjMap*)obj, MemoryTag::OBJ_MAP); break;
         case ObjType::OBJ_MODULE: 
             ((ObjModule*)obj)->~ObjModule(); 
             vm->deallocate<Obj>(obj);
@@ -377,9 +371,6 @@ CRD_CODE void GarbageCollector::markCompiler(Interpreter* vm) {
     do {
         this->grayObj(vm, (Obj*)compiler->m_fn);
         this->grayObj(vm, (Obj*)compiler->m_constants);
-        // if (compiler->getEnclosingClass() != NULL) {
-            // compiler->getEnclosingClass()->fields.blacken(vm);
-        // }
         compiler = compiler->m_parent;
     } while (compiler != NULL);
 }

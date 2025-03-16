@@ -16,7 +16,8 @@ CRD_CODE extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _
     if (newSize == 0) {
         free(ptr);
         return NULL;
-    }
+    } 
+    if (ptr == nullptr) return malloc(newSize);
     return realloc(ptr, newSize);
 }
 
@@ -86,6 +87,44 @@ CRD_CODE void* Memory::alloc(u64 p_bytes, MemoryTag tag, bool p_pad_align) {
 		} else {
 			return mem;
 		}
+}
+
+CRD_CODE void* Memory::realloc(void* p_memory, u64 p_bytes, MemoryTag tag, bool p_pad_align) {
+    if (p_memory == nullptr) return this->alloc(p_bytes, tag, p_pad_align);
+    u8* mem = (u8* )p_memory;
+#if DEBUG_TRACE_MEMORY
+    bool prepad = true;
+#else
+    bool prepad = p_pad_align;
+#endif
+    this->m_totalRealloc++;
+    if (prepad) {
+        mem -= DATA_OFFSET;
+        u64 *s = (u64 *)(mem + SIZE_OFFSET);
+#if DEBUG_TRACE_MEMORY
+        if (p_bytes > *s) {
+            u64 new_mem_usage = this->m_memUsage += p_bytes - *s;
+            this->m_taggedAllocations[static_cast<u64>(tag)] += p_bytes - *s;
+            this->m_maxUsage = this->m_maxUsage >= new_mem_usage ? this->m_maxUsage : new_mem_usage;
+        } else {
+            this->m_memUsage -= *s - p_bytes;
+            this->m_taggedAllocations[static_cast<u64>(tag)] -= *s - p_bytes;
+        }
+#endif
+        if (p_bytes == 0) {
+            this->m_reallocateFn(mem, 0, nullptr);
+            return nullptr;
+        } else {
+            *s = p_bytes;
+            mem = (u8*) this->m_reallocateFn(mem, p_bytes+ DATA_OFFSET, nullptr);
+            s = (u64 *)(mem + SIZE_OFFSET);
+            *s = p_bytes;
+            return mem + DATA_OFFSET;
+        }
+    } else {
+        mem = (u8*) this->m_reallocateFn(mem, p_bytes, nullptr);
+        return mem;
+    }
 }
 
 CRD_CODE void Memory::free(void* p_ptr, MemoryTag tag, bool p_pad_align) {

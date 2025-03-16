@@ -315,13 +315,11 @@ namespace Cardinal {
         // Returns a pointer to a foreign method on [className] in [module] with
         // [signature].
         // Foreign Methods can be used to call C methods in Cardinal
-        void foreignMethod(const char* module, const char* className, bool isStatic, 
-                const char* signature, ForeignMethodFn method);
+        void foreignMethod(std::string module, std::string className, bool isStatic, std::string signature, ForeignMethodFn func);
         // Returns a pair of pointers to the foreign methods used to allocate and
         // finalize the data for instances of [className] in resolved [module].
         // Foreign Classes can be used to store C data in Cardinal
-        void foreignClass(const char* module, const char* className, 
-                ForeignClassMethods methods);
+        void foreignClass(std::string module, std::string className, ForeignClassMethods methods);
     };
 
     /**********************************************************
@@ -341,6 +339,11 @@ namespace Cardinal {
 
         ForeignInterface getForeignInterface();
     private: 
+        static const int VERSION_MAJOR = 0;
+        static const int VERSION_MINOR = 0;
+        static const int VERSION_PATCH = 0;
+        static const int VERSION = (VERSION_MAJOR * 1000000 + VERSION_MINOR * 1000 + VERSION_PATCH);
+
         Interpreter* vm;
     };
 

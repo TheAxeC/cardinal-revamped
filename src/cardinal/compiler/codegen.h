@@ -52,7 +52,7 @@ struct ClassInfo {
 };
 
 class CodeGenerator {
-    friend struct GarbageCollector;
+    friend class GarbageCollector;
 public:
     CodeGenerator(Interpreter& obj, Parser& parser, bool isMethod, CodeGenerator* parent);
 

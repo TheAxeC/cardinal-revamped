@@ -4,7 +4,8 @@
 namespace Cardinal {
 struct Interpreter;
 
-struct GarbageCollector {
+class GarbageCollector {
+public:
     // Configures the garbage collector with the given [minHeapSize], [heapGrowthPercent], and [initialHeapSize].
     void configure(ReallocateFn reallocate, u64 minHeapSize, u64 heapGrowthPercent, u64 initialHeapSize, void* userData);
 

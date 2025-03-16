@@ -500,7 +500,7 @@ struct ObjUpvalue {
  **********************************************************
 */
 
-struct ObjMap;
+class ObjMap;
 
 struct ObjForeignClass {
     Obj obj;
@@ -532,8 +532,6 @@ public:
     int ensure(Interpreter* vm, const char* name, u32 length);
     // Looks up name in the symbol table. Returns its index if found or -1 if not.
     int find(const char* name, u32 length) const;
-    // blacken the elements in the symbol table.
-    void blacken(Interpreter* vm);
 };
 
 // A loaded module and the top-level variables it defines.
@@ -550,7 +548,7 @@ struct ObjModule {
     // The name of the module.
     ObjString* name;
     // All the foreign methods mapping the className to 
-    ObjMap* foreignCls;
+    std::unordered_map<std::string, Value> foreignCls;
 
     // Creates a new module.
     static ObjModule* create(Interpreter* vm, ObjString* name);
@@ -576,15 +574,13 @@ struct ObjModule {
     // used before being defined.
     int defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line);
 
-    void defineForeignClass(Interpreter* vm, const char* className, 
-            ForeignClassMethods methods);
+    void defineForeignClass(Interpreter* vm, std::string& className, ForeignClassMethods methods);
         
-    void defineForeignMethod(Interpreter* vm, const char* className, 
-            int symbol, bool isStatic, ForeignMethodFn method);
+    void defineForeignMethod(Interpreter* vm, std::string& className, int symbol, bool isStatic, ForeignMethodFn method);
     
-    ObjForeignClass* ensureForeignClass(Interpreter* vm, const char* className);
+    ObjForeignClass* ensureForeignClass(Interpreter* vm, std::string& className);
     
-    ObjForeignClass* getForeignClass(Interpreter* vm, ObjString* className);
+    ObjForeignClass* getForeignClass(Interpreter* vm, std::string& className);
 
     // The maximum number of module-level variables that may be defined at one time.
     // This limitation comes from the 16 bits used for the arguments to
@@ -897,29 +893,14 @@ struct KeyEqual {
 };
 
 // A hash table mapping keys to values.
-//
-// We use something very simple: open addressing with linear probing. The hash
-// table is an array of entries. Each entry is a key-value pair. If the key is
-// the special UNDEFINED_VAL, it indicates no value is currently in that slot.
-// Otherwise, it's a valid key, and the value is the value associated with it.
-//
-// When entries are added, the array is dynamically scaled by GROW_FACTOR to
-// keep the number of filled slots under MAP_LOAD_PERCENT. Likewise, if the map
-// gets empty enough, it will be resized to a smaller array. When this happens,
-// all existing entries are rehashed and re-added to the new array.
-//
-// When an entry is removed, its slot is replaced with a "tombstone". This is an
-// entry whose key is UNDEFINED_VAL and whose value is TRUE_VAL. When probing
-// for a key, we will continue past tombstones, because the desired key may be
-// found after them if the key that was removed was part of a prior collision.
-// When the array gets resized, all tombstones are discarded.
-struct ObjMap {
-    Obj obj;
-    
+class ObjMap: public Obj {
+    friend class GarbageCollector;
+private:
     std::unordered_map<Value, Value, HashClass, KeyEqual> map;
-
+public:
     // Creates a new empty map.
-    static ObjMap* create(Interpreter* vm);
+    ObjMap(Interpreter* vm);
+
     // Validates that [arg] is a valid object for use as a map key. Returns true if
     // it is and returns false otherwise. Use validateKey usually, for a runtime error.
     // This separation exists to aid the API in surfacing errors to the developer as well.
@@ -929,12 +910,18 @@ struct ObjMap {
     // Looks up [key] in [map]. If found, returns the value. Otherwise, returns `UNDEFINED_VAL`.
     Value get(Value key);
     // Associates [key] with [value] in [map].
-    void set(Interpreter* vm, Value key, Value value);
+    void set(Value key, Value value);
+    // Returns the number of entries in [map].
+    u32 count() const { return this->map.size(); }
+    // Get the key at [index] in [map].
+    Value getElementKey(u32 index);
+    // Get the value at [index] in [map].
+    Value getElementValue(u32 index);
     // Clears all entries from [map].
-    void clear(Interpreter* vm);
+    void clear();
     // Removes [key] from [map], if present. Returns the value for the key if found
     // or `NULL_VAL` otherwise.
-    Value removeKey(Interpreter* vm, Value key);
+    Value removeKey(Value key);
 };
 
 /**********************************************************

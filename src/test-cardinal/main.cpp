@@ -109,8 +109,8 @@ int main(int argc, const char* argv[]) {
     config.initialHeapSize = 1024 * 1024 * 100;
     Cardinal::VirtualMachine vm(config);
 
-    vm.getForeignInterface().foreignMethod(nullptr, "Benchmark", true, "call(_)", call);
-    vm.getForeignInterface().foreignMethod(nullptr, "Benchmark", true, "arguments(_,_,_,_)", method);
+    vm.getForeignInterface().foreignMethod("", "Benchmark", true, "call(_)", call);
+    vm.getForeignInterface().foreignMethod("", "Benchmark", true, "arguments(_,_,_,_)", method);
 
     Cardinal::LangResult result = runFile(&vm, testName);
     if (result == Cardinal::LangResult::COMPILE_ERROR) return CRD_EX_DATAERR;

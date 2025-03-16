@@ -47,13 +47,13 @@ CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
         this->vm->allocModuleLoader = true;
     }
     // this->vm->methodNames.init();
-    this->vm->modules = ObjMap::create(vm);
+    this->vm->modules = vm->mem.create<ObjMap>(MemoryTag::OBJ_MAP, vm);
     CoreFunctionality core(this->vm);
     this->vm->initialised = true;
 }
 
 CRD_CODE VirtualMachine::~VirtualMachine() {
-    ASSERT(this->vm->methodNames.count > 0, "VM appears to have already been freed.");
+    ASSERT(this->vm->methodNames.size() > 0, "VM appears to have already been freed.");
     // Free all of the GC objects.
     this->vm->gc.freeAll(this->vm);
     // Tell the user if they didn't free any handles. We don't want to just free
@@ -75,7 +75,7 @@ CRD_CODE void VirtualMachine::collectGarbage() {
 }
 
 CRD_CODE int VirtualMachine::getVersion() {
-    return Interpreter::VERSION;
+    return VirtualMachine::VERSION;
 }
 
 CRD_CODE ForeignInterface VirtualMachine::getForeignInterface() {
@@ -111,7 +111,7 @@ CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
         this->pushRoot((Obj*)module);
         // Store it in the VM's module registry so we don't load the same module
         // multiple times.
-        this->modules->set(this, name, OBJ_VAL(module));
+        this->modules->set(name, OBJ_VAL(module));
         this->popRoot();
         // Implicitly import the core module.
         ObjModule* coreModule = this->getModule(NULL_VAL);
@@ -122,12 +122,7 @@ CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
                             coreModule->variables[i], NULL);
         }
         // Implicitly copy the foreign methods defined in the code module
-        if (coreModule->foreignCls) {
-            module->foreignCls = ObjMap::create(this);
-            for(auto it = coreModule->foreignCls->map.begin(); it != coreModule->foreignCls->map.end(); it++) {
-                module->foreignCls->set(this, it->first, it->second);
-            }
-        }
+        module->foreignCls.insert(coreModule->foreignCls.begin(), coreModule->foreignCls.end());
     }
     return module;
 }
@@ -149,11 +144,6 @@ CRD_CODE void Interpreter::popRoot() {
 }
 
 CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
-#if DEBUG_TRACE_MEMORY
-    // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
-    // we need a consistent type for the format string.
-    std::cout << "reallocate " << memory << " " << oldSize << " -> " << newSize << std::endl;
-#endif
     // If new bytes are being allocated, add them to the total count. If objects
     // are being completely deallocated, we don't track that (since we don't
     // track the original size). Instead, that will be handled while marking
@@ -162,11 +152,17 @@ CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newS
 #if DEBUG_GC_STRESS
     // Since collecting calls this function to free things, make sure we don't
     // recurse.
-    if (newSize > 0) this->collectGarbage();
+    if (newSize > 0) this->gc.collectGarbage(this);
 #else
     if (newSize > 0) this->gc.checkCollect(this);
 #endif
+#if DEBUG_TRACE_MEMORY
+    void* ptr = this->config.reallocateFn(memory, newSize, this->config.userData);
+    std::cout << "reallocate " << memory << " -> " << ptr << " (" << oldSize << " -> " << newSize << ")" << std::endl;
+    return ptr;
+#else
     return this->config.reallocateFn(memory, newSize, this->config.userData);
+#endif
 }
 
 CRD_CODE Value Interpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
@@ -324,7 +320,8 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
     if (IS_STRING(methodValue)) {
         method.type = MethodType::METHOD_FOREIGN;
         method.as.foreign = nullptr;
-        ObjForeignClass* cls = module->getForeignClass(this, className);
+        std::string str(className->value);
+        ObjForeignClass* cls = module->getForeignClass(this, str);
         if (cls != nullptr) {
             method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
@@ -347,7 +344,8 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
 CRD_CODE void Interpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
     // Retrieve the clsmethods alloc and finalize from the 
     //  foreign grouping and bind them to the cls 
-    ObjForeignClass* cls = module->getForeignClass(this, classObj->name);
+    std::string str(classObj->name->value);
+    ObjForeignClass* cls = module->getForeignClass(this, str);
     if (cls == nullptr) return;
     Method method;
     method.type = MethodType::METHOD_FOREIGN;
