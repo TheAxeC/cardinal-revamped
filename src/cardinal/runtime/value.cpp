@@ -148,6 +148,95 @@ CRD_CODE void Obj::init(Interpreter* vm, ObjType type, ObjClass* classObj) {
  **********************************************************
 */
 
+CRD_CODE int UTF8Coder::encodeNumBytes(int value) {
+    ASSERT(value >= 0, "Cannot encode a negative value.");
+    if (value <= 0x7f) return 1;
+    if (value <= 0x7ff) return 2;
+    if (value <= 0xffff) return 3;
+    if (value <= 0x10ffff) return 4;
+    return 0;
+}
+
+CRD_CODE int UTF8Coder::encode(int value, u8* bytes) {
+    if (value <= 0x7f) {
+        // Single byte (i.e. fits in ASCII).
+        *bytes = value & 0x7f;
+        return 1;
+    } else if (value <= 0x7ff) {
+        // Two byte sequence: 110xxxxx 10xxxxxx.
+        *bytes = 0xc0 | ((value & 0x7c0) >> 6);
+        bytes++;
+        *bytes = 0x80 | (value & 0x3f);
+        return 2;
+    } else if (value <= 0xffff) {
+        // Three byte sequence: 1110xxxx 10xxxxxx 10xxxxxx.
+        *bytes = 0xe0 | ((value & 0xf000) >> 12);
+        bytes++;
+        *bytes = 0x80 | ((value & 0xfc0) >> 6);
+        bytes++;
+        *bytes = 0x80 | (value & 0x3f);
+        return 3;
+    } else if (value <= 0x10ffff) {
+        // Four byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx.
+        *bytes = 0xf0 | ((value & 0x1c0000) >> 18);
+        bytes++;
+        *bytes = 0x80 | ((value & 0x3f000) >> 12);
+        bytes++;
+        *bytes = 0x80 | ((value & 0xfc0) >> 6);
+        bytes++;
+        *bytes = 0x80 | (value & 0x3f);
+        return 4;
+    }
+    // Invalid Unicode value. See: http://tools.ietf.org/html/rfc3629
+    UNREACHABLE();
+    return 0;
+}
+
+CRD_CODE int UTF8Coder::decode(const u8* bytes, u32 length) {
+    // Single byte (i.e. fits in ASCII).
+    if (*bytes <= 0x7f) return *bytes;
+    int value;
+    u32 remainingBytes;
+    if ((*bytes & 0xe0) == 0xc0) {
+        // Two byte sequence: 110xxxxx 10xxxxxx.
+        value = *bytes & 0x1f;
+        remainingBytes = 1;
+    } else if ((*bytes & 0xf0) == 0xe0) {
+        // Three byte sequence: 1110xxxx	 10xxxxxx 10xxxxxx.
+        value = *bytes & 0x0f;
+        remainingBytes = 2;
+    } else if ((*bytes & 0xf8) == 0xf0) {
+        // Four byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx.
+        value = *bytes & 0x07;
+        remainingBytes = 3;
+    } else {
+        // Invalid UTF-8 sequence.
+        return -1;
+    }
+    // Don't read past the end of the buffer on truncated UTF-8.
+    if (remainingBytes > length - 1) return -1;
+    while (remainingBytes > 0) {
+        bytes++;
+        remainingBytes--;
+        // Remaining bytes must be of form 10xxxxxx.
+        if ((*bytes & 0xc0) != 0x80) return -1;
+        value = value << 6 | (*bytes & 0x3f);
+    }
+    return value;
+}
+
+CRD_CODE int UTF8Coder::decodeNumBytes(u8 byte) {
+    // If the byte starts with 10xxxxx, it's the middle of a UTF-8 sequence, so
+    // don't count it at all.
+    if ((byte & 0xc0) == 0x80) return 0;
+    // The first byte's high bits tell us how many bytes are in the UTF-8
+    // sequence.
+    if ((byte & 0xf8) == 0xf0) return 4;
+    if ((byte & 0xf0) == 0xe0) return 3;
+    if ((byte & 0xe0) == 0xc0) return 2;
+    return 1;
+}
+
 CRD_CODE ObjString* ObjString::allocate(Interpreter* vm, size_t length) {
     ObjString* string = vm->allocateFlex<ObjString, char>(length + 1);
     string->obj.init(vm, ObjType::OBJ_STRING, vm->stringClass);
@@ -404,13 +493,45 @@ CRD_CODE void ObjForeignClass::addMethod(Interpreter* vm, bool isStatic, int sym
  **********************************************************
 */
 
+
+CRD_CODE int SymbolTable::add(Interpreter* vm, const char* name, u32 length) {
+    // ObjString* symbol = AS_STRING(ObjString::create(vm, name, length));
+    // vm->pushRoot(&symbol->obj);
+    // this->write(vm, symbol);
+    this->m_data.push_back(std::string(name, length));
+    // vm->popRoot();
+    return this->m_data.size() - 1;
+}
+
+CRD_CODE int SymbolTable::ensure(Interpreter* vm, const char* name, u32 length) {
+    // See if the symbol is already defined.
+    int existing = this->find(name, length);
+    if (existing != -1) return existing;
+    // New symbol, so add it.
+    return this->add(vm, name, length);
+}
+
+CRD_CODE int SymbolTable::find(const char* name, u32 length) const {
+    std::string_view sv(name, length);
+    for (int i = 0; i < this->m_data.size(); i++) {
+        if (this->m_data[i] == sv) return i;
+    }
+    return -1;
+}
+
+CRD_CODE void SymbolTable::blacken(Interpreter* vm) {
+    // for (int i = 0; i < this->m_data.size(); i++) {
+    //     vm->gc.grayObj(vm, &this->m_data[i]->obj);
+    // }
+    // Keep track of how much memory is still in use.
+    // vm->gc.addBytes(this->capacity * sizeof(*this->m_data));
+}
+
 CRD_CODE ObjModule* ObjModule::create(Interpreter* vm, ObjString* name) {
-    ObjModule* module = vm->allocate<ObjModule>();
+    ObjModule* module = new (vm->allocate<ObjModule>()) ObjModule();
     // Modules are never used as first-class objects, so don't need a class.
     module->obj.init(vm, ObjType::OBJ_MODULE, NULL);
     vm->pushRoot((Obj*)module);
-    module->variables.init();
-    module->variableNames.init();
     module->name = name;
     module->foreignCls = nullptr;
     vm->popRoot();
@@ -419,32 +540,32 @@ CRD_CODE ObjModule* ObjModule::create(Interpreter* vm, ObjString* name) {
 
 CRD_CODE Value ObjModule::findVariable(Interpreter* vm, const char* name) {
     int symbol = this->variableNames.find(name, strlen(name));
-    return this->variables.data[symbol];
+    return this->variables[symbol];
 }
 
 CRD_CODE int ObjModule::declareVariable(Interpreter* vm, const char* name, size_t length, int line) {
-    if (this->variables.count == ObjModule::MAX_MODULE_VARS) return -2;
+    if (this->variables.size() == ObjModule::MAX_MODULE_VARS) return -2;
     // Implicitly defined variables get a "value" that is the line where the
     // variable is first used. We'll use that later to report an error on the
     // right line.
-    this->variables.write(vm, NUM_VAL(line));
+    this->variables.push_back(NUM_VAL(line));
     return this->variableNames.add(vm, name, length);
 }
 
 CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line) {
-    if (this->variables.count == ObjModule::MAX_MODULE_VARS) return -2;
+    if (this->variables.size() == ObjModule::MAX_MODULE_VARS) return -2;
     if (IS_OBJ(value)) vm->pushRoot(AS_OBJ(value));
     // See if the variable is already explicitly or implicitly declared.
     int symbol = this->variableNames.find(name, length);
     if (symbol == -1) {
         // Brand new variable.
         symbol = this->variableNames.add(vm, name, length);
-        this->variables.write(vm, value);
-    } else if (IS_NUM(this->variables.data[symbol])) {
+        this->variables.push_back(value);
+    } else if (IS_NUM(this->variables[symbol])) {
         // An implicitly declared variable's value will always be a number.
         // Now we have a real definition.
-        if (line) *line = (int)AS_NUM(this->variables.data[symbol]);
-        this->variables.data[symbol] = value;
+        if (line) *line = (int)AS_NUM(this->variables[symbol]);
+        this->variables[symbol] = value;
         // If this was a localname we want to error if it was
         // referenced before this definition.
         if (isLocalName(name)) symbol = -3;

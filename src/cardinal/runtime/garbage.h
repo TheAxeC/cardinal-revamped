@@ -30,9 +30,6 @@ private:
     void grayRootObjects(Interpreter* man);
     void whiteOrFreeObjects(Interpreter* man);
 
-    // Mark the values in [buffer] as reachable and still in use. This should only
-    // be called during the sweep phase of a garbage collection.
-    void grayBuffer(Interpreter* vm, Buffer<Value>* buffer);
     // Processes every object in the gray stack until all reachable objects have
     // been marked. After that, all objects are either white (freeable) or black
     // (in use and fully traversed).

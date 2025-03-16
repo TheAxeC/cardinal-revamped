@@ -3,7 +3,7 @@
 #include <cstring>
 
 #include "common.h"
-#include "utils/utils.h"
+#include "cardinal.h"
 
 #include <unordered_map>
 #include <vector>
@@ -375,6 +375,25 @@ public:
  **********************************************************
 */
 
+class UTF8Coder {
+public:
+    // Returns the number of bytes needed to encode [value] in UTF-8.
+    // Returns 0 if [value] is too large to encode.
+    static int encodeNumBytes(int value);
+    // Encodes value as a series of bytes in [bytes], which is assumed to be large
+    // enough to hold the encoded result.
+    // Returns the number of written bytes.
+    static int encode(int value, u8* bytes);
+    // Decodes the UTF-8 sequence starting at [bytes] (which has max [length]),
+    // returning the code point.
+    // Returns -1 if the bytes are not a valid UTF-8 sequence.
+    static int decode(const u8* bytes, u32 length);
+    // Returns the number of bytes in the UTF-8 sequence starting with [byte].
+    // If the character at that index is not the beginning of a UTF-8 sequence,
+    // returns 0.
+    static int decodeNumBytes(u8 byte);
+};
+
 // A heap-allocated string object.
 struct ObjString {
     Obj obj;
@@ -500,6 +519,23 @@ struct ObjForeignClass {
  **********************************************************
 */
 
+class SymbolTable {
+private:
+    std::vector<std::string> m_data;
+public:
+    std::string& get(int index) { return this->m_data[index]; }
+    u32 size() const { return this->m_data.size(); }
+    // Adds name to the symbol table. Returns the index of it in the table.
+    int add(Interpreter* vm, const char* name, u32 length);
+    // Adds name to the symbol table. Returns the index of it in the table. Will
+    // use an existing symbol if already present.
+    int ensure(Interpreter* vm, const char* name, u32 length);
+    // Looks up name in the symbol table. Returns its index if found or -1 if not.
+    int find(const char* name, u32 length) const;
+    // blacken the elements in the symbol table.
+    void blacken(Interpreter* vm);
+};
+
 // A loaded module and the top-level variables it defines.
 //
 // While this is an Obj and is managed by the GC, it never appears as a
@@ -507,7 +543,7 @@ struct ObjForeignClass {
 struct ObjModule {
     Obj obj;
     // The currently defined top-level variables.
-    Buffer<Value> variables;
+    std::vector<Value> variables;
     // Symbol table for the names of all module variables. Indexes here directly
     // correspond to entries in [variables].
     SymbolTable variableNames;

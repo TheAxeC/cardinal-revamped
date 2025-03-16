@@ -142,10 +142,6 @@ CRD_CODE void GarbageCollector::grayValue(Interpreter* vm, Value value) {
     this->grayObj(vm, AS_OBJ(value));
 }
 
-CRD_CODE void GarbageCollector::grayBuffer(Interpreter* vm, Buffer<Value>* buffer) {
-    for (int i = 0; i < buffer->count; i++) this->grayValue(vm, buffer->data[i]);
-}
-
 CRD_CODE void GarbageCollector::blackenClass(Interpreter* vm, ObjClass* classObj) {
     // The metaclass.
     this->grayObj(vm, (Obj*)classObj->obj.classObj);
@@ -201,7 +197,6 @@ CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
 
 CRD_CODE void GarbageCollector::blackenFn(Interpreter* vm, ObjFn* fn) {
     // Mark the constants.
-    // this->grayBuffer(vm, &fn->constants);
     for(auto constant : fn->constants) this->grayValue(vm, constant);
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjFn);
@@ -255,9 +250,7 @@ CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
 
 CRD_CODE void GarbageCollector::blackenModule(Interpreter* vm, ObjModule* module) {
     // Top-level variables.
-    for (int i = 0; i < module->variables.count; i++) {
-        this->grayValue(vm, module->variables.data[i]);
-    }
+    for(auto name : module->variables) this->grayValue(vm, name);
     module->variableNames.blacken(vm);
     this->grayObj(vm, (Obj*)module->name);
     this->grayObj(vm, (Obj*)module->foreignCls);
@@ -339,10 +332,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
         case ObjType::OBJ_FOREIGN: ((ObjForeign*) obj)->freeForeign(vm); break;
         case ObjType::OBJ_LIST: ((ObjList*)obj)->~ObjList(); break;
         case ObjType::OBJ_MAP: ((ObjMap*)obj)->~ObjMap(); break;
-        case ObjType::OBJ_MODULE:
-            ((ObjModule*)obj)->variables.clear(vm);
-            ((ObjModule*)obj)->variableNames.clear(vm);
-            break;
+        case ObjType::OBJ_MODULE: ((ObjModule*)obj)->~ObjModule(); break;
         case ObjType::OBJ_CLOSURE:
         case ObjType::OBJ_INSTANCE:
         case ObjType::OBJ_RANGE:

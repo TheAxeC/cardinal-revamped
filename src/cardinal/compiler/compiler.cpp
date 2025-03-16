@@ -23,7 +23,7 @@ CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool is
     this->m_parser->nextToken();
     // Copy next -> current
     this->m_parser->nextToken();
-    int numExistingVariables = module->variables.count;
+    int numExistingVariables = module->variables.size();
     this->m_parser->ignoreNewlines();
     if (isExpression) {
         this->expression();
@@ -44,13 +44,13 @@ CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool is
     // See if there are any implicitly declared module-level variables that never
     // got an explicit definition. They will have values that are numbers
     // indicating the line where the variable was first used.
-    for (int i = numExistingVariables; i < this->m_emit.getModule()->variables.count; i++) {
-        if (IS_NUM(this->m_emit.getModule()->variables.data[i])) {
+    for (int i = numExistingVariables; i < this->m_emit.getModule()->variables.size(); i++) {
+        if (IS_NUM(this->m_emit.getModule()->variables[i])) {
             // Synthesize a token for the original use site.
             this->m_parser->seePrevious().type = TokenType::NAME;
-            this->m_parser->seePrevious().start = this->m_emit.getModule()->variableNames.data[i]->value;
-            this->m_parser->seePrevious().length = this->m_emit.getModule()->variableNames.data[i]->length;
-            this->m_parser->seePrevious().line = (int) AS_NUM(this->m_emit.getModule()->variables.data[i]);
+            this->m_parser->seePrevious().start = this->m_emit.getModule()->variableNames.get(i).c_str();
+            this->m_parser->seePrevious().length = this->m_emit.getModule()->variableNames.get(i).length();
+            this->m_parser->seePrevious().line = (int) AS_NUM(this->m_emit.getModule()->variables[i]);
             this->m_parser->parseError("Variable is used but not defined.");
         }
     }

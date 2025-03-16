@@ -1163,11 +1163,13 @@ CRD_CODE primitiveMap metamMeta[] = {
         Value moduleValue = meth->vm->modules->get(args[1]);
         if (IS_UNDEFINED(moduleValue)) return NULL_VAL;
         ObjModule* module = AS_MODULE(moduleValue);
-        ObjList* names = ObjList::create(meth->vm, module->variableNames.count);
+        ObjList* names = ObjList::create(meth->vm, module->variableNames.size());
         // Initialize the elements to null in case a collection happens when we
         // allocate the strings below.
-        for (int i = 0; i < module->variableNames.count; i++) {
-            names->elements.push_back(OBJ_VAL(module->variableNames.data[i]));
+        for (int i = 0; i < module->variableNames.size(); i++) {
+            // TODO These need to be pinned, otherwise they can be collected
+            Value symbol = ObjString::create(meth->vm, module->variableNames.get(i).c_str(), module->variableNames.get(i).length());
+            names->elements.push_back(symbol);
         }
         return OBJ_VAL(names);
     }}};

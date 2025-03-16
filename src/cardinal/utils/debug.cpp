@@ -124,14 +124,12 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
         case Opcode::STORE_UPVALUE: BYTE_INSTRUCTION("STORE_UPVALUE");
         case Opcode::LOAD_MODULE_VAR: {
         int slot = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '{}'\n", "LOAD_MODULE_VAR", slot,
-                (const char*) fn->module->variableNames.data[slot]->value);
+            std::cout << std::format("{:<16} {:5d} '{}'\n", "LOAD_MODULE_VAR", slot, fn->module->variableNames.get(slot));
             break;
         }
         case Opcode::STORE_MODULE_VAR: {
             int slot = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '{}'\n", "STORE_MODULE_VAR", slot,
-                (const char*) fn->module->variableNames.data[slot]->value);
+            std::cout << std::format("{:<16} {:5d} '{}'\n", "STORE_MODULE_VAR", slot, fn->module->variableNames.get(slot));
             break;
         }
         case Opcode::LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");

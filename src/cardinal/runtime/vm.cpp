@@ -114,11 +114,11 @@ CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
         this->popRoot();
         // Implicitly import the core module.
         ObjModule* coreModule = this->getModule(NULL_VAL);
-        for (int i = 0; i < coreModule->variables.count; i++) {
+        for (int i = 0; i < coreModule->variables.size(); i++) {
             module->defineVariable(this,
-                            coreModule->variableNames.data[i]->value,
-                            coreModule->variableNames.data[i]->length,
-                            coreModule->variables.data[i], NULL);
+                            coreModule->variableNames.get(i).c_str(),
+                            coreModule->variableNames.get(i).length(),
+                            coreModule->variables[i], NULL);
         }
         // Implicitly copy the foreign methods defined in the code module
         if (coreModule->foreignCls) {
@@ -770,10 +770,10 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(LOAD_MODULE_VAR) : 
-            PUSH(fn->module->variables.data[READ_SHORT()]);
+            PUSH(fn->module->variables[READ_SHORT()]);
             DISPATCH();
         CASE_CODE(STORE_MODULE_VAR) : 
-            fn->module->variables.data[READ_SHORT()] = PEEK();
+            fn->module->variables[READ_SHORT()] = PEEK();
             DISPATCH();
         CASE_CODE(STORE_FIELD_THIS) : {
             u8 field = READ_BYTE();
@@ -973,7 +973,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             u32 variableEntry = this->lastModule->variableNames.find(variableStr->value, variableStr->length);
             // It's a runtime error if the imported variable does not exist.
             if (variableEntry != u32_max) {
-                PUSH(this->lastModule->variables.data[variableEntry]);
+                PUSH(this->lastModule->variables[variableEntry]);
             } else {
                 this->fiber->error = ObjString::format(this,
                                             "Could not find a variable named '@' in module '@'.",
