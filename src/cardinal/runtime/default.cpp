@@ -63,4 +63,51 @@ CRD_CODE std::string DefaultModuleLoader::loadModule(const char* module, bool& e
         return "";
     }
 }
+
+CRD_CODE void* Memory::alloc(u64 p_bytes, MemoryTag tag, bool p_pad_align) {
+	#if DEBUG_TRACE_MEMORY
+		bool prepad = true;
+	#else
+		bool prepad = p_pad_align;
+	#endif
+		void* mem = this->m_reallocateFn(nullptr, p_bytes + (prepad ? DATA_OFFSET : 0), nullptr);
+		this->m_allocCount++;
+		this->m_totalAlloc++;
+		if (prepad) {
+			u8* s8 = (u8* )mem;
+			u64 *s = (u64 *)(s8 + SIZE_OFFSET);
+			*s = p_bytes;
+	#if DEBUG_TRACE_MEMORY
+			u64 new_mem_usage = this->m_memUsage += p_bytes;
+			this->m_maxUsage = this->m_maxUsage >= new_mem_usage ? this->m_maxUsage : new_mem_usage;
+			this->m_taggedAllocations[static_cast<u64>(tag)] += p_bytes;
+	#endif
+			return s8 + DATA_OFFSET;
+		} else {
+			return mem;
+		}
+}
+
+CRD_CODE void Memory::free(void* p_ptr, MemoryTag tag, bool p_pad_align) {
+    u8* mem = (u8* )p_ptr;
+#if DEBUG_TRACE_MEMORY
+    bool prepad = true;
+#else
+    bool prepad = p_pad_align;
+#endif
+    this->m_allocCount--;
+    this->m_totalFree++;
+    if (prepad) {
+        mem -= DATA_OFFSET;
+#if DEBUG_TRACE_MEMORY
+        u64 *s = (u64 *)(mem + SIZE_OFFSET);
+        this->m_memUsage -= *s;
+        this->m_taggedAllocations[static_cast<u64>(tag)] -= *s;
+#endif
+        this->m_reallocateFn(mem, 0, nullptr);
+    } else {
+        this->m_reallocateFn(mem, 0, nullptr);
+    }
+}
+
 } // namespace Cardinal

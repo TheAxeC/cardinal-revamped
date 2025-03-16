@@ -1,6 +1,7 @@
 #pragma once
 
-#include "runtime/garbage.h"
+#include "garbage.h"
+#include "default.h"
 
 namespace Cardinal {
 
@@ -55,6 +56,7 @@ struct Interpreter {
 
     // Memory management data:
     GarbageCollector gc;
+    Memory mem;
 
     // Compiler and debugger data:
 

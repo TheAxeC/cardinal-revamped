@@ -799,13 +799,15 @@ CRD_CODE primitiveMap numMethods[] = {
         if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
         double from = AS_NUM(args[0]);
         double to = AS_NUM(args[1]);
-        return (OBJ_VAL(ObjRange::create(meth->vm, from, to, true)));
+        // return (OBJ_VAL(ObjRange::create(meth->vm, from, to, true)));
+        return (OBJ_VAL(meth->vm->mem.create<ObjRange>(MemoryTag::OBJ_RANGE, meth->vm, from, to, true)));
     }},
     {"...(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
         double from = AS_NUM(args[0]);
         double to = AS_NUM(args[1]);
-        return (OBJ_VAL(ObjRange::create(meth->vm, from, to, false)));
+        // return (OBJ_VAL(ObjRange::create(meth->vm, from, to, false)));
+        return (OBJ_VAL(meth->vm->mem.create<ObjRange>(MemoryTag::OBJ_RANGE, meth->vm, from, to, false)));
     }},
     {"min(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Other value")) return NULL_VAL;

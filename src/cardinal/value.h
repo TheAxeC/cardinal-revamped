@@ -942,16 +942,16 @@ struct ObjMap {
  **********************************************************
 */
 
-struct ObjRange {
-    Obj obj;
+class ObjRange: public Obj {
+public:
+    ObjRange(Interpreter* vm, double from, double to, bool isInclusive);
+
     // The beginning of the range.
     double from;
     // The end of the range. May be greater or less than [from].
     double to;
     // True if [to] is included in the range.
     bool isInclusive;
-    // Creates a new range from [from] to [to].
-    static ObjRange* create(Interpreter* vm, double from, double to, bool isInclusive);
 };
 
 };  // namespace cardinal

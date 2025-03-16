@@ -33,6 +33,7 @@ CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
     void* userData = config.userData;
     ReallocateFn reallocate = config.reallocateFn ? config.reallocateFn : defaultReallocate;
     this->vm = new (reallocate(NULL, sizeof(*vm), userData)) Interpreter();
+    this->vm->mem.setReallocateFn(reallocate);
     // Copy the configuration if given one.
     this->vm->config = config;
     // We choose to set this after copying,

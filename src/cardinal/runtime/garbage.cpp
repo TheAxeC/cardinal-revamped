@@ -321,27 +321,50 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
     std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
 #endif
     switch (obj->type) {
-        case ObjType::OBJ_CLASS: ((ObjClass*)obj)->~ObjClass(); break;
+        case ObjType::OBJ_CLASS: 
+            ((ObjClass*)obj)->~ObjClass(); 
+            vm->deallocate<Obj>(obj);
+            break;
         case ObjType::OBJ_FIBER: {
             ObjFiber* fiber = (ObjFiber*)obj;
             vm->deallocate<CallFrame>(fiber->frames);
             vm->deallocate<Value>(fiber->stack);
+            vm->deallocate<Obj>(obj);
             break;
         }
-        case ObjType::OBJ_FN: ((ObjFn*)obj)->~ObjFn(); break;
-        case ObjType::OBJ_FOREIGN: ((ObjForeign*) obj)->freeForeign(vm); break;
-        case ObjType::OBJ_LIST: ((ObjList*)obj)->~ObjList(); break;
-        case ObjType::OBJ_MAP: ((ObjMap*)obj)->~ObjMap(); break;
-        case ObjType::OBJ_MODULE: ((ObjModule*)obj)->~ObjModule(); break;
+        case ObjType::OBJ_FN: 
+            ((ObjFn*)obj)->~ObjFn(); 
+            vm->deallocate<Obj>(obj);
+            break;
+        case ObjType::OBJ_FOREIGN: 
+            ((ObjForeign*) obj)->freeForeign(vm); 
+            vm->deallocate<Obj>(obj);
+            break;
+        case ObjType::OBJ_LIST: 
+            ((ObjList*)obj)->~ObjList(); 
+            vm->deallocate<Obj>(obj);
+            break;
+        case ObjType::OBJ_MAP: 
+            ((ObjMap*)obj)->~ObjMap(); 
+            vm->deallocate<Obj>(obj);
+            break;
+        case ObjType::OBJ_MODULE: 
+            ((ObjModule*)obj)->~ObjModule(); 
+            vm->deallocate<Obj>(obj);
+            break;
         case ObjType::OBJ_CLOSURE:
         case ObjType::OBJ_INSTANCE:
+            vm->deallocate<Obj>(obj);
+            break;
         case ObjType::OBJ_RANGE:
+            vm->mem.destroy<ObjRange>((ObjRange*)obj, MemoryTag::OBJ_RANGE);
+            break;
         case ObjType::OBJ_STRING:
         case ObjType::OBJ_UPVALUE:
         case ObjType::OBJ_FOREIGNCLASS:
+            vm->deallocate<Obj>(obj);
             break;
     }
-    vm->deallocate<Obj>(obj);
 }
 
 CRD_CODE void GarbageCollector::markCompiler(Interpreter* vm) {

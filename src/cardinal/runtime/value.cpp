@@ -924,12 +924,8 @@ CRD_CODE Value ObjMap::removeKey(Interpreter* vm, Value key) {
  **********************************************************
 */
 
-CRD_CODE ObjRange* ObjRange::create(Interpreter* vm, double from, double to, bool isInclusive) {
-    ObjRange* range = vm->allocate<ObjRange>();
-    range->obj.init(vm, ObjType::OBJ_RANGE, vm->rangeClass);
-    range->from = from;
-    range->to = to;
-    range->isInclusive = isInclusive;
-    return range;
+CRD_CODE ObjRange::ObjRange(Interpreter* vm, double from, double to, bool isInclusive): from(from), to(to), isInclusive(isInclusive) {
+    this->init(vm, ObjType::OBJ_RANGE, vm->rangeClass);
 }
+
 } // namespace cardinal
