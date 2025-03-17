@@ -862,19 +862,26 @@ struct ObjInstance {
  **********************************************************
 */
 
-struct ObjList {
-    Obj obj;
-    // The elements in the list.
-    std::vector<Value> elements;
+struct ObjList: public Obj {
+    friend class GarbageCollector;
+public:
     // Creates a new list with [numElements] elements (which are left
     // uninitialized.)
-    static ObjList* create(Interpreter* vm, u32 numElements);
+    ObjList(Interpreter* vm, u32 numElements);
     // Inserts [value] in [list] at [index], shifting down the other elements.
-    void insert(Interpreter* vm, Value value, u32 index);
+    void insert(Value value, u32 index);
     // Removes and returns the item at [index] from [list].
-    Value removeAt(Interpreter* vm, u32 index);
+    Value removeAt(u32 index);
     // Searches for [value] in [list], returns the index or -1 if not found.
-    int indexOf(Interpreter* vm, Value value);
+    int indexOf(Value value);
+    int count() const { return this->m_elements.size(); }
+    Value get(u32 index) const { return this->m_elements[index]; }
+    void set(u32 index, Value value) { this->m_elements[index] = value; }
+    void append(Value value) { this->m_elements.push_back(value); }
+    void clear() { this->m_elements.clear(); }
+private:
+    // The elements in the list.
+    std::vector<Value> m_elements;
 };
 
 /**********************************************************
@@ -884,19 +891,11 @@ struct ObjList {
 
 u32 hashValue(Value value);
 
-struct HashClass {
-    std::size_t operator()(const Value& s) const /*noexcept*/ { return hashValue(s); }
-};
-
-struct KeyEqual {
-    bool operator()(const Value& lhs, const Value& rhs) const { return ValueUtils::valuesEqual(lhs, rhs); }
-};
-
 // A hash table mapping keys to values.
 class ObjMap: public Obj {
     friend class GarbageCollector;
-private:
-    std::unordered_map<Value, Value, HashClass, KeyEqual> map;
+    struct HashClass { std::size_t operator()(const Value& s) const /*noexcept*/ { return hashValue(s); } };
+    struct KeyEqual { bool operator()(const Value& lhs, const Value& rhs) const { return ValueUtils::valuesEqual(lhs, rhs); } };
 public:
     // Creates a new empty map.
     ObjMap(Interpreter* vm);
@@ -912,7 +911,7 @@ public:
     // Associates [key] with [value] in [map].
     void set(Value key, Value value);
     // Returns the number of entries in [map].
-    u32 count() const { return this->map.size(); }
+    u32 count() const { return this->m_map.size(); }
     // Get the key at [index] in [map].
     Value getElementKey(u32 index);
     // Get the value at [index] in [map].
@@ -922,6 +921,8 @@ public:
     // Removes [key] from [map], if present. Returns the value for the key if found
     // or `NULL_VAL` otherwise.
     Value removeKey(Value key);
+private:
+    std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
 };
 
 /**********************************************************
@@ -933,12 +934,22 @@ class ObjRange: public Obj {
 public:
     ObjRange(Interpreter* vm, double from, double to, bool isInclusive);
 
+    // Returns the beginning of the range.
+    double getFrom() const { return this->m_from; }
+    // Returns the end of the range.
+    double getTo() const { return this->m_to; }
+    // Returns true if [to] is included in the range.
+    bool isInclusive() const { return this->m_isInclusive; }
+    bool operator==(const ObjRange& other) const {
+        return this->m_from == other.m_from && this->m_to == other.m_to && this->m_isInclusive == other.m_isInclusive;
+    }
+private:
     // The beginning of the range.
-    double from;
+    double m_from;
     // The end of the range. May be greater or less than [from].
-    double to;
+    double m_to;
     // True if [to] is included in the range.
-    bool isInclusive;
+    bool m_isInclusive;
 };
 
 };  // namespace cardinal

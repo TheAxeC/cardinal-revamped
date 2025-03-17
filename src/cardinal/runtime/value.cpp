@@ -72,7 +72,7 @@ static u32 hashObject(Obj* object) {
         }
         case ObjType::OBJ_RANGE: {
             ObjRange* range = (ObjRange*)object;
-            return hashNumber(range->from) ^ hashNumber(range->to);
+            return hashNumber(range->getFrom()) ^ hashNumber(range->getTo());
         }
         case ObjType::OBJ_STRING: return ((ObjString*)object)->hash;
         default:
@@ -111,23 +111,14 @@ CRD_CODE bool ValueUtils::valuesEqual(Value a, Value b) {
     // Must be the same type.
     if (aObj->type != bObj->type) return false;
     switch (aObj->type) {
-        case ObjType::OBJ_RANGE: {
-            ObjRange* aRange = (ObjRange*)aObj;
-            ObjRange* bRange = (ObjRange*)bObj;
-            return aRange->from == bRange->from &&
-                aRange->to == bRange->to &&
-                aRange->isInclusive == bRange->isInclusive;
-        }
+        case ObjType::OBJ_RANGE: return *(ObjRange*)aObj == *(ObjRange*)bObj;
         case ObjType::OBJ_STRING: {
             ObjString* aString = (ObjString*)aObj;
             ObjString* bString = (ObjString*)bObj;
             return aString->hash == bString->hash &&
                 aString->equalsCString(bString->value, bString->length);
         }
-        default:
-            // All other types are only equal if they are same, which they aren't if
-            // we get here.
-            return false;
+        default: return false;
     }
 }
 
@@ -827,28 +818,26 @@ CRD_CODE ObjInstance* ObjInstance::create(Interpreter* vm, ObjClass* classObj) {
  **********************************************************
 */
 
-CRD_CODE ObjList* ObjList::create(Interpreter* vm, u32 numElements) {
-    ObjList* list = new (vm->allocate<ObjList>()) ObjList();
-    list->obj.init(vm, ObjType::OBJ_LIST, vm->listClass);
-    list->elements.reserve(numElements);
-    return list;
+CRD_CODE ObjList::ObjList(Interpreter* vm, u32 numElements) {
+    this->init(vm, ObjType::OBJ_LIST, vm->listClass);
+    this->m_elements.reserve(numElements);
 }
 
-CRD_CODE void ObjList::insert(Interpreter* vm, Value value, u32 index) {
-    this->elements.insert(this->elements.begin() + index, value);
+CRD_CODE void ObjList::insert(Value value, u32 index) {
+    this->m_elements.insert(this->m_elements.begin() + index, value);
 }
 
-CRD_CODE int ObjList::indexOf(Interpreter* vm, Value value) {
-    auto it = std::find(this->elements.begin(), this->elements.end(), value);
-    if (it != this->elements.end()) {
-        return std::distance(this->elements.begin(), it);
+CRD_CODE int ObjList::indexOf(Value value) {
+    auto it = std::find(this->m_elements.begin(), this->m_elements.end(), value);
+    if (it != this->m_elements.end()) {
+        return std::distance(this->m_elements.begin(), it);
     }
     return -1;
 }
 
-CRD_CODE Value ObjList::removeAt(Interpreter* vm, u32 index) {
-    Value res = this->elements[index];
-    this->elements.erase(this->elements.begin() + index);
+CRD_CODE Value ObjList::removeAt(u32 index) {
+    Value res = this->m_elements[index];
+    this->m_elements.erase(this->m_elements.begin() + index);
     return res;
 }
 
@@ -862,37 +851,37 @@ CRD_CODE ObjMap::ObjMap(Interpreter* vm) {
 }
 
 CRD_CODE Value ObjMap::get(Value key) {
-    auto it = this->map.find(key);
-    if (it != this->map.end()) return it->second;
+    auto it = this->m_map.find(key);
+    if (it != this->m_map.end()) return it->second;
     return UNDEFINED_VAL;
 }
 
 CRD_CODE void ObjMap::set(Value key, Value value) {
-    this->map[key] = value;
+    this->m_map[key] = value;
 }
 
 CRD_CODE Value ObjMap::getElementKey(u32 index) {
-    auto it = this->map.begin();
+    auto it = this->m_map.begin();
     for(u32 i = 0; i < index; i++) it++;
     if (IS_UNDEFINED(it->first)) return UNDEFINED_VAL;
     return it->first;
 }
 
 CRD_CODE Value ObjMap::getElementValue(u32 index) {
-    auto it = this->map.begin();
+    auto it = this->m_map.begin();
     for(u32 i = 0; i < index; i++) it++;
     if (IS_UNDEFINED(it->first)) return UNDEFINED_VAL;
     return it->second;
 }
 
 CRD_CODE void ObjMap::clear() {
-    this->map.clear();
+    this->m_map.clear();
 }
 
 CRD_CODE Value ObjMap::removeKey(Value key) {
     Value res = this->get(key);
     if (IS_UNDEFINED(res)) return NULL_VAL;
-    this->map.erase(key);
+    this->m_map.erase(key);
     return res;
 }
 
@@ -901,7 +890,7 @@ CRD_CODE Value ObjMap::removeKey(Value key) {
  **********************************************************
 */
 
-CRD_CODE ObjRange::ObjRange(Interpreter* vm, double from, double to, bool isInclusive): from(from), to(to), isInclusive(isInclusive) {
+CRD_CODE ObjRange::ObjRange(Interpreter* vm, double from, double to, bool isInclusive): m_from(from), m_to(to), m_isInclusive(isInclusive) {
     this->init(vm, ObjType::OBJ_RANGE, vm->rangeClass);
 }
 

@@ -70,20 +70,20 @@ CRD_CODE u32 Validation::calculateRange(PrimitiveInterface* vm, ObjRange* range,
     // Edge case: an empty range is allowed at the end of a sequence. This way,
     // list[0..-1] and list[0...list.count] can be used to copy a list even when
     // empty.
-    if (range->from == *length &&
-        range->to == (range->isInclusive ? -1.0 : (double)*length)) {
+    if (range->getFrom() == *length &&
+        range->getTo() == (range->isInclusive() ? -1.0 : (double)*length)) {
         *length = 0;
         return 0;
     }
-    u32 from = Validation::validateIndexValue(vm, *length, range->from, "Range start");
+    u32 from = Validation::validateIndexValue(vm, *length, range->getFrom(), "Range start");
     if (from == u32_max) return u32_max;
     // Bounds check the end manually to handle exclusive ranges.
-    double value = range->to;
+    double value = range->getTo();
     if (!Validation::validateIntValue(vm, value, "Range end")) return u32_max;
     // Negative indices count from the end.
     if (value < 0) value = *length + value;
     // Convert the exclusive range to an inclusive one.
-    if (!range->isInclusive) {
+    if (!range->isInclusive()) {
         // An exclusive range with the same start and end points is empty.
         if (value == from) {
             *length = 0;

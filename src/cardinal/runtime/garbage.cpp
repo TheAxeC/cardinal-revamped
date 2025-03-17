@@ -227,7 +227,7 @@ CRD_CODE void GarbageCollector::blackenInstance(Interpreter* vm, ObjInstance* in
 
 CRD_CODE void GarbageCollector::blackenList(Interpreter* vm, ObjList* list) {
     // Mark the elements.
-    for (auto element : list->elements) {
+    for (auto element : list->m_elements) {
         this->grayValue(vm, element);
     }
     // Keep track of how much memory is still in use.
@@ -237,7 +237,7 @@ CRD_CODE void GarbageCollector::blackenList(Interpreter* vm, ObjList* list) {
 
 CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
     // Mark the entries.
-    for (auto& pair : map->map) {
+    for (auto& pair : map->m_map) {
         this->grayValue(vm, pair.first);
         this->grayValue(vm, pair.second);
     }
@@ -337,10 +337,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             ((ObjForeign*) obj)->freeForeign(vm); 
             vm->deallocate<Obj>(obj);
             break;
-        case ObjType::OBJ_LIST: 
-            ((ObjList*)obj)->~ObjList(); 
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_LIST: vm->mem.destroy<ObjList>((ObjList*)obj, MemoryTag::OBJ_LIST); break;
         case ObjType::OBJ_MAP: vm->mem.destroy<ObjMap>((ObjMap*)obj, MemoryTag::OBJ_MAP); break;
         case ObjType::OBJ_MODULE: 
             ((ObjModule*)obj)->~ObjModule(); 

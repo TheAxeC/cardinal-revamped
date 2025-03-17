@@ -143,7 +143,7 @@ CRD_CODE void* ExternalValue::getForeign() {
 }
 
 CRD_CODE void ExternalValue::makeList(int size) {
-    this->obj->value = OBJ_VAL(ObjList::create(this->vm, size));
+    this->obj->value = OBJ_VAL(this->vm->mem.create<ObjList>(MemoryTag::OBJ_LIST, this->vm, size));
 }
 
 CRD_CODE void ExternalValue::makeMap() {
