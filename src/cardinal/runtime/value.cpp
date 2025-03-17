@@ -776,28 +776,21 @@ const int ObjClass::MAX_FIELDS = 255;
  **********************************************************
 */
 
-CRD_CODE ObjForeign* ObjForeign::create(Interpreter* vm, ObjClass* classObj, size_t size) {
-    ObjForeign* object = vm->allocateFlex<ObjForeign, u8>(size);
-    object->obj.init(vm, ObjType::OBJ_FOREIGN, classObj);
-    object->size = size;
-    // Zero out the bytes.
-    memset(object->data, 0, size);
-    return object;
+CRD_CODE ObjForeign::ObjForeign(Interpreter* vm, ObjClass* classObj, size_t size) {
+    this->init(vm, ObjType::OBJ_FOREIGN, classObj);
+    this->m_data.resize(size, 0);
+    this->m_destructor = vm->findMethodName("<finalize>");
+    ASSERT(m_destructor != -1, "Should have defined <finalize> symbol.");
 }
 
-CRD_CODE void ObjForeign::freeForeign(Interpreter* vm) {
-    int symbol = vm->findMethodName("<finalize>");
-    ASSERT(symbol != -1, "Should have defined <finalize> symbol.");
-    // If there are no finalizers, don't finalize it.
-    if (symbol == -1) return;
-    // If the class doesn't have a finalizer, bail out.
-    ObjClass* classObj = this->obj.classObj;
-    if (symbol >= classObj->methods.size()) return;
-    Method* method = &classObj->methods[symbol];
+CRD_CODE ObjForeign::~ObjForeign() {
+    if (m_destructor == -1) return;
+    if (m_destructor >= this->classObj->methods.size()) return;
+    Method* method = &this->classObj->methods[m_destructor];
     if (method->type == MethodType::METHOD_NONE) return;
     ASSERT(method->type == MethodType::METHOD_FOREIGN, "Finalizer should be foreign.");
     FinalizerFn finalizer = (FinalizerFn)method->as.foreign;
-    finalizer(this->data);
+    finalizer(this->m_data.data());
 }
 
 /**********************************************************
@@ -805,12 +798,10 @@ CRD_CODE void ObjForeign::freeForeign(Interpreter* vm) {
  **********************************************************
 */
 
-CRD_CODE ObjInstance* ObjInstance::create(Interpreter* vm, ObjClass* classObj) {
-    ObjInstance* instance = vm->allocateFlex<ObjInstance, Value>(classObj->numFields);
-    instance->obj.init(vm, ObjType::OBJ_INSTANCE, classObj);
-    // Initialize fields to null.
-    for (int i = 0; i < classObj->numFields; i++) instance->fields[i] = NULL_VAL;
-    return instance;
+CRD_CODE ObjInstance::ObjInstance(Interpreter* vm, ObjClass* classObj) {
+    // ObjInstance* instance = vm->allocateFlex<ObjInstance, Value>(classObj->numFields);
+    this->init(vm, ObjType::OBJ_INSTANCE, classObj);
+    this->m_fields.resize(classObj->numFields, NULL_VAL);
 }
 
 /**********************************************************
@@ -829,9 +820,7 @@ CRD_CODE void ObjList::insert(Value value, u32 index) {
 
 CRD_CODE int ObjList::indexOf(Value value) {
     auto it = std::find(this->m_elements.begin(), this->m_elements.end(), value);
-    if (it != this->m_elements.end()) {
-        return std::distance(this->m_elements.begin(), it);
-    }
+    if (it != this->m_elements.end()) return std::distance(this->m_elements.begin(), it);
     return -1;
 }
 

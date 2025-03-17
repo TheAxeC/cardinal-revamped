@@ -146,7 +146,7 @@ CRD_CODE void GarbageCollector::blackenClass(Interpreter* vm, ObjClass* classObj
     // The superclass.
     this->grayObj(vm, (Obj*)classObj->superclass);
     // Method function objects.
-    for (auto method : classObj->methods) {
+    for (auto& method : classObj->methods) {
         if (method.type == MethodType::METHOD_BLOCK) {
             this->grayObj(vm, (Obj*)method.as.closure);
         }
@@ -195,7 +195,7 @@ CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
 
 CRD_CODE void GarbageCollector::blackenFn(Interpreter* vm, ObjFn* fn) {
     // Mark the constants.
-    for(auto constant : fn->constants) this->grayValue(vm, constant);
+    for(auto& constant : fn->constants) this->grayValue(vm, constant);
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjFn);
     // this->m_bytesAllocated += sizeof(u8) * fn->code.capacity;
@@ -211,80 +211,52 @@ CRD_CODE void GarbageCollector::blackenForeign(Interpreter* vm, ObjForeign* fore
     // a C function that returns a size for the object. That way the VM doesn't
     // always have to explicitly store it.
     this->m_bytesAllocated += sizeof(ObjForeign);
-    this->m_bytesAllocated += sizeof(u8) * foreign->size;
 }
 
 CRD_CODE void GarbageCollector::blackenInstance(Interpreter* vm, ObjInstance* instance) {
-    this->grayObj(vm, (Obj*)instance->obj.classObj);
-    // Mark the fields.
-    for (int i = 0; i < instance->obj.classObj->numFields; i++) {
-        this->grayValue(vm, instance->fields[i]);
-    }
-    // Keep track of how much memory is still in use.
+    this->grayObj(vm, (Obj*)instance->classObj);
+    for(auto& value : instance->m_fields) this->grayValue(vm, value);
     this->m_bytesAllocated += sizeof(ObjInstance);
-    this->m_bytesAllocated += sizeof(Value) * instance->obj.classObj->numFields;
 }
 
 CRD_CODE void GarbageCollector::blackenList(Interpreter* vm, ObjList* list) {
-    // Mark the elements.
-    for (auto element : list->m_elements) {
-        this->grayValue(vm, element);
-    }
-    // Keep track of how much memory is still in use.
+    for (auto& element : list->m_elements) this->grayValue(vm, element);
     this->m_bytesAllocated += sizeof(ObjList);
-    // this->m_bytesAllocated += sizeof(Value) * list->elements.capacity;
 }
 
 CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
-    // Mark the entries.
     for (auto& pair : map->m_map) {
         this->grayValue(vm, pair.first);
         this->grayValue(vm, pair.second);
     }
-    // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjMap);
-    // this->m_bytesAllocated += sizeof(MapEntry) * map->capacity;
 }
 
 CRD_CODE void GarbageCollector::blackenModule(Interpreter* vm, ObjModule* module) {
-    // Top-level variables.
-    for(auto name : module->variables) this->grayValue(vm, name);
+    for(auto& name : module->variables) this->grayValue(vm, name);
     this->grayObj(vm, (Obj*)module->name);
-    for(auto pair : module->foreignCls) this->grayValue(vm, pair.second);
-    // Keep track of how much memory is still in use.
+    for(auto& pair : module->foreignCls) this->grayValue(vm, pair.second);
     this->m_bytesAllocated += sizeof(ObjModule);
 }
 
 CRD_CODE void GarbageCollector::blackenRange(Interpreter* vm, ObjRange* range) {
-    // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjRange);
 }
 
 CRD_CODE void GarbageCollector::blackenString(Interpreter* vm, ObjString* string) {
-    // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjString) + string->length + 1;
 }
 
 CRD_CODE void GarbageCollector::blackenUpvalue(Interpreter* vm, ObjUpvalue* upvalue) {
-    // Mark the closed-over object (in case it is closed).
     this->grayValue(vm, upvalue->closed);
-    // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjUpvalue);
 }
 
 CRD_CODE void GarbageCollector::blackenForeignClass(Interpreter* vm, ObjForeignClass* classObj) {
-    // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjForeignClass);
-    // this->m_bytesAllocated += sizeof(ForeignMethodFn) * classObj->methods.capacity;
-    // this->m_bytesAllocated += sizeof(ForeignMethodFn) * classObj->staticMethods.capacity;
 }
 
 CRD_CODE void GarbageCollector::blackenObject(Interpreter* vm, Obj* obj) {
-// #if DEBUG_TRACE_MEMORY
-//     std::cout << "mark ";
-//     Debug::dumpValue(OBJ_VAL(obj));
-//     std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
-// #endif
     // Traverse the object's fields.
     switch (obj->type) {
         case ObjType::OBJ_CLASS: this->blackenClass(vm, (ObjClass*)obj); break;
@@ -333,10 +305,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             ((ObjFn*)obj)->~ObjFn(); 
             vm->deallocate<Obj>(obj);
             break;
-        case ObjType::OBJ_FOREIGN: 
-            ((ObjForeign*) obj)->freeForeign(vm); 
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_FOREIGN: vm->mem.destroy<ObjForeign>((ObjForeign*)obj, MemoryTag::OBJ_FOREIGN); break;
         case ObjType::OBJ_LIST: vm->mem.destroy<ObjList>((ObjList*)obj, MemoryTag::OBJ_LIST); break;
         case ObjType::OBJ_MAP: vm->mem.destroy<ObjMap>((ObjMap*)obj, MemoryTag::OBJ_MAP); break;
         case ObjType::OBJ_MODULE: 
@@ -344,14 +313,16 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             vm->deallocate<Obj>(obj);
             break;
         case ObjType::OBJ_CLOSURE:
-        case ObjType::OBJ_INSTANCE:
             vm->deallocate<Obj>(obj);
             break;
-        case ObjType::OBJ_RANGE:
-            vm->mem.destroy<ObjRange>((ObjRange*)obj, MemoryTag::OBJ_RANGE);
-            break;
+        case ObjType::OBJ_INSTANCE: vm->mem.destroy<ObjInstance>((ObjInstance*)obj, MemoryTag::OBJ_INSTANCE); break;
+        case ObjType::OBJ_RANGE: vm->mem.destroy<ObjRange>((ObjRange*)obj, MemoryTag::OBJ_RANGE); break;
         case ObjType::OBJ_STRING:
+            vm->deallocate<Obj>(obj);
+            break;
         case ObjType::OBJ_UPVALUE:
+            vm->deallocate<Obj>(obj);
+            break;
         case ObjType::OBJ_FOREIGNCLASS:
             vm->deallocate<Obj>(obj);
             break;
@@ -360,11 +331,6 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
 
 CRD_CODE void GarbageCollector::markCompiler(Interpreter* vm) {
     CodeGenerator* compiler = vm->compiler;
-    // this->grayValue(vm, compiler->parser->current->value);
-    // this->grayValue(vm, compiler->parser->previous->value);
-    // this->grayValue(vm, compiler->parser->next->value);
-    // Walk up the parent chain to mark the outer compilers too. The VM only
-    // tracks the innermost one.
     do {
         this->grayObj(vm, (Obj*)compiler->m_fn);
         this->grayObj(vm, (Obj*)compiler->m_constants);

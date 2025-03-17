@@ -93,7 +93,7 @@ CRD_CODE void MethodHandler::setReturn(ExternalValue* param) {
 CRD_CODE ExternalValue MethodHandler::initForeign(int size) {
     ObjClass* classObj = AS_CLASS(this->args->args[0]);
     ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
-    ObjForeign* foreign = ObjForeign::create(vm, classObj, size);
+    ObjForeign* foreign = this->vm->mem.create<ObjForeign>(MemoryTag::OBJ_FOREIGN, this->vm, classObj, size);
     return {this->vm->makeHandle(OBJ_VAL(foreign)), this->vm};
 }
 
@@ -139,7 +139,7 @@ CRD_CODE double ExternalValue::getNum() {
 }
 
 CRD_CODE void* ExternalValue::getForeign() {
-    return AS_FOREIGN(this->obj->value)->data;
+    return AS_FOREIGN(this->obj->value)->getData();
 }
 
 CRD_CODE void ExternalValue::makeList(int size) {

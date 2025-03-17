@@ -619,8 +619,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value receiver = stackStart[0];
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->obj.classObj->numFields, "Out of bounds field.");
-            PUSH(instance->fields[field]);
+            ASSERT(field < instance->classObj->numFields, "Out of bounds field.");
+            PUSH((*instance)[field]);
             DISPATCH();
         }
         CASE_CODE(POP) :  DROP(); DISPATCH();
@@ -779,8 +779,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value receiver = stackStart[0];
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->obj.classObj->numFields, "Out of bounds field.");
-            instance->fields[field] = PEEK();
+            ASSERT(field < instance->classObj->numFields, "Out of bounds field.");
+            (*instance)[field] = PEEK();
             DISPATCH();
         }
         CASE_CODE(LOAD_FIELD) : {
@@ -788,8 +788,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value receiver = POP();
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->obj.classObj->numFields, "Out of bounds field.");
-            PUSH(instance->fields[field]);
+            ASSERT(field < instance->classObj->numFields, "Out of bounds field.");
+            PUSH((*instance)[field]);
             DISPATCH();
         }
         CASE_CODE(STORE_FIELD) : {
@@ -797,8 +797,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value receiver = POP();
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->obj.classObj->numFields, "Out of bounds field.");
-            instance->fields[field] = PEEK();
+            ASSERT(field < instance->classObj->numFields, "Out of bounds field.");
+            (*instance)[field] = PEEK();
             DISPATCH();
         }
         CASE_CODE(JUMP) : {
@@ -880,7 +880,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         }
         CASE_CODE(CONSTRUCT) : 
             ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
-            stackStart[0] = OBJ_VAL(ObjInstance::create(this, AS_CLASS(stackStart[0])));
+            stackStart[0] = OBJ_VAL(this->mem.create<ObjInstance>(MemoryTag::OBJ_INSTANCE, this, AS_CLASS(stackStart[0])));
             DISPATCH();
         CASE_CODE(FOREIGN_CONSTRUCT) : 
             ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");

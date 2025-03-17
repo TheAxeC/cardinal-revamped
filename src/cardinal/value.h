@@ -500,8 +500,6 @@ struct ObjUpvalue {
  **********************************************************
 */
 
-class ObjMap;
-
 struct ObjForeignClass {
     Obj obj;
     ForeignClassMethods classMethod;
@@ -782,8 +780,7 @@ typedef Value (*Primitive)(PrimitiveInterface* vm, Value* args);
 
 struct Method {
     MethodType type = MethodType::METHOD_NONE;
-    // The method function itself. The [type] determines which field of the union
-    // is used.
+    // The method function itself. The [type] determines which field of the union is used.
     union {
         Primitive primitive;
         ForeignMethodFn foreign;
@@ -836,13 +833,15 @@ struct ObjClass {
  **********************************************************
 */
 
-struct ObjForeign {
-    Obj obj;
-    u32 size;
-    u8 data[FLEXIBLE_ARRAY];
+struct ObjForeign: public Obj {
+public:
     // Creates a new instance of the given [classObj].
-    static ObjForeign* create(Interpreter* vm, ObjClass* classObj, size_t size);
-    void freeForeign(Interpreter* vm);
+    ObjForeign(Interpreter* vm, ObjClass* classObj, size_t size);
+    ~ObjForeign();
+    void* getData() { return this->m_data.data(); }
+private:
+    std::vector<u8> m_data;
+    int m_destructor;
 };
 
 /**********************************************************
@@ -850,11 +849,15 @@ struct ObjForeign {
  **********************************************************
 */
 
-struct ObjInstance {
-    Obj obj;
-    Value fields[FLEXIBLE_ARRAY];
-    // Creates a new instance of the given [classObj].
-    static ObjInstance* create(Interpreter* vm, ObjClass* classObj);
+class ObjInstance: public Obj {
+    friend class GarbageCollector;
+public:
+    ObjInstance(Interpreter* vm, ObjClass* classObj);
+    Value& operator[](int index) { return this->m_fields[index]; }
+    const Value& operator[](int index) const { return this->m_fields[index]; }
+private:
+    // Value fields[FLEXIBLE_ARRAY];
+    std::vector<Value> m_fields;
 };
 
 /**********************************************************
@@ -862,7 +865,7 @@ struct ObjInstance {
  **********************************************************
 */
 
-struct ObjList: public Obj {
+class ObjList: public Obj {
     friend class GarbageCollector;
 public:
     // Creates a new list with [numElements] elements (which are left
@@ -874,10 +877,15 @@ public:
     Value removeAt(u32 index);
     // Searches for [value] in [list], returns the index or -1 if not found.
     int indexOf(Value value);
+    // The number of elements in the list.
     int count() const { return this->m_elements.size(); }
+    // Returns the element at [index] in [list].
     Value get(u32 index) const { return this->m_elements[index]; }
+    // Sets the element at [index] in [list] to [value].
     void set(u32 index, Value value) { this->m_elements[index] = value; }
+    // Appends [value] to the end of [list].
     void append(Value value) { this->m_elements.push_back(value); }
+    // Clears all elements from [list].
     void clear() { this->m_elements.clear(); }
 private:
     // The elements in the list.
@@ -899,7 +907,6 @@ class ObjMap: public Obj {
 public:
     // Creates a new empty map.
     ObjMap(Interpreter* vm);
-
     // Validates that [arg] is a valid object for use as a map key. Returns true if
     // it is and returns false otherwise. Use validateKey usually, for a runtime error.
     // This separation exists to aid the API in surfacing errors to the developer as well.
@@ -933,7 +940,6 @@ private:
 class ObjRange: public Obj {
 public:
     ObjRange(Interpreter* vm, double from, double to, bool isInclusive);
-
     // Returns the beginning of the range.
     double getFrom() const { return this->m_from; }
     // Returns the end of the range.
