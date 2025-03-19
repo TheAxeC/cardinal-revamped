@@ -135,9 +135,6 @@ enum class Opcode {
     // Creates a class. Top of stack is the superclass. Below that is a string for
     // the name of the class. Byte [arg] is the number of fields in the class.
     CLASS,
-    // Ends a class. 
-    // Atm the stack contains the class and the ClassAttributes (or null).
-    END_CLASS,
     // Creates a foreign class. Top of stack is the superclass. Below that is a
     // string for the name of the class.
     FOREIGN_CLASS,
@@ -265,7 +262,6 @@ constexpr OpcodeInfo opcodeInfos[] = {
     {Opcode::CONSTRUCT, 0, 0, "CONSTRUCT"},
     {Opcode::FOREIGN_CONSTRUCT, 0, 0, "FOREIGN_CONSTRUCT"},
     {Opcode::CLASS, -1, 1, "CLASS"},
-    {Opcode::END_CLASS, -2, 0, "END_CLASS"},
     {Opcode::FOREIGN_CLASS, -1, 0, "FOREIGN_CLASS"},
     {Opcode::METHOD_INSTANCE, -2, 2, "METHOD_INSTANCE"},
     {Opcode::METHOD_STATIC, -2, 2, "METHOD_STATIC"},

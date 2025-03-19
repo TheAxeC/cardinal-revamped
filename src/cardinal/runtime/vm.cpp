@@ -310,7 +310,7 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
     if (IS_STRING(methodValue)) {
         method.type = MethodType::METHOD_FOREIGN;
         method.as.foreign = nullptr;
-        ObjForeignClass* cls = module->getForeignClass(this, name);
+        ForeignClassData* cls = module->getForeignClass(this, name);
         if (cls != nullptr) {
             method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
@@ -329,29 +329,6 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
     classObj->bindMethod(this, symbol, method);
 }
 
-CRD_CODE void Interpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
-    // Retrieve the clsmethods alloc and finalize from the 
-    //  foreign grouping and bind them to the cls 
-    ObjForeignClass* cls = module->getForeignClass(this, classObj->getName());
-    if (cls == nullptr) return;
-    Method method;
-    method.type = MethodType::METHOD_FOREIGN;
-    // Add the symbol even if there is no allocator so we can ensure that the
-    // symbol itself is always in the symbol table.
-    int symbol = this->ensureMethodName("<allocate>");
-    if (cls->classMethod.allocate != nullptr) {
-        method.as.foreign = cls->classMethod.allocate;
-        classObj->bindMethod(this, symbol, method);
-    } 
-    // Add the symbol even if there is no finalizer so we can ensure that the
-    // symbol itself is always in the symbol table.
-    symbol = this->ensureMethodName("<finalize>");
-    if (cls->classMethod.finalize != nullptr) {
-        method.as.foreign = (ForeignMethodFn) cls->classMethod.finalize;
-        classObj->bindMethod(this, symbol, method);
-    }
-}
-
 CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
     // Pull the name and superclass off the stack.
     Value name = this->fiber->stackTop[-2];
@@ -364,7 +341,11 @@ CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
     std::string nameStr = AS_STRING(name)->value;
     ObjClass* classObj = ObjClass::create(this, AS_CLASS(superclass), numFields, nameStr);
     this->fiber->stackTop[-1] = OBJ_VAL(classObj);
-    if (numFields == -1) this->bindForeignClass(classObj, module);
+    if (numFields == -1) {
+        ForeignClassData* cls = module->getForeignClass(this, classObj->getName());
+        if (cls == nullptr) return;
+        cls->bindForeignClass(this, classObj);
+    }
 }
 
 CRD_CODE void Interpreter::createForeign(Value* stack) {
@@ -559,7 +540,6 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             &&GOTO_CONSTRUCT,
             &&GOTO_FOREIGN_CONSTRUCT,
             &&GOTO_CLASS,
-            &&GOTO_END_CLASS,
             &&GOTO_FOREIGN_CLASS,
             &&GOTO_METHOD_INSTANCE,
             &&GOTO_METHOD_STATIC,
@@ -889,17 +869,6 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                     closure->setUpvalue(i, frame->closure->getUpvalue(index));
                 }
             }
-            DISPATCH();
-        }
-        CASE_CODE(END_CLASS) : {
-            // Pull the attributes and class off the stack
-            Value attributes = this->fiber->stackTop[-2];
-            Value classValue = this->fiber->stackTop[-1];
-            // Remove the stack items
-            this->fiber->stackTop -= 2;
-            ObjClass* classObj = AS_CLASS(classValue);
-            // classObj->attributes = attributes;
-            if (fiber->hasError()) RUNTIME_ERROR();
             DISPATCH();
         }
         CASE_CODE(CLASS) : {

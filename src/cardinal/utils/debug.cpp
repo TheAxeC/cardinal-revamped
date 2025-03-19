@@ -234,7 +234,6 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
             break;
         }
         case Opcode::FOREIGN_CLASS: std::cout << "FOREIGN_CLASS\n"; break;
-        case Opcode::END_CLASS: std::cout << "END_CLASS\n"; break;
         case Opcode::METHOD_INSTANCE: {
             int symbol = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} '{}'\n", "METHOD_INSTANCE", symbol,

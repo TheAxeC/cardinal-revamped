@@ -180,8 +180,6 @@ public:
     // error message.
     Value validateSuperclass(Value name, Value superclassValue, int numFields);
 
-    void bindForeignClass(ObjClass* classObj, ObjModule* module);
-
     // Creates a new class.
     // If [numFields] is -1, the class is a foreign class. The name and superclass
     // should be on top of the fiber's stack. After calling this, the top of the

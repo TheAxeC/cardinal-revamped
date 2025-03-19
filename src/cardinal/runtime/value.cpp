@@ -465,32 +465,10 @@ CRD_CODE ObjUpvalue* ObjUpvalue::create(Interpreter* vm, Value* value) {
 }
 
 /**********************************************************
- * OBJFOREIGNCLASS
+ * ForeignClassData
  **********************************************************
 */
 
-CRD_CODE ObjForeignClass* ObjForeignClass::create(Interpreter* vm) {
-    ObjForeignClass* cls = new (vm->allocate<ObjForeignClass>()) ObjForeignClass();
-    // Upvalues are never used as first-class objects, so don't need a class.
-    cls->obj.init(vm, ObjType::OBJ_FOREIGNCLASS, NULL);
-    cls->classMethod = {nullptr, nullptr};
-    return cls;
-}
-
-CRD_CODE ForeignMethodFn ObjForeignClass::getMethod(bool isStatic, int symbol) {
-    std::vector<ForeignMethodFn>& buff = (isStatic) ? this->staticMethods : this->methods;
-    if (symbol >= buff.size()) return nullptr;
-    return buff[symbol];
-}
-
-CRD_CODE void ObjForeignClass::addMethod(Interpreter* vm, bool isStatic, int symbol, ForeignMethodFn method) {
-    if (isStatic && symbol >= this->staticMethods.size()) 
-        for (int i = this->staticMethods.size(); i < symbol+1; i++) this->staticMethods.emplace_back();
-    if (!isStatic && symbol >= this->methods.size()) 
-        for (int i = this->methods.size(); i < symbol+1; i++) this->methods.emplace_back();
-    if (isStatic) this->staticMethods[symbol] = method;
-    else this->methods[symbol] = method;
-}
 
 /**********************************************************
  * OBJMODULE
@@ -517,6 +495,40 @@ CRD_CODE int SymbolTable::find(const char* name, u32 length) const {
         if (this->m_data[i] == sv) return i;
     }
     return -1;
+}
+
+CRD_CODE ForeignMethodFn ForeignClassData::getMethod(bool isStatic, int symbol) {
+    std::vector<ForeignMethodFn>& buff = (isStatic) ? this->m_staticMethods : this->m_methods;
+    if (symbol >= buff.size()) return nullptr;
+    return buff[symbol];
+}
+
+CRD_CODE void ForeignClassData::addMethod(bool isStatic, int symbol, ForeignMethodFn method) {
+    if (isStatic && symbol >= this->m_staticMethods.size()) 
+        for (int i = this->m_staticMethods.size(); i < symbol+1; i++) this->m_staticMethods.emplace_back();
+    if (!isStatic && symbol >= this->m_methods.size()) 
+        for (int i = this->m_methods.size(); i < symbol+1; i++) this->m_methods.emplace_back();
+    if (isStatic) this->m_staticMethods[symbol] = method;
+    else this->m_methods[symbol] = method;
+}
+
+CRD_CODE void ForeignClassData::bindForeignClass(Interpreter* vm, ObjClass* classObj) {
+    Method method;
+    method.type = MethodType::METHOD_FOREIGN;
+    // Add the symbol even if there is no allocator so we can ensure that the
+    // symbol itself is always in the symbol table.
+    int symbol = vm->ensureMethodName("<allocate>");
+    if (this->m_classMethod.allocate != nullptr) {
+        method.as.foreign = this->m_classMethod.allocate;
+        classObj->bindMethod(vm, symbol, method);
+    } 
+    // Add the symbol even if there is no finalizer so we can ensure that the
+    // symbol itself is always in the symbol table.
+    symbol = vm->ensureMethodName("<finalize>");
+    if (this->m_classMethod.finalize != nullptr) {
+        method.as.foreign = (ForeignMethodFn) this->m_classMethod.finalize;
+        classObj->bindMethod(vm, symbol, method);
+    }
 }
 
 CRD_CODE ObjModule* ObjModule::create(Interpreter* vm, ObjString* name) {
@@ -565,26 +577,26 @@ CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t
 }
 
 CRD_CODE void ObjModule::defineForeignClass(Interpreter* vm, std::string& className, ForeignClassMethods methods) {
-    ObjForeignClass* foreign = this->ensureForeignClass(vm, className);
-    foreign->classMethod = methods;
+    ForeignClassData& foreign = this->ensureForeignClass(vm, className);
+    foreign.addClassMethods(methods);
 }
 
 CRD_CODE void ObjModule::defineForeignMethod(Interpreter* vm, std::string& className, int symbol, bool isStatic, ForeignMethodFn method) {
-    ObjForeignClass* foreign = this->ensureForeignClass(vm, className);
-    foreign->addMethod(vm, isStatic, symbol, method);
+    ForeignClassData& foreign = this->ensureForeignClass(vm, className);
+    foreign.addMethod(isStatic, symbol, method);
 }
 
-CRD_CODE ObjForeignClass* ObjModule::ensureForeignClass(Interpreter* vm, std::string& className) {
-    ObjForeignClass* foreign = this->getForeignClass(vm, className);
-    if (foreign != nullptr) return foreign;
-    this->foreignCls[className] = OBJ_VAL(ObjForeignClass::create(vm)); 
-    return AS_FOREIGNCLASS(this->foreignCls[className]);
+CRD_CODE ForeignClassData& ObjModule::ensureForeignClass(Interpreter* vm, std::string& className) {
+    ForeignClassData* foreign = this->getForeignClass(vm, className);
+    if (foreign != nullptr) return *foreign;
+    this->foreignCls[className] = ForeignClassData();
+    return this->foreignCls[className];
 }
 
-CRD_CODE ObjForeignClass* ObjModule::getForeignClass(Interpreter* vm, std::string& className) {
+CRD_CODE ForeignClassData* ObjModule::getForeignClass(Interpreter* vm, std::string& className) {
     auto it = this->foreignCls.find(className);
     if (it == this->foreignCls.end()) return nullptr;
-    return AS_FOREIGNCLASS(it->second);
+    return &it->second;
 }
 
 /**********************************************************

@@ -215,7 +215,6 @@ CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
 CRD_CODE void GarbageCollector::blackenModule(Interpreter* vm, ObjModule* module) {
     for(auto& name : module->variables) this->grayValue(vm, name);
     this->grayObj(vm, (Obj*)module->name);
-    for(auto& pair : module->foreignCls) this->grayValue(vm, pair.second);
     this->m_bytesAllocated += sizeof(ObjModule);
 }
 
@@ -232,10 +231,6 @@ CRD_CODE void GarbageCollector::blackenUpvalue(Interpreter* vm, ObjUpvalue* upva
     this->m_bytesAllocated += sizeof(ObjUpvalue);
 }
 
-CRD_CODE void GarbageCollector::blackenForeignClass(Interpreter* vm, ObjForeignClass* classObj) {
-    this->m_bytesAllocated += sizeof(ObjForeignClass);
-}
-
 CRD_CODE void GarbageCollector::blackenObject(Interpreter* vm, Obj* obj) {
     switch (obj->type) {
         case ObjType::OBJ_CLASS: this->blackenClass(vm, (ObjClass*)obj); break;
@@ -250,7 +245,6 @@ CRD_CODE void GarbageCollector::blackenObject(Interpreter* vm, Obj* obj) {
         case ObjType::OBJ_RANGE: this->blackenRange(vm, (ObjRange*)obj); break;
         case ObjType::OBJ_STRING: this->blackenString(vm, (ObjString*)obj); break;
         case ObjType::OBJ_UPVALUE: this->blackenUpvalue(vm, (ObjUpvalue*)obj); break;
-        case ObjType::OBJ_FOREIGNCLASS: this->blackenForeignClass(vm, (ObjForeignClass*)obj); break;
     }
 }
 
@@ -292,9 +286,6 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             vm->deallocate<Obj>(obj);
             break;
         case ObjType::OBJ_UPVALUE:
-            vm->deallocate<Obj>(obj);
-            break;
-        case ObjType::OBJ_FOREIGNCLASS:
             vm->deallocate<Obj>(obj);
             break;
     }

@@ -51,7 +51,6 @@ private:
     void blackenFiber(Interpreter* vm, ObjFiber* fiber);
     void blackenClosure(Interpreter* vm, ObjClosure* closure);
     void blackenClass(Interpreter* vm, ObjClass* classObj);
-    void blackenForeignClass(Interpreter* vm, ObjForeignClass* classObj);
 
     // The number of bytes that are known to be currently allocated. Includes all
     // memory that was proven live after the last GC, as well as any new bytes

@@ -202,7 +202,6 @@ struct Value {
 // Identifies which specific type a heap-allocated object is.
 enum class ObjType {
     OBJ_CLASS,
-    OBJ_FOREIGNCLASS,
     OBJ_CLOSURE,
     OBJ_FIBER,
     OBJ_FN,
@@ -496,23 +495,6 @@ struct ObjUpvalue {
 };
 
 /**********************************************************
- * OBJFOREIGNCLASS
- **********************************************************
-*/
-
-struct ObjForeignClass {
-    Obj obj;
-    ForeignClassMethods classMethod;
-
-    std::vector<ForeignMethodFn> methods;
-    std::vector<ForeignMethodFn> staticMethods;
-
-    static ObjForeignClass* create(Interpreter* vm);
-    ForeignMethodFn getMethod(bool isStatic, int symbol);
-    void addMethod(Interpreter* vm, bool isStatic, int symbol, ForeignMethodFn method);
-};
-
-/**********************************************************
  * OBJMODULE
  **********************************************************
 */
@@ -532,6 +514,18 @@ private:
     std::vector<std::string> m_data;
 };
 
+struct ForeignClassData {
+public:
+    ForeignMethodFn getMethod(bool isStatic, int symbol);
+    void addMethod(bool isStatic, int symbol, ForeignMethodFn method);
+    void bindForeignClass(Interpreter* vm, ObjClass* classObj);
+    void addClassMethods(ForeignClassMethods methods) { this->m_classMethod = methods; }
+private:
+    ForeignClassMethods m_classMethod = {nullptr, nullptr};
+    std::vector<ForeignMethodFn> m_methods;
+    std::vector<ForeignMethodFn> m_staticMethods;
+};
+
 // A loaded module and the top-level variables it defines.
 //
 // While this is an Obj and is managed by the GC, it never appears as a
@@ -546,7 +540,7 @@ struct ObjModule {
     // The name of the module.
     ObjString* name;
     // All the foreign methods mapping the className to 
-    std::unordered_map<std::string, Value> foreignCls;
+    std::unordered_map<std::string, ForeignClassData> foreignCls;
 
     // Creates a new module.
     static ObjModule* create(Interpreter* vm, ObjString* name);
@@ -576,9 +570,9 @@ struct ObjModule {
         
     void defineForeignMethod(Interpreter* vm, std::string& className, int symbol, bool isStatic, ForeignMethodFn method);
     
-    ObjForeignClass* ensureForeignClass(Interpreter* vm, std::string& className);
+    ForeignClassData& ensureForeignClass(Interpreter* vm, std::string& className);
     
-    ObjForeignClass* getForeignClass(Interpreter* vm, std::string& className);
+    ForeignClassData* getForeignClass(Interpreter* vm, std::string& className);
 
     // The maximum number of module-level variables that may be defined at one time.
     // This limitation comes from the 16 bits used for the arguments to
