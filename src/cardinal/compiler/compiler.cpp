@@ -235,7 +235,7 @@ CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
                 // Shift this class's fields down past the inherited ones. We don't
                 // check for overflow here because we'll see if the number of fields
                 // overflows when the subclass is created.
-                fn->code[ip + 1] += classObj->superclass->numFields;
+                fn->code[ip + 1] += classObj->getSuperclass()->getNumFields();
                 break;
             case Opcode::SUPER_0:
             case Opcode::SUPER_1:
@@ -256,7 +256,7 @@ CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
             case Opcode::SUPER_16:
                 // Fill in the constant slot with a reference to the superclass.
                 constant = (fn->code[ip + 3] << 8) | fn->code[ip + 4];
-                fn->constants[constant] = OBJ_VAL(classObj->superclass);
+                fn->constants[constant] = OBJ_VAL(classObj->getSuperclass());
                 break;
             case Opcode::CLOSURE:
                 // Bind the nested closure too.

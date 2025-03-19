@@ -142,16 +142,16 @@ CRD_CODE void GarbageCollector::grayValue(Interpreter* vm, Value value) {
 
 CRD_CODE void GarbageCollector::blackenClass(Interpreter* vm, ObjClass* classObj) {
     // The metaclass.
-    this->grayObj(vm, (Obj*)classObj->obj.classObj);
+    this->grayObj(vm, (Obj*)classObj->classObj);
     // The superclass.
-    this->grayObj(vm, (Obj*)classObj->superclass);
+    this->grayObj(vm, (Obj*)classObj->m_superclass);
     // Method function objects.
-    for (auto& method : classObj->methods) {
+    for (auto& method : classObj->m_methods) {
         if (method.type == MethodType::METHOD_BLOCK) {
             this->grayObj(vm, (Obj*)method.as.closure);
         }
     }
-    this->grayObj(vm, (Obj*)classObj->name);
+    // this->grayObj(vm, (Obj*)classObj->name);
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjClass);
     // this->m_bytesAllocated += classObj->methods.capacity * sizeof(Method);

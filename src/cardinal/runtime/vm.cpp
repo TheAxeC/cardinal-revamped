@@ -186,25 +186,16 @@ CRD_CODE Value Interpreter::validateSuperclass(Value name, Value superclassValue
         superclass == this->boolClass ||
         superclass == this->nullClass ||
         superclass == this->numClass) {
-        return ObjString::format(this,
-                                "Class '@' cannot inherit from built-in class '@'.",
-                                name, OBJ_VAL(superclass->name));
+        return ObjString::format(this, (std::string("Class '@' cannot inherit from built-in class '")+superclass->getName()+"'.").c_str(), name);
     }
-    if (superclass->numFields == -1) {
-        return ObjString::format(this,
-                                "Class '@' cannot inherit from foreign class '@'.",
-                                name, OBJ_VAL(superclass->name));
+    if (superclass->getNumFields() == -1) {
+        return ObjString::format(this, (std::string("Class '@' cannot inherit from foreign class '")+superclass->getName()+"'.").c_str(), name);
     }
-    if (numFields == -1 && superclass->numFields > 0) {
-        return ObjString::format(this,
-                                "Foreign class '@' may not inherit from a class with fields.",
-                                name);
+    if (numFields == -1 && superclass->getNumFields() > 0) {
+        return ObjString::format(this, "Foreign class '@' may not inherit from a class with fields.", name);
     }
-    if (superclass->numFields + numFields > ObjClass::MAX_FIELDS) {
-        return ObjString::format(this,
-                                "Class '@' may not have more than 255 fields, including inherited "
-                                "ones.",
-                                name);
+    if (superclass->getNumFields() + numFields > ObjClass::MAX_FIELDS) {
+        return ObjString::format(this, "Class '@' may not have more than 255 fields, including inherited ones.", name);
     }
     return NULL_VAL;
 }
@@ -314,21 +305,19 @@ CRD_CODE ObjClosure* Interpreter::compileInModule(Value name, const char* source
 }
 
 CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
-    ObjString* className = classObj->name;
-    if (methodType == (u8)Opcode::METHOD_STATIC) classObj = classObj->obj.classObj;
+    std::string name(classObj->getName());
+    if (methodType == (u8)Opcode::METHOD_STATIC) classObj = classObj->classObj;
     Method method;
     if (IS_STRING(methodValue)) {
         method.type = MethodType::METHOD_FOREIGN;
         method.as.foreign = nullptr;
-        std::string str(className->value);
-        ObjForeignClass* cls = module->getForeignClass(this, str);
+        ObjForeignClass* cls = module->getForeignClass(this, name);
         if (cls != nullptr) {
             method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
         if (method.type != MethodType::METHOD_FOREIGN || method.as.foreign == nullptr) {
-            this->fiber->error = ObjString::format(this,
-                                                "Could not find foreign method '@' for class $ in module '$'.",
-                                                methodValue, classObj->name->value, module->name->value);
+            std::string str = "Could not find foreign method '@' for class "+classObj->getName()+" in module '$'.";
+            this->fiber->error = ObjString::format(this, str.c_str(), methodValue, module->name->value);
             return;
         }
     } else {
@@ -344,8 +333,7 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
 CRD_CODE void Interpreter::bindForeignClass(ObjClass* classObj, ObjModule* module) {
     // Retrieve the clsmethods alloc and finalize from the 
     //  foreign grouping and bind them to the cls 
-    std::string str(classObj->name->value);
-    ObjForeignClass* cls = module->getForeignClass(this, str);
+    ObjForeignClass* cls = module->getForeignClass(this, classObj->getName());
     if (cls == nullptr) return;
     Method method;
     method.type = MethodType::METHOD_FOREIGN;
@@ -374,19 +362,19 @@ CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
     this->fiber->stackTop--;
     this->fiber->error = this->validateSuperclass(name, superclass, numFields);
     if (this->fiber->hasError()) return;
-    ObjClass* classObj = ObjClass::create(this, AS_CLASS(superclass), numFields,
-                                        AS_STRING(name));
+    std::string nameStr = AS_STRING(name)->value;
+    ObjClass* classObj = ObjClass::create(this, AS_CLASS(superclass), numFields, nameStr);
     this->fiber->stackTop[-1] = OBJ_VAL(classObj);
     if (numFields == -1) this->bindForeignClass(classObj, module);
 }
 
 CRD_CODE void Interpreter::createForeign(Value* stack) {
     ObjClass* classObj = AS_CLASS(stack[0]);
-    ASSERT(classObj->numFields == -1, "Class must be a foreign class.");
+    ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
     int symbol = this->findMethodName("<allocate>");
     ASSERT(symbol != -1, "Should have defined <allocate> symbol.");
-    ASSERT(classObj->methods.size() > symbol, "Class should have allocator.");
-    Method* method = &classObj->methods[symbol];
+    ASSERT(classObj->getMethodCount() > symbol, "Class should have allocator.");
+    Method* method = &classObj->getMethod(symbol);
     ASSERT(method->type == MethodType::METHOD_FOREIGN, "Allocator should be foreign.");
     // Wrap arguments into a foreign-friendly buffer
     int numArgs = fiber->stackTop - stack;
@@ -619,7 +607,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value receiver = stackStart[0];
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->classObj->numFields, "Out of bounds field.");
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
             PUSH((*instance)[field]);
             DISPATCH();
         }
@@ -695,10 +683,9 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 goto completeCall;
             completeCall:
                 // If the class's method table doesn't include the symbol, bail.
-                if (symbol >= classObj->methods.size() ||
-                    (method = &classObj->methods[symbol])->type == MethodType::METHOD_NONE) {
-                    this->fiber->error = ObjString::format(this, "@ does not implement '$'.",
-                                            OBJ_VAL(classObj->name), this->methodNames[symbol].c_str());
+                if (symbol >= classObj->getMethodCount() ||
+                    (method = &classObj->getMethod(symbol))->type == MethodType::METHOD_NONE) {
+                    this->fiber->error = ObjString::format(this, (classObj->getName() + " does not implement '$'.").c_str(), this->methodNames[symbol].c_str());
                     RUNTIME_ERROR();
                 }
                 switch (method->type) {
@@ -779,7 +766,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value receiver = stackStart[0];
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->classObj->numFields, "Out of bounds field.");
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
             (*instance)[field] = PEEK();
             DISPATCH();
         }
@@ -788,7 +775,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value receiver = POP();
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->classObj->numFields, "Out of bounds field.");
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
             PUSH((*instance)[field]);
             DISPATCH();
         }
@@ -797,7 +784,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value receiver = POP();
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->classObj->numFields, "Out of bounds field.");
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
             (*instance)[field] = PEEK();
             DISPATCH();
         }

@@ -38,7 +38,7 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
 CRD_CODE void Debug::dumpObject(Obj* obj) {
     switch (obj->type) {
         case ObjType::OBJ_CLASS:
-            std::cout << "[class " << ((ObjClass*)obj)->name->value << " " << obj << "]";
+            std::cout << "[class " << ((ObjClass*)obj)->getName() << " " << obj << "]";
             break;
         case ObjType::OBJ_CLOSURE: std::cout << "[closure " << obj << "]"; break;
         case ObjType::OBJ_FIBER: std::cout << "[fiber " << obj << "]"; break;

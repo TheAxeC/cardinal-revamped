@@ -52,8 +52,8 @@ NUM_TRIALS = 10
 BENCHMARKS = []
 
 def BENCHMARK(name, pattern):
-  regex = re.compile(pattern + "\n" + r"elapsed: (\d+\.\d+)", re.MULTILINE)
-  BENCHMARKS.append([name, regex, None])
+    regex = re.compile(pattern + "\n" + r"elapsed: (\d+\.\d+)", re.MULTILINE)
+    BENCHMARKS.append([name, regex, None])
 
 BENCHMARK("api_call", "true")
 
@@ -97,279 +97,282 @@ BENCHMARK("map_string", r"""12799920000""")
 BENCHMARK("string_equals", r"""3000000""")
 
 LANGUAGES = [
-  ("cardinal",       [os.path.join(CRD_BIN, 'cardinal_test' + CRD_EXT)], ".crd"),
-  ("wren",           [os.path.join(CRD_BIN, 'wren_test' + CRD_EXT)], ".wren"),
-  ("dart",           ["fletch", "run"],                ".dart"),
-  ("lua",            ["lua"],                          ".lua"),
-  ("luajit (-joff)", ["luajit", "-joff"],              ".lua"),
-  ("python",         ["python3"],                       ".py"),
-  ("ruby",           ["ruby"],                         ".rb")
+    ("cardinal",             [os.path.join(CRD_BIN, 'cardinal_test' + CRD_EXT)], ".crd"),
+    ("wren",                     [os.path.join(CRD_BIN, 'wren_test' + CRD_EXT)], ".wren"),
+    ("dart",                     ["fletch", "run"],                                ".dart"),
+    ("lua",                        ["lua"],                                                    ".lua"),
+    ("luajit (-joff)", ["luajit", "-joff"],                            ".lua"),
+    ("python",                 ["python3"],                                             ".py"),
+    ("ruby",                     ["ruby"],                                                 ".rb")
 ]
 
 if sys.platform == 'win32':
-  GREEN = NORMAL = RED = YELLOW = ''
+    GREEN = NORMAL = RED = YELLOW = ''
 else:
-  GREEN = '\033[32m'
-  NORMAL = '\033[0m'
-  RED = '\033[31m'
-  YELLOW = '\033[33m'
+    GREEN = '\033[32m'
+    NORMAL = '\033[0m'
+    RED = '\033[31m'
+    YELLOW = '\033[33m'
 
 def green(text):
-  return GREEN + text + NORMAL
+    return GREEN + text + NORMAL
 
 def red(text):
-  return RED + text + NORMAL
+    return RED + text + NORMAL
 
 def yellow(text):
-  return YELLOW + text + NORMAL
+    return YELLOW + text + NORMAL
 
 
 def get_score(time):
-  """
-  Converts time into a "score". This is the inverse of the time with an
-  arbitrary scale applied to get the number in a nice range. The goal here is
-  to have benchmark results where faster = bigger number.
-  """
-  return 1000.0 / time
+    """
+    Converts time into a "score". This is the inverse of the time with an
+    arbitrary scale applied to get the number in a nice range. The goal here is
+    to have benchmark results where faster = bigger number.
+    """
+    return 1000.0 / time
 
 
 def standard_deviation(times):
-  """
-  Calculates the standard deviation of a list of numbers.
-  """
-  mean = sum(times) / len(times)
+    """
+    Calculates the standard deviation of a list of numbers.
+    """
+    mean = sum(times) / len(times)
 
-  # Sum the squares of the differences from the mean.
-  result = 0
-  for time in times:
-    result += (time - mean) ** 2
+    # Sum the squares of the differences from the mean.
+    result = 0
+    for time in times:
+        result += (time - mean) ** 2
 
-  return math.sqrt(result / len(times))
+    return math.sqrt(result / len(times))
 
 
 def run_trial(benchmark, language):
-  """Runs one benchmark one time for one language."""
-  executable_args = language[1]
+    """Runs one benchmark one time for one language."""
+    executable_args = language[1]
 
-  benchmark_path = os.path.join(BENCHMARK_DIR, benchmark[0] + language[2])
-  benchmark_path = relpath(benchmark_path).replace("\\", "/")
+    benchmark_path = os.path.join(BENCHMARK_DIR, benchmark[0] + language[2])
+    benchmark_path = relpath(benchmark_path).replace("\\", "/")
 
-  args = []
-  args.extend(executable_args)
-  args.append(benchmark_path)
+    args = []
+    args.extend(executable_args)
+    args.append(benchmark_path)
 
-  try:
-    out = subprocess.check_output(args, universal_newlines=True)
-  except OSError:
-    print('Interpreter was not found')
-    return None
-  match = benchmark[1].match(out)
-  if match:
-    return float(match.group(1))
-  else:
-    print("Incorrect output:")
-    print(out)
-    return None
+    try:
+        out = subprocess.check_output(args, universal_newlines=True)
+    except OSError:
+        print('Interpreter was not found')
+        return None
+    except subprocess.CalledProcessError:
+        print('Interpreter failed')
+        return None
+    match = benchmark[1].match(out)
+    if match:
+        return float(match.group(1))
+    else:
+        print("Incorrect output:")
+        print(out)
+        return None
 
 
 def run_benchmark_language(benchmark, language, benchmark_result):
-  """
-  Runs one benchmark for a number of trials for one language.
+    """
+    Runs one benchmark for a number of trials for one language.
 
-  Adds the result to benchmark_result, which is a map of language names to
-  results.
-  """
+    Adds the result to benchmark_result, which is a map of language names to
+    results.
+    """
 
-  name = "{0} - {1}".format(benchmark[0], language[0])
-  print("{0:40s}".format(name), end=' ')
+    name = "{0} - {1}".format(benchmark[0], language[0])
+    print("{0:40s}".format(name), end=' ')
 
-  bpath = os.path.join(BENCHMARK_DIR, benchmark[0] + language[2])
-  if not os.path.exists(bpath):
-    print("No implementation for this language")
-    return
+    bpath = os.path.join(BENCHMARK_DIR, benchmark[0] + language[2])
+    if not os.path.exists(bpath):
+        print("No implementation for this language")
+        return
 
-  times = []
-  for i in range(0, NUM_TRIALS):
-    sys.stdout.flush()
-    time = run_trial(benchmark, language)
-    if not time:
-      return
-    times.append(time)
-    sys.stdout.write(".")
+    times = []
+    for i in range(0, NUM_TRIALS):
+        sys.stdout.flush()
+        time = run_trial(benchmark, language)
+        if not time:
+            return
+        times.append(time)
+        sys.stdout.write(".")
 
-  best = min(times)
-  score = get_score(best)
+    best = min(times)
+    score = get_score(best)
 
-  comparison = ""
-  if language[0] == "cardinal":
-    if benchmark[2] != None and benchmark[2] != 0.0:
-      ratio = 100 * score / benchmark[2]
-      comparison =  "{:6.2f}% relative to baseline".format(ratio)
-      if ratio > 105:
-        comparison = green(comparison)
-      if ratio < 95:
-        comparison = red(comparison)
-    else:
-      comparison = "no baseline"
-  elif "cardinal" in benchmark_result:
-    # Hack: assumes cardinal gets run first.
-    crd_score = benchmark_result["cardinal"]["score"]
-    ratio = 100.0 * crd_score / score
-    comparison =  "{:6.2f}%".format(ratio)
-    if ratio > 105:
-      comparison = green(comparison)
-    if ratio < 95:
-      comparison = red(comparison)
+    comparison = ""
+    if language[0] == "cardinal":
+        if benchmark[2] != None and benchmark[2] != 0.0:
+            ratio = 100 * score / benchmark[2]
+            comparison =    "{:6.2f}% relative to baseline".format(ratio)
+            if ratio > 105:
+                comparison = green(comparison)
+            if ratio < 95:
+                comparison = red(comparison)
+        else:
+            comparison = "no baseline"
+    elif "cardinal" in benchmark_result:
+        # Hack: assumes cardinal gets run first.
+        crd_score = benchmark_result["cardinal"]["score"]
+        ratio = 100.0 * crd_score / score
+        comparison =    "{:6.2f}%".format(ratio)
+        if ratio > 105:
+            comparison = green(comparison)
+        if ratio < 95:
+            comparison = red(comparison)
 
-  print(" {:4.2f}s {:4.4f} {:s}".format(
-      best,
-      standard_deviation(times),
-      comparison))
+    print(" {:4.2f}s {:4.4f} {:s}".format(
+            best,
+            standard_deviation(times),
+            comparison))
 
-  benchmark_result[language[0]] = {
-    "desc": name,
-    "times": times,
-    "score": score
-  }
+    benchmark_result[language[0]] = {
+        "desc": name,
+        "times": times,
+        "score": score
+    }
 
-  return score
+    return score
 
 
 def run_benchmark(results, benchmark, languages, graph):
-  """Runs one benchmark for the given languages (or all of them)."""
+    """Runs one benchmark for the given languages (or all of them)."""
 
-  benchmark_result = {}
-  results[benchmark[0]] = benchmark_result
+    benchmark_result = {}
+    results[benchmark[0]] = benchmark_result
 
-  num_languages = 0
-  for language in LANGUAGES:
-    if not languages or language[0] in languages:
-      num_languages += 1
-      run_benchmark_language(benchmark, language, benchmark_result)
-  if num_languages > 1 and graph:
-    graph_results(benchmark_result)
-  print("")
+    num_languages = 0
+    for language in LANGUAGES:
+        if not languages or language[0] in languages:
+            num_languages += 1
+            run_benchmark_language(benchmark, language, benchmark_result)
+    if num_languages > 1 and graph:
+        graph_results(benchmark_result)
+    print("")
 
 
 def graph_results(benchmark_result):
-  print()
+    print()
 
-  INCREMENT = {
-    '-': 'o',
-    'o': 'O',
-    'O': '0',
-    '0': '0'
-  }
+    INCREMENT = {
+        '-': 'o',
+        'o': 'O',
+        'O': '0',
+        '0': '0'
+    }
 
-  # Scale everything by the highest score.
-  highest = 0
-  for language, result in benchmark_result.items():
-    score = get_score(min(result["times"]))
-    if score > highest: highest = score
+    # Scale everything by the highest score.
+    highest = 0
+    for language, result in benchmark_result.items():
+        score = get_score(min(result["times"]))
+        if score > highest: highest = score
 
-  print("{0:30s}0 {1:66.0f}".format("", highest))
-  for language, result in benchmark_result.items():
-    line = ["-"] * 68
-    for time in result["times"]:
-      index = int(get_score(time) / highest * 67)
-      line[index] = INCREMENT[line[index]]
-    print("{0:30s}{1}".format(result["desc"], "".join(line)))
-  print()
+    print("{0:30s}0 {1:66.0f}".format("", highest))
+    for language, result in benchmark_result.items():
+        line = ["-"] * 68
+        for time in result["times"]:
+            index = int(get_score(time) / highest * 67)
+            line[index] = INCREMENT[line[index]]
+        print("{0:30s}{1}".format(result["desc"], "".join(line)))
+    print()
 
 
 def read_baseline():
-  baseline_file = os.path.join(BENCHMARK_DIR, "baseline.txt")
-  if os.path.exists(baseline_file):
-    with open(baseline_file) as f:
-      for line in f.readlines():
-        name, best = line.split(",")
-        for benchmark in BENCHMARKS:
-          if benchmark[0] == name:
-            if not best.startswith("None"):
-              benchmark[2] = float(best)
-            else:
-              benchmark[2] = 0.0
+    baseline_file = os.path.join(BENCHMARK_DIR, "baseline.txt")
+    if os.path.exists(baseline_file):
+        with open(baseline_file) as f:
+            for line in f.readlines():
+                name, best = line.split(",")
+                for benchmark in BENCHMARKS:
+                    if benchmark[0] == name:
+                        if not best.startswith("None"):
+                            benchmark[2] = float(best)
+                        else:
+                            benchmark[2] = 0.0
 
 
 def generate_baseline():
-  print("generating baseline")
-  baseline_text = ""
-  for benchmark in BENCHMARKS:
-    best = run_benchmark_language(benchmark, LANGUAGES[0], {})
-    baseline_text += ("{},{}\n".format(benchmark[0], best))
+    print("generating baseline")
+    baseline_text = ""
+    for benchmark in BENCHMARKS:
+        best = run_benchmark_language(benchmark, LANGUAGES[0], {})
+        baseline_text += ("{},{}\n".format(benchmark[0], best))
 
-  # Write them to a file.
-  baseline_file = os.path.join(BENCHMARK_DIR, "baseline.txt")
-  with open(baseline_file, 'w') as out:
-    out.write(baseline_text)
+    # Write them to a file.
+    baseline_file = os.path.join(BENCHMARK_DIR, "baseline.txt")
+    with open(baseline_file, 'w') as out:
+        out.write(baseline_text)
 
 
 def print_html(results):
-  '''Print the results as an HTML chart.'''
+    '''Print the results as an HTML chart.'''
 
-  def print_benchmark(benchmark, name):
-    print('<h3>{}</h3>'.format(name))
-    print('<table class="chart">')
+    def print_benchmark(benchmark, name):
+        print('<h3>{}</h3>'.format(name))
+        print('<table class="chart">')
 
-    # Scale everything by the highest time.
-    highest = 0
-    for language, result in results[benchmark].items():
-      time = min(result["times"])
-      if time > highest: highest = time
+        # Scale everything by the highest time.
+        highest = 0
+        for language, result in results[benchmark].items():
+            time = min(result["times"])
+            if time > highest: highest = time
 
-    languages = sorted(results[benchmark].keys(),
-        key=lambda lang: results[benchmark][lang]["score"], reverse=True)
+        languages = sorted(results[benchmark].keys(),
+                key=lambda lang: results[benchmark][lang]["score"], reverse=True)
 
-    for language in languages:
-      result = results[benchmark][language]
-      time = float(min(result["times"]))
-      ratio = int(100 * time / highest)
-      css_class = "chart-bar"
-      if language == "cardinal":
-        css_class += " cardinal"
-      print('  <tr>')
-      print('    <th>{}</th><td><div class="{}" style="width: {}%;">{:4.2f}s&nbsp;</div></td>'.format(
-          language, css_class, ratio, time))
-      print('  </tr>')
-    print('</table>')
+        for language in languages:
+            result = results[benchmark][language]
+            time = float(min(result["times"]))
+            ratio = int(100 * time / highest)
+            css_class = "chart-bar"
+            if language == "cardinal":
+                css_class += " cardinal"
+            print('    <tr>')
+            print('        <th>{}</th><td><div class="{}" style="width: {}%;">{:4.2f}s&nbsp;</div></td>'.format(
+                    language, css_class, ratio, time))
+            print('    </tr>')
+        print('</table>')
 
-  print_benchmark("method_call", "Method Call")
-  print_benchmark("delta_blue", "DeltaBlue")
-  print_benchmark("binary_trees", "Binary Trees")
-  print_benchmark("fib", "Recursive Fibonacci")
+    print_benchmark("method_call", "Method Call")
+    print_benchmark("delta_blue", "DeltaBlue")
+    print_benchmark("binary_trees", "Binary Trees")
+    print_benchmark("fib", "Recursive Fibonacci")
 
 def main_benchmark(baseline = False, benchmarks = "all", languages = None, graph = False, output_html = False):
-  results = {}
-  if baseline:
-    generate_baseline()
-    return
-  read_baseline()
-  # Run the benchmarks.
-  for benchmark in BENCHMARKS:
-    if benchmark[0] == benchmarks or benchmarks == "all":
-      run_benchmark(results, benchmark, languages, graph)
-  if output_html:
-    print_html(results)
+    results = {}
+    if baseline:
+        generate_baseline()
+        return
+    read_baseline()
+    # Run the benchmarks.
+    for benchmark in BENCHMARKS:
+        if benchmark[0] == benchmarks or benchmarks == "all":
+            run_benchmark(results, benchmark, languages, graph)
+    if output_html:
+        print_html(results)
 
 def main():
-  parser = argparse.ArgumentParser(description="Run the benchmarks")
-  parser.add_argument("benchmark", nargs='?',
-      default="all",
-      help="The benchmark to run")
-  parser.add_argument("--generate-baseline",
-      action="store_true",
-      help="Generate a baseline file")
-  parser.add_argument("--graph",
-      action="store_true",
-      help="Display graph results.")
-  parser.add_argument("-l", "--language",
-      action="append",
-      help="Which language(s) to run benchmarks for")
-  parser.add_argument("--output-html",
-      action="store_true",
-      help="Output the results chart as HTML")
-  args = parser.parse_args()
-  main_benchmark(args.generate_baseline, args.benchmark, args.language, args.graph, args.output_html)
+    parser = argparse.ArgumentParser(description="Run the benchmarks")
+    parser.add_argument("benchmark", nargs='?',
+            default="all",
+            help="The benchmark to run")
+    parser.add_argument("--generate-baseline",
+            action="store_true",
+            help="Generate a baseline file")
+    parser.add_argument("--graph",
+            action="store_true",
+            help="Display graph results.")
+    parser.add_argument("-l", "--language",
+            action="append",
+            help="Which language(s) to run benchmarks for")
+    parser.add_argument("--output-html",
+            action="store_true",
+            help="Output the results chart as HTML")
+    args = parser.parse_args()
+    main_benchmark(args.generate_baseline, args.benchmark, args.language, args.graph, args.output_html)
 
 if __name__ == '__main__':
-  main()
+    main()

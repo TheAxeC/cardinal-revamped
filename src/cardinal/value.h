@@ -216,7 +216,7 @@ enum class ObjType {
     OBJ_UPVALUE
 };
 
-struct ObjClass;
+class ObjClass;
 
 // Base struct for all heap-allocated objects.
 struct Obj {
@@ -793,28 +793,15 @@ struct Method {
  **********************************************************
 */
 
-struct ObjClass {
-    Obj obj;
-    ObjClass* superclass;
-    // The number of fields needed for an instance of this class, including all
-    // of its superclass fields.
-    int numFields;
-    // The table of methods that are defined in or inherited by this class.
-    // Methods are called by symbol, and the symbol directly maps to an index in
-    // this table. This makes method calls fast at the expense of empty cells in
-    // the list for methods the class doesn't support.
-    // You can think of it as a hash table that never has collisions but has a
-    // really low load factor. Since methods are pretty small (just a type and a
-    // pointer), this should be a worthwhile trade-off.
-    std::vector<Method> methods;
-    // The name of the class.
-    ObjString* name;
+class ObjClass: public Obj {
+    friend class GarbageCollector;
+public:
     // Creates a new "raw" class. It has no metaclass or superclass whatsoever.
     // This is only used for bootstrapping the initial Object and Class classes,
     // which are a little special.
-    static ObjClass* createSingleClass(Interpreter* vm, int numFields, ObjString* name);
+    static ObjClass* createSingleClass(Interpreter* vm, int numFields, std::string& name);
     // Creates a new class object as well as its associated metaclass.
-    static ObjClass* create(Interpreter* vm, ObjClass* superclass, int numFields, ObjString* name);
+    static ObjClass* create(Interpreter* vm, ObjClass* superclass, int numFields, std::string& name);
     // Makes [superclass] the superclass of [this], and causes subclass to
     // inherit its methods. This should be called before any methods are defined
     // on subclass.
@@ -826,6 +813,27 @@ struct ObjClass {
     // because creating a class takes the *number* of fields, not the *highest
     // field index*.
     static const int MAX_FIELDS;
+
+    std::string& getName() { return this->m_name; }
+    int getNumFields() const { return this->m_numFields; }
+    int getMethodCount() const { return this->m_methods.size(); }
+    Method& getMethod(int index) { return this->m_methods[index]; }
+    ObjClass* getSuperclass() { return this->m_superclass; }
+private:
+    ObjClass* m_superclass;
+    // The number of fields needed for an instance of this class, including all
+    // of its superclass fields.
+    int m_numFields;
+    // The table of methods that are defined in or inherited by this class.
+    // Methods are called by symbol, and the symbol directly maps to an index in
+    // this table. This makes method calls fast at the expense of empty cells in
+    // the list for methods the class doesn't support.
+    // You can think of it as a hash table that never has collisions but has a
+    // really low load factor. Since methods are pretty small (just a type and a
+    // pointer), this should be a worthwhile trade-off.
+    std::vector<Method> m_methods;
+    // The name of the class.
+    std::string m_name;
 };
 
 /**********************************************************
@@ -856,7 +864,6 @@ public:
     Value& operator[](int index) { return this->m_fields[index]; }
     const Value& operator[](int index) const { return this->m_fields[index]; }
 private:
-    // Value fields[FLEXIBLE_ARRAY];
     std::vector<Value> m_fields;
 };
 

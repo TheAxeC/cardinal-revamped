@@ -56,12 +56,25 @@ static inline u32 hashNumber(double num) {
     return hashBits(ValueUtils::doubleToBits(num));
 }
 
+static inline u32 hashString(std::string_view val) {
+    // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
+    u32 hash = 2166136261u;
+    // This is O(n) on the length of the string, but we only call this when a new
+    // string is created. Since the creation is also O(n) (to copy/initialize all
+    // the bytes), we allow this here.
+    for (u32 i = 0; i < val.length(); i++) {
+        hash ^= val[i];
+        hash *= 16777619;
+    }
+    return hash;
+}
+
 // Generates a hash code for [object].
 static u32 hashObject(Obj* object) {
     switch (object->type) {
         case ObjType::OBJ_CLASS:
             // Classes just use their name.
-            return hashObject((Obj*)((ObjClass*)object)->name);
+            return hashString(((ObjClass*)object)->getName());
             // Allow bare (non-closure) functions so that we can use a map to find
             // existing constants in a function's constant table. This is only used
             // internally. Since user code never sees a non-closure function, they
@@ -713,38 +726,36 @@ CRD_CODE void ObjFiber::closeUpvalues(Value* last) {
  **********************************************************
 */
 
-CRD_CODE ObjClass* ObjClass::createSingleClass(Interpreter* vm, int numFields, ObjString* name) {
+CRD_CODE ObjClass* ObjClass::createSingleClass(Interpreter* vm, int numFields, std::string& name) {
     ObjClass* classObj = vm->allocate<ObjClass>();
-    classObj->obj.init(vm, ObjType::OBJ_CLASS, NULL);
-    classObj->superclass = NULL;
-    classObj->numFields = numFields;
-    classObj->name = name;
+    classObj->init(vm, ObjType::OBJ_CLASS, NULL);
+    classObj->m_superclass = NULL;
+    classObj->m_numFields = numFields;
+    classObj->m_name = name;
     return classObj;
 }
 
 CRD_CODE void ObjClass::bindSuperclass(Interpreter* vm, ObjClass* superclass) {
     ASSERT(superclass != NULL, "Must have superclass.");
-    this->superclass = superclass;
+    this->m_superclass = superclass;
     // Include the superclass in the total number of fields.
-    if (this->numFields != -1) {
-        this->numFields += superclass->numFields;
+    if (this->m_numFields != -1) {
+        this->m_numFields += superclass->m_numFields;
     } else {
-        ASSERT(superclass->numFields == 0,
+        ASSERT(superclass->m_numFields == 0,
             "A foreign class cannot inherit from a class with fields.");
     }
     // Inherit methods from its superclass.
-    for (int i = 0; i < superclass->methods.size(); i++) {
-        this->bindMethod(vm, i, superclass->methods[i]);
+    for (int i = 0; i < superclass->m_methods.size(); i++) {
+        this->bindMethod(vm, i, superclass->m_methods[i]);
     }
 }
 
-CRD_CODE ObjClass* ObjClass::create(Interpreter* vm, ObjClass* superclass, int numFields, ObjString* name) {
+CRD_CODE ObjClass* ObjClass::create(Interpreter* vm, ObjClass* superclass, int numFields, std::string& name) {
     // Create the metaclass.
-    Value metaclassName = ObjString::format(vm, "@ metaclass", OBJ_VAL(name));
-    vm->pushRoot(AS_OBJ(metaclassName));
-    ObjClass* metaclass = ObjClass::createSingleClass(vm, 0, AS_STRING(metaclassName));
-    metaclass->obj.classObj = vm->classClass;
-    vm->popRoot();
+    std::string metaclassName = name + " metaclass";
+    ObjClass* metaclass = ObjClass::createSingleClass(vm, 0, metaclassName);
+    metaclass->classObj = vm->classClass;
     // Make sure the metaclass isn't collected when we allocate the class.
     vm->pushRoot((Obj*)metaclass);
     // Metaclasses always inherit Class and do not parallel the non-metaclass
@@ -754,7 +765,7 @@ CRD_CODE ObjClass* ObjClass::create(Interpreter* vm, ObjClass* superclass, int n
     // Make sure the class isn't collected while the inherited methods are being
     // bound.
     vm->pushRoot((Obj*)classObj);
-    classObj->obj.classObj = metaclass;
+    classObj->classObj = metaclass;
     classObj->bindSuperclass(vm, superclass);
     vm->popRoot();
     vm->popRoot();
@@ -763,10 +774,10 @@ CRD_CODE ObjClass* ObjClass::create(Interpreter* vm, ObjClass* superclass, int n
 
 CRD_CODE void ObjClass::bindMethod(Interpreter* vm, int symbol, Method method) {
     // Make sure the buffer is big enough to contain the symbol's index.
-    if (symbol >= this->methods.size()) {
-        for (int i = this->methods.size(); i < symbol+1; i++) this->methods.emplace_back();
+    if (symbol >= this->m_methods.size()) {
+        for (int i = this->m_methods.size(); i < symbol+1; i++) this->m_methods.emplace_back();
     }
-    this->methods[symbol] = method;
+    this->m_methods[symbol] = method;
 }
 
 const int ObjClass::MAX_FIELDS = 255;
@@ -785,11 +796,11 @@ CRD_CODE ObjForeign::ObjForeign(Interpreter* vm, ObjClass* classObj, size_t size
 
 CRD_CODE ObjForeign::~ObjForeign() {
     if (m_destructor == -1) return;
-    if (m_destructor >= this->classObj->methods.size()) return;
-    Method* method = &this->classObj->methods[m_destructor];
-    if (method->type == MethodType::METHOD_NONE) return;
-    ASSERT(method->type == MethodType::METHOD_FOREIGN, "Finalizer should be foreign.");
-    FinalizerFn finalizer = (FinalizerFn)method->as.foreign;
+    if (m_destructor >= this->classObj->getMethodCount()) return;
+    Method& method = this->classObj->getMethod(m_destructor);
+    if (method.type == MethodType::METHOD_NONE) return;
+    ASSERT(method.type == MethodType::METHOD_FOREIGN, "Finalizer should be foreign.");
+    FinalizerFn finalizer = (FinalizerFn)method.as.foreign;
     finalizer(this->m_data.data());
 }
 
@@ -799,9 +810,8 @@ CRD_CODE ObjForeign::~ObjForeign() {
 */
 
 CRD_CODE ObjInstance::ObjInstance(Interpreter* vm, ObjClass* classObj) {
-    // ObjInstance* instance = vm->allocateFlex<ObjInstance, Value>(classObj->numFields);
     this->init(vm, ObjType::OBJ_INSTANCE, classObj);
-    this->m_fields.resize(classObj->numFields, NULL_VAL);
+    this->m_fields.resize(classObj->getNumFields(), NULL_VAL);
 }
 
 /**********************************************************

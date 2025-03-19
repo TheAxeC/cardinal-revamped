@@ -57,7 +57,7 @@ CRD_CODE void CoreFunctionality::registerPrimitiveFunc(ObjClass* cls, const char
 CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
     ObjClass* newcls = AS_CLASS(this->m_coreModule->findVariable(m_vm, name)); 
     for (int i=0;i<metaFuncs.length;i++) 
-        this->registerPrimitiveFunc(newcls->obj.classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
+        this->registerPrimitiveFunc(newcls->classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
     for (int i=0;i<funcs.length;i++) 
         this->registerPrimitiveFunc(newcls, funcs.list[i].name, funcs.list[i].prim);
     for (int i=0;i<funcFuncs.length;i++) 
@@ -66,18 +66,16 @@ CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(const char* name, primitive
 }
 
 CRD_CODE ObjClass* CoreFunctionality::defineClass(const char* name) {
-    ObjString* nameString = AS_STRING(ObjString::create(m_vm, name));
-    m_vm->pushRoot((Obj*)nameString);
-    ObjClass* classObj = ObjClass::createSingleClass(m_vm, 0, nameString);
-    this->m_coreModule->defineVariable(m_vm, name, nameString->length, OBJ_VAL(classObj), nullptr);
-    m_vm->popRoot();
+    std::string nameStr(name);
+    ObjClass* classObj = ObjClass::createSingleClass(m_vm, 0, nameStr);
+    this->m_coreModule->defineVariable(m_vm, name, nameStr.length(), OBJ_VAL(classObj), nullptr);
     return classObj;
 }
 
 CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, const char* name) {
-    ObjString* nameString = AS_STRING(ObjString::create(m_vm, name));
-    ObjClass* classObj = ObjClass::create(m_vm, cls, 0, nameString);
-    this->m_coreModule->defineVariable(m_vm, name, nameString->length, OBJ_VAL(classObj), nullptr);
+    std::string nameStr(name);
+    ObjClass* classObj = ObjClass::create(m_vm, cls, 0, nameStr);
+    this->m_coreModule->defineVariable(m_vm, name, nameStr.length(), OBJ_VAL(classObj), nullptr);
     return classObj;
 }
 
@@ -88,18 +86,18 @@ CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, const char*
 
 CRD_CODE primitiveMap classMethods[] = {
     {"name", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return OBJ_VAL(AS_CLASS(args[0])->name);
+         return ObjString::create(meth->vm, AS_CLASS(args[0])->getName().c_str());
      }},
     {"supertype", [](PrimitiveInterface* meth, Value* args) -> Value {
          ObjClass* classObj = AS_CLASS(args[0]);
 
          // Object has no superclass.
-         if (classObj->superclass == NULL) return NULL_VAL;
+         if (classObj->getSuperclass() == NULL) return NULL_VAL;
 
-         return OBJ_VAL(classObj->superclass);
+         return OBJ_VAL(classObj->getSuperclass());
      }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return OBJ_VAL(AS_CLASS(args[0])->name);
+         return ObjString::create(meth->vm, AS_CLASS(args[0])->getName().c_str());
      }}
 };
 
@@ -136,15 +134,14 @@ CRD_CODE primitiveMap objectMethods[] = {
          do {
              if (baseClassObj == classObj) return BOOL_VAL(true);
 
-             classObj = classObj->superclass;
+             classObj = classObj->getSuperclass();
          } while (classObj != nullptr);
 
          return BOOL_VAL(false);
      }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
          Obj* obj = AS_OBJ(args[0]);
-         Value name = OBJ_VAL(obj->classObj->name);
-         return (ObjString::format(meth->vm, "instance of @", name));
+         return (ObjString::create(meth->vm, (std::string("instance of ") + obj->classObj->getName()).c_str()));
      }},
     {"type", [](PrimitiveInterface* meth, Value* args) -> Value {
          return OBJ_VAL(meth->vm->getClass(args[0]));
@@ -170,9 +167,9 @@ CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     // Finally, we can define Object's metaclass which is a subclass of Class.
     ObjClass* objectMetaclass = this->defineClass("Object metaclass");
     // Wire up the metaclass relationships now that all three classes are built.
-    this->m_vm->objectClass->obj.classObj = objectMetaclass;
-    objectMetaclass->obj.classObj = this->m_vm->classClass;
-    this->m_vm->classClass->obj.classObj =  this->m_vm->classClass;
+    this->m_vm->objectClass->classObj = objectMetaclass;
+    objectMetaclass->classObj = this->m_vm->classClass;
+    this->m_vm->classClass->classObj =  this->m_vm->classClass;
     // Do this after wiring up the metaclasses so objectMetaclass doesn't get collected.
     objectMetaclass->bindSuperclass(this->m_vm, this->m_vm->classClass);
     for (int i=0;i<classMetaMethodList.length;i++) 
