@@ -20,7 +20,7 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
     }
     for (int i = fiber->numFrames - 1; i >= 0; i--) {
         CallFrame* frame = &fiber->frames[i];
-        ObjFn* fn = frame->closure->fn;
+        ObjFn* fn = frame->closure->getFunction();
         // Skip over stub functions for calling methods from the C API.
         if (fn->module == nullptr) continue;
         // The built-in core module has no name. We explicitly omit it from stack

@@ -210,7 +210,7 @@ public:
         }
         // Grow the stack if needed.
         int stackSize = (int)(fiber->stackTop - fiber->stack);
-        int needed = stackSize + closure->fn->maxSlots;
+        int needed = stackSize + closure->getMaxSlots();
         fiber->ensureStack(this, needed);
         fiber->appendCallFrame(this, closure, fiber->stackTop - numArgs);
     }

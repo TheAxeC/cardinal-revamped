@@ -159,14 +159,13 @@ CRD_CODE void GarbageCollector::blackenClass(Interpreter* vm, ObjClass* classObj
 
 CRD_CODE void GarbageCollector::blackenClosure(Interpreter* vm, ObjClosure* closure) {
     // Mark the function.
-    this->grayObj(vm, (Obj*)closure->fn);
+    this->grayObj(vm, (Obj*)closure->m_fn);
     // Mark the upvalues.
-    for (int i = 0; i < closure->fn->numUpvalues; i++) {
-        this->grayObj(vm, (Obj*)closure->upvalues[i]);
+    for (int i = 0; i < closure->m_fn->numUpvalues; i++) {
+        this->grayObj(vm, (Obj*)closure->m_upvalues[i]);
     }
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjClosure);
-    this->m_bytesAllocated += sizeof(ObjUpvalue*) * closure->fn->numUpvalues;
 }
 
 CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
@@ -290,10 +289,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
     std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
 #endif
     switch (obj->type) {
-        case ObjType::OBJ_CLASS: 
-            ((ObjClass*)obj)->~ObjClass(); 
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_CLASS: vm->mem.destroy<ObjClass>((ObjClass*)obj, MemoryTag::OBJ_CLASS); break;
         case ObjType::OBJ_FIBER: {
             ObjFiber* fiber = (ObjFiber*)obj;
             vm->deallocate<CallFrame>(fiber->frames);
@@ -312,9 +308,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             ((ObjModule*)obj)->~ObjModule(); 
             vm->deallocate<Obj>(obj);
             break;
-        case ObjType::OBJ_CLOSURE:
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_CLOSURE: vm->mem.destroy<ObjClosure>((ObjClosure*)obj, MemoryTag::OBJ_CLOSURE); break;
         case ObjType::OBJ_INSTANCE: vm->mem.destroy<ObjInstance>((ObjInstance*)obj, MemoryTag::OBJ_INSTANCE); break;
         case ObjType::OBJ_RANGE: vm->mem.destroy<ObjRange>((ObjRange*)obj, MemoryTag::OBJ_RANGE); break;
         case ObjType::OBJ_STRING:

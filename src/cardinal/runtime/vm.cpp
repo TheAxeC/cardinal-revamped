@@ -248,7 +248,7 @@ CRD_CODE ObjFiber* Interpreter::createFunctionCall(const char* signature) {
     // Wrap the function in a closure and then in a handle. Do this here so it
     // doesn't get collected as we fill it in.
     this->pushRoot((Obj*) fn);
-    ObjClosure* closure = ObjClosure::create(this, fn);
+    ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, this, fn);
     this->pushRoot((Obj*) closure);
     fn->code.emplace_back(((u8)Opcode::CALL_0 + numParams));
     fn->code.emplace_back((method >> 8) & 0xff);
@@ -299,7 +299,7 @@ CRD_CODE ObjClosure* Interpreter::compileInModule(Value name, const char* source
     if (fn == NULL) return NULL;
     // Functions are always wrapped in closures.
     this->pushRoot((Obj*)fn);
-    ObjClosure* closure = ObjClosure::create(this, fn);
+    ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, this, fn);
     this->popRoot();  // fn.
     return closure;
 }
@@ -324,7 +324,7 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
         method.as.closure = AS_CLOSURE(methodValue);
         method.type = MethodType::METHOD_BLOCK;
         // Patch up the bytecode now that we know the superclass.
-        Compiler::bindMethodCode(classObj, method.as.closure->fn);
+        Compiler::bindMethodCode(classObj, method.as.closure->getFunction());
         
     }
     classObj->bindMethod(this, symbol, method);
@@ -385,7 +385,7 @@ CRD_CODE void Interpreter::createForeign(Value* stack) {
 
 CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
-    ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->fn;
+    ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->getFunction();
     ObjString* importer = fn->module->name;
     std::string resolved = this->config.moduleLoader->resolveModule(importer->value,
                                                     AS_CSTRING(name));
@@ -463,7 +463,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             frame = &fiber->frames[fiber->numFrames - 1]; \
             stackStart = frame->stackStart;               \
             ip = frame->ip;                               \
-            fn = frame->closure->fn;                      \
+            fn = frame->closure->getFunction();                      \
         } while (false)
     // Terminates the current fiber with error string [error]. If another calling
     // fiber is willing to catch the error, transfers control to it, otherwise
@@ -482,7 +482,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         #define DEBUG_TRACE_INSTRUCTIONS_CODE()                            \
             do {                                                           \
                 if (this->initialised) Debug::dumpStack(fiber);                                   \
-                if (this->initialised) Debug::dumpInstruction(this, fn, (int)(ip - fn->code.data)); \
+                if (this->initialised) Debug::dumpInstruction(this, fn, (int)(ip - fn->code.data())); \
             } while (false)
     #else
         #define DEBUG_TRACE_INSTRUCTIONS_CODE() \
@@ -713,7 +713,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         // We only care about missing arguments, not extras. The "- 1" is because
                         // numArgs includes the receiver, the function itself, which we don't want to
                         // count.
-                        if (numArgs - 1 < AS_CLOSURE(args[0])->fn->arity) {
+                        if (numArgs - 1 < AS_CLOSURE(args[0])->getArity()) {
                             this->fiber->error = CONST_STRING(this, "Function expects more arguments.");
                             RUNTIME_ERROR();
                             break;
@@ -746,13 +746,11 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(LOAD_UPVALUE) : {
-            ObjUpvalue** upvalues = frame->closure->upvalues;
-            PUSH(*upvalues[READ_BYTE()]->value);
+            PUSH(*frame->closure->getUpvalue(READ_BYTE())->value);
             DISPATCH();
         }
         CASE_CODE(STORE_UPVALUE) : {
-            ObjUpvalue** upvalues = frame->closure->upvalues;
-            *upvalues[READ_BYTE()]->value = PEEK();
+            *frame->closure->getUpvalue(READ_BYTE())->value = PEEK();
             DISPATCH();
         }
         CASE_CODE(LOAD_MODULE_VAR) : 
@@ -878,7 +876,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             // Create the closure and push it on the stack before creating upvalues
             // so that it doesn't get collected.
             ObjFn* function = AS_FN(fn->constants[READ_SHORT()]);
-            ObjClosure* closure = ObjClosure::create(this, function);
+            ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, this, function);
             PUSH(OBJ_VAL(closure));
             // Capture upvalues, if any.
             for (int i = 0; i < function->numUpvalues; i++) {
@@ -886,11 +884,10 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 u8 index = READ_BYTE();
                 if (isLocal) {
                     // Make an new upvalue to close over the parent's local variable.
-                    closure->upvalues[i] = fiber->captureUpvalue(this,
-                                                        frame->stackStart + index);
+                    closure->setUpvalue(i, fiber->captureUpvalue(this, frame->stackStart + index));
                 } else {
                     // Use the same upvalue as the current call frame.
-                    closure->upvalues[i] = frame->closure->upvalues[index];
+                    closure->setUpvalue(i, frame->closure->getUpvalue(index));
                 }
             }
             DISPATCH();

@@ -609,14 +609,11 @@ CRD_CODE void ObjFn::bindName(Interpreter* vm, const char* name, int length) {
  **********************************************************
 */
 
-CRD_CODE ObjClosure* ObjClosure::create(Interpreter* vm, ObjFn* fn) {
-    ObjClosure* closure = vm->allocateFlex<ObjClosure, ObjUpvalue>(fn->numUpvalues);
-    closure->obj.init(vm, ObjType::OBJ_CLOSURE, vm->fnClass);
-    closure->fn = fn;
+CRD_CODE ObjClosure::ObjClosure(Interpreter* vm, ObjFn* fn): m_fn(fn) {
+    this->init(vm, ObjType::OBJ_CLOSURE, vm->fnClass);
     // Clear the upvalue array. We need to do this in case a GC is triggered
     // after the closure is created but before the upvalue array is populated.
-    for (int i = 0; i < fn->numUpvalues; i++) closure->upvalues[i] = NULL;
-    return closure;
+    this->m_upvalues.resize(fn->numUpvalues, nullptr);
 }
 
 /**********************************************************
@@ -630,7 +627,7 @@ CRD_CODE ObjFiber* ObjFiber::create(Interpreter* vm, ObjClosure* closure) {
     // Add one slot for the unused implicit receiver slot that the compiler
     // assumes all functions have.
     int stackCapacity = closure == NULL ? 1
-                            : powerOf2Ceil(closure->fn->maxSlots + 1);
+                            : powerOf2Ceil(closure->getMaxSlots() + 1);
     Value* stack = vm->allocateArray<Value>(stackCapacity);
     ObjFiber* fiber = vm->allocate<ObjFiber>();
     fiber->obj.init(vm, ObjType::OBJ_FIBER, vm->fiberClass);
@@ -727,7 +724,7 @@ CRD_CODE void ObjFiber::closeUpvalues(Value* last) {
 */
 
 CRD_CODE ObjClass* ObjClass::createSingleClass(Interpreter* vm, int numFields, std::string& name) {
-    ObjClass* classObj = vm->allocate<ObjClass>();
+    ObjClass* classObj = vm->mem.create<ObjClass>(MemoryTag::OBJ_CLASS);
     classObj->init(vm, ObjType::OBJ_CLASS, NULL);
     classObj->m_superclass = NULL;
     classObj->m_numFields = numFields;

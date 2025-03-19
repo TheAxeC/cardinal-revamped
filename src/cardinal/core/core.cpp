@@ -236,10 +236,10 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
     // need one slot for the result, so discard the other slot now.
     if (hasValue) vm->vm->fiber->stackTop--;
     if (fiber->numFrames == 1 &&
-        fiber->frames[0].ip == fiber->frames[0].closure->fn->code.data()) {
+        fiber->frames[0].ip == fiber->frames[0].closure->getCode().data()) {
         // The fiber is being started for the first time. If its function takes a
         // parameter, bind an argument to it.
-        if (fiber->frames[0].closure->fn->arity == 1) {
+        if (fiber->frames[0].closure->getArity() == 1) {
             fiber->stackTop[0] = hasValue ? args[1] : NULL_VAL;
             fiber->stackTop++;
         }
@@ -256,7 +256,7 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
     {"new(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Argument")) return NULL_VAL;
         ObjClosure* closure = AS_CLOSURE(args[1]);
-        if (closure->fn->arity > 1) {
+        if (closure->getArity() > 1) {
             return meth->setError("Function cannot take more than one parameter.");
         }
         return OBJ_VAL(ObjFiber::create(meth->vm, closure));
@@ -401,7 +401,7 @@ CRD_CODE primitiveMap fnMetaMethods[] = {
 
 CRD_CODE primitiveMap fnMethods[] = {
     {"arity", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return NUM_VAL(AS_CLOSURE(args[0])->fn->arity);
+        return NUM_VAL(AS_CLOSURE(args[0])->getArity());
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         return (CONST_STRING(meth->vm, "<fn>"));
@@ -1134,7 +1134,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         // indirection before hitting the user's code. Any change to meta may require
         // this constant to be tweaked.
         ObjFiber* currentFiber = meth->vm->fiber;
-        ObjFn* fn = currentFiber->frames[currentFiber->numFrames - 2].closure->fn;
+        ObjFn* fn = currentFiber->frames[currentFiber->numFrames - 2].closure->getFunction();
         ObjString* module = fn->module->name;
         ObjClosure* closure = meth->vm->compileSource(module->value, AS_CSTRING(args[1]), AS_BOOL(args[2]), AS_BOOL(args[3]));
         // Return the result. We can't use the public API for this since we have a

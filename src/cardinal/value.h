@@ -633,16 +633,22 @@ struct ObjFn {
 
 // An instance of a first-class function and the environment it has closed over.
 // Unlike [ObjFn], this has captured the upvalues that the function accesses.
-struct ObjClosure {
-    Obj obj;
-    // The function that this closure is an instance of.
-    ObjFn* fn;
-    // The upvalues this function has closed over.
-    ObjUpvalue* upvalues[FLEXIBLE_ARRAY];
+struct ObjClosure: public Obj {
+    friend class GarbageCollector;
+public:
+    ObjClosure(Interpreter* vm, ObjFn* fn);
 
-    // Creates a new closure object that invokes [fn]. Allocates room for its
-    // upvalues, but assumes outside code will populate it.
-    static ObjClosure* create(Interpreter* vm, ObjFn* fn);
+    int getMaxSlots() const { return this->m_fn->maxSlots; }
+    int getArity() const { return this->m_fn->arity; }
+    std::vector<u8>& getCode() { return this->m_fn->code; }
+    ObjFn* getFunction() const { return this->m_fn; }
+    void setUpvalue(int index, ObjUpvalue* upvalue) { this->m_upvalues[index] = upvalue; }
+    ObjUpvalue* getUpvalue(int index) const { return this->m_upvalues[index]; }
+private:
+    // The function that this closure is an instance of.
+    ObjFn* m_fn;
+    // The upvalues this function has closed over.
+    std::vector<ObjUpvalue*> m_upvalues;
 };
 
 /**********************************************************
@@ -718,7 +724,7 @@ struct ObjFiber {
         CallFrame* frame = &this->frames[this->numFrames++];
         frame->stackStart = stackStart;
         frame->closure = closure;
-        frame->ip = closure->fn->code.data();
+        frame->ip = closure->getCode().data();
     }
 
     // Ensures [fiber]'s stack has at least [needed] slots.
