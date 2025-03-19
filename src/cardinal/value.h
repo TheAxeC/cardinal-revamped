@@ -518,8 +518,6 @@ struct ObjForeignClass {
 */
 
 class SymbolTable {
-private:
-    std::vector<std::string> m_data;
 public:
     std::string& get(int index) { return this->m_data[index]; }
     u32 size() const { return this->m_data.size(); }
@@ -530,6 +528,8 @@ public:
     int ensure(Interpreter* vm, const char* name, u32 length);
     // Looks up name in the symbol table. Returns its index if found or -1 if not.
     int find(const char* name, u32 length) const;
+private:
+    std::vector<std::string> m_data;
 };
 
 // A loaded module and the top-level variables it defines.
@@ -599,31 +599,56 @@ struct ObjModule {
 // representation of a function. This isn't strictly necessary if they function
 // has no upvalues, but lets the rest of the VM assume all called objects will
 // be closures.
-struct ObjFn {
-    Obj obj;
-    std::vector<u8> code;
+struct ObjFn: public Obj {
+    friend class GarbageCollector;
+public:
+    ObjFn(Interpreter* vm, ObjModule* module, int maxSlots);
+
+    int getArity() const { return this->m_arity; }
+    void setArity(int arity) { this->m_arity = arity; }
+    int getMaxSlots() const { return this->m_maxSlots; }
+    void setMaxSlots(int maxSlots) { this->m_maxSlots = maxSlots; }
+    int& getNumUpvalues() { return this->m_numUpvalues; }
+    const std::string& getName() const { return this->m_name; }
+    void setName(const std::string& name) { this->m_name = name; }
+    ObjString* getModuleName() const { return this->m_module->name; }
+    ObjModule* getModule() const { return this->m_module; }
+
+    std::vector<u8>& getCode() { return this->m_code; }
+    int getCodeCount() const { return this->m_code.size(); }
+    u8 getByte(int index) const { return this->m_code[index]; }
+    void addByte(int index, u8 byte) { this->m_code[index] += byte; }
+    void setByte(int index, u8 byte) { this->m_code[index] = byte; }
+    int getLine(int index) const { return this->m_lines[index]; }
+
+    std::vector<Value>& getConstants() { return this->m_constants; }
+    Value& getConstant(int index) { return this->m_constants[index]; }
+    int getConstantCount() const { return this->m_constants.size(); }
+    void pushConstant(Value value) { this->m_constants.push_back(value); }
+
+    void pushInstruction(u8 instruction, int line) {
+        this->m_code.push_back(instruction);
+        this->m_lines.push_back(line);
+    }
+
+private:
+    std::vector<u8> m_code;
     // An array of line numbers. There is one element in this array for each
     // bytecode in the function's bytecode array. The value of that element is
     // the line in the source code that generated that instruction.
-    std::vector<int> lines;
-    std::vector<Value> constants;
-    std::string name;
+    std::vector<int> m_lines;
+    std::vector<Value> m_constants;
+    std::string m_name;
     // The module where this function was defined.
-    ObjModule* module;
+    ObjModule* m_module;
     // The maximum number of stack slots this function may use.
-    int maxSlots;
+    int m_maxSlots;
     // The number of upvalues this function closes over.
-    int numUpvalues = 0;
+    int m_numUpvalues = 0;
     // The number of parameters this function expects. Used to ensure that .call
     // handles a mismatch between number of parameters and arguments. This will
     // only be set for fns, and not ObjFns that represent methods or scripts.
-    int arity = 0;
-
-    // Creates a new empty function. Before being used, it must have code,
-    // constants, etc. added to it.
-    static ObjFn* create(Interpreter* vm, ObjModule* module, int maxSlots);
-
-    void bindName(Interpreter* vm, const char* name, int length);
+    int m_arity = 0;
 };
 
 /**********************************************************
@@ -638,9 +663,9 @@ struct ObjClosure: public Obj {
 public:
     ObjClosure(Interpreter* vm, ObjFn* fn);
 
-    int getMaxSlots() const { return this->m_fn->maxSlots; }
-    int getArity() const { return this->m_fn->arity; }
-    std::vector<u8>& getCode() { return this->m_fn->code; }
+    int getMaxSlots() const { return this->m_fn->getMaxSlots(); }
+    int getArity() const { return this->m_fn->getArity(); }
+    std::vector<u8>& getCode() { return this->m_fn->getCode(); }
     ObjFn* getFunction() const { return this->m_fn; }
     void setUpvalue(int index, ObjUpvalue* upvalue) { this->m_upvalues[index] = upvalue; }
     ObjUpvalue* getUpvalue(int index) const { return this->m_upvalues[index]; }
@@ -786,7 +811,6 @@ typedef Value (*Primitive)(PrimitiveInterface* vm, Value* args);
 
 struct Method {
     MethodType type = MethodType::METHOD_NONE;
-    // The method function itself. The [type] determines which field of the union is used.
     union {
         Primitive primitive;
         ForeignMethodFn foreign;

@@ -17,7 +17,7 @@ CRD_CODE extern int getByteCountForArguments(const std::vector<u8>& bytecode, st
         int constant = (bytecode[ip + 1] << 8) | bytecode[ip + 2];
         ObjFn* loadedFn = AS_FN(constants[constant]);
         // There are two bytes for the constant, then two for each upvalue.
-        byteCnt = 2 + (loadedFn->numUpvalues * 2);
+        byteCnt = 2 + (loadedFn->getNumUpvalues() * 2);
     }
     return byteCnt;
 };
@@ -33,7 +33,7 @@ CRD_CODE CodeGenerator::CodeGenerator(Interpreter& obj, Parser& parser, bool isM
         this->m_parent = parent;
         this->m_obj.compiler = this;
         this->m_module = parent->m_module;
-        this->m_fn = ObjFn::create(&this->m_obj, this->m_module, this->m_numLocals);
+        this->m_fn = this->m_obj.mem.create<ObjFn>(MemoryTag::OBJ_FN, &this->m_obj, this->m_module, this->m_numLocals);
     }
     this->m_constants = this->m_obj.mem.create<ObjMap>(MemoryTag::OBJ_MAP, &this->m_obj);
     if (isMethod) this->m_locals[0] = Local{"this", 4, -1, false};
@@ -60,7 +60,7 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
     // Mark the end of the bytecode. Since it may contain multiple early returns,
     // we can't rely on (u8)Opcode::RETURN to tell us we're at the end.
     this->emitOp(Opcode::END);
-    this->m_fn->bindName(&this->m_obj, debugName, length);
+    this->m_fn->setName(debugName);
     // In the function that contains this one, load the resulting function object.
     if (this->m_parent != nullptr) {
         int constant = this->m_parent->addConstant(OBJ_VAL(this->m_fn));
@@ -72,7 +72,7 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
         this->m_parent->emitShortArg(Opcode::CLOSURE, constant);
         // Emit arguments for each upvalue to know whether to capture a local or
         // an upvalue.
-        for (int i = 0; i < this->m_fn->numUpvalues; i++) {
+        for (int i = 0; i < this->m_fn->getNumUpvalues(); i++) {
             this->m_parent->emitByte(this->m_upvalues[i].isLocal ? 1 : 0);
             this->m_parent->emitByte(this->m_upvalues[i].index);
         }
@@ -86,9 +86,8 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
 
 // Emits one single-byte argument. Returns its index.
 CRD_CODE int CodeGenerator::emitByte(int byte) {
-    this->m_fn->code.emplace_back(byte);
-    this->m_fn->lines.emplace_back(this->m_parser.getLine());
-    return this->m_fn->code.size() - 1;
+    this->m_fn->pushInstruction(byte, this->m_parser.getLine());
+    return this->m_fn->getCodeCount() - 1;
 }
 
 // Emits one bytecode instruction.
@@ -96,7 +95,7 @@ CRD_CODE void CodeGenerator::emitOp(Opcode instruction) {
     this->emitByte((u8)instruction);
     // Keep track of the stack's high water mark.
     this->m_numSlots += opcodeInfos[(u8)instruction].stackEffect;
-    if (this->m_numSlots > this->m_fn->maxSlots) this->m_fn->maxSlots = this->m_numSlots;
+    if (this->m_numSlots > this->m_fn->getMaxSlots()) this->m_fn->setMaxSlots(this->m_numSlots);
 }
 
 // Emits one 16-bit argument, which will be written big endian.
@@ -130,29 +129,29 @@ CRD_CODE int CodeGenerator::emitJump(Opcode instruction) {
 
 CRD_CODE void CodeGenerator::patchJump(int offset) {
     // -2 to adjust for the bytecode for the jump offset itself.
-    int jump = this->m_fn->code.size() - offset - 2;
+    int jump = this->m_fn->getCodeCount() - offset - 2;
     if (jump > CodeGenerator::s_MAX_JUMP) this->m_parser.parseError("Too much code to jump over.");
 
-    this->m_fn->code[offset] = (jump >> 8) & 0xff;
-    this->m_fn->code[offset + 1] = jump & 0xff;
+    this->m_fn->setByte(offset, (jump >> 8) & 0xff);
+    this->m_fn->setByte(offset + 1, jump & 0xff);
 }
 
 CRD_CODE void CodeGenerator::replacePlaceholderJump(int i) {
-    while (i < this->m_fn->code.size()) {
-        if (this->m_fn->code[i] == (u8)Opcode::END) {
-            this->m_fn->code[i] = (u8)Opcode::JUMP;
+    while (i < this->m_fn->getCodeCount()) {
+        if (this->m_fn->getByte(i) == (u8)Opcode::END) {
+            this->m_fn->setByte(i, (u8)Opcode::JUMP);
             this->patchJump(i + 1);
             i += 3;
         }
         else {
             // Skip this instruction and its arguments.
-            i += 1 + getByteCountForArguments(this->m_fn->code, this->m_fn->constants, i);
+            i += 1 + getByteCountForArguments(this->m_fn->getCode(), this->m_fn->getConstants(), i);
         }
     }
 }
 
 CRD_CODE void CodeGenerator::updateForeignClass(int numFieldsInstruction, u8 cnt) {
-    this->m_fn->code[numFieldsInstruction] = cnt;
+    this->m_fn->setByte(numFieldsInstruction, cnt);
 }
 
 CRD_CODE void CodeGenerator::callMethod(int numArgs, const char* name, int length) {
@@ -177,13 +176,13 @@ CRD_CODE int CodeGenerator::addConstant(Value constant) {
         if (IS_NUM(existing)) return (int)AS_NUM(existing);
     }
     // It's a new constant.
-    if (this->m_fn->constants.size() < CodeGenerator::s_MAX_CONSTANTS) {
-        this->m_fn->constants.emplace_back(constant);
-        this->m_constants->set(constant, NUM_VAL(this->m_fn->constants.size() - 1));
+    if (this->m_fn->getConstantCount() < CodeGenerator::s_MAX_CONSTANTS) {
+        this->m_fn->pushConstant(constant);
+        this->m_constants->set(constant, NUM_VAL(this->m_fn->getConstantCount() - 1));
     }
     else this->m_parser.parseError(std::format("A function may only contain {} unique constants.", CodeGenerator::s_MAX_CONSTANTS));
 
-    return this->m_fn->constants.size() - 1;
+    return this->m_fn->getConstantCount() - 1;
 }
 
 CRD_CODE void CodeGenerator::loadLocal(int slot) {
@@ -325,14 +324,14 @@ CRD_CODE void CodeGenerator::popScope() {
 
 CRD_CODE int CodeGenerator::addUpvalue(bool isLocal, int index) {
     // Look for an existing one.
-    for (int i = 0; i < this->m_fn->numUpvalues; i++) {
+    for (int i = 0; i < this->m_fn->getNumUpvalues(); i++) {
         CompilerUpvalue* upvalue = &this->m_upvalues[i];
         if (upvalue->index == index && upvalue->isLocal == isLocal) return i;
     }
     // If we got here, it's a new upvalue.
-    this->m_upvalues[this->m_fn->numUpvalues].isLocal = isLocal;
-    this->m_upvalues[this->m_fn->numUpvalues].index = index;
-    return this->m_fn->numUpvalues++;
+    this->m_upvalues[this->m_fn->getNumUpvalues()].isLocal = isLocal;
+    this->m_upvalues[this->m_fn->getNumUpvalues()].index = index;
+    return this->m_fn->getNumUpvalues()++;
 }
 
 CRD_CODE int CodeGenerator::discardLocals(int depth) {

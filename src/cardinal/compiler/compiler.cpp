@@ -18,7 +18,7 @@ CRD_CODE Analyser::Analyser(Interpreter* obj, bool isMethod, CodeGenerator* pare
 CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
     this->m_env->compiler = &m_emit;
     this->m_emit.setModule(module);
-    this->m_emit.setFunction(ObjFn::create(this->m_env, this->m_emit.getModule(), this->m_emit.getNumLocals()));
+    this->m_emit.setFunction(this->m_env->mem.create<ObjFn>(MemoryTag::OBJ_FN, this->m_env, this->m_emit.getModule(), this->m_emit.getNumLocals()));
     // Read the first token into next
     this->m_parser->nextToken();
     // Copy next -> current
@@ -226,7 +226,7 @@ CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
     int ip = 0;
     int constant = 0;
     for (;;) {
-        Opcode instruction = (Opcode)fn->code[ip];
+        Opcode instruction = (Opcode)fn->getByte(ip);
         switch (instruction) {
             case Opcode::LOAD_FIELD:
             case Opcode::STORE_FIELD:
@@ -235,7 +235,7 @@ CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
                 // Shift this class's fields down past the inherited ones. We don't
                 // check for overflow here because we'll see if the number of fields
                 // overflows when the subclass is created.
-                fn->code[ip + 1] += classObj->getSuperclass()->getNumFields();
+                fn->addByte(ip + 1, classObj->getSuperclass()->getNumFields());
                 break;
             case Opcode::SUPER_0:
             case Opcode::SUPER_1:
@@ -255,13 +255,13 @@ CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
             case Opcode::SUPER_15:
             case Opcode::SUPER_16:
                 // Fill in the constant slot with a reference to the superclass.
-                constant = (fn->code[ip + 3] << 8) | fn->code[ip + 4];
-                fn->constants[constant] = OBJ_VAL(classObj->getSuperclass());
+                constant = (fn->getByte(ip + 3) << 8) | fn->getByte(ip + 4);
+                fn->getConstant(constant) = OBJ_VAL(classObj->getSuperclass());
                 break;
             case Opcode::CLOSURE:
                 // Bind the nested closure too.
-                constant = (fn->code[ip + 1] << 8) | fn->code[ip + 2];
-                Compiler::bindMethodCode(classObj, AS_FN(fn->constants[constant]));
+                constant = (fn->getByte(ip + 1) << 8) | fn->getByte(ip + 2);
+                Compiler::bindMethodCode(classObj, AS_FN(fn->getConstant(constant)));
                 break;
             case Opcode::END:
                 return;
@@ -269,7 +269,7 @@ CRD_CODE void Compiler::bindMethodCode(ObjClass* classObj, ObjFn* fn) {
                 // Other instructions are unaffected, so just skip over them.
                 break;
         }
-        ip += 1 + getByteCountForArguments(fn->code, fn->constants, ip);
+        ip += 1 + getByteCountForArguments(fn->getCode(), fn->getConstants(), ip);
     }
 }
 } // namespace Cardinal

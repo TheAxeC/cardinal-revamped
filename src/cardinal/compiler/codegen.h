@@ -150,7 +150,7 @@ public:
 
     void updateForeignClass(int numFieldsInstruction, u8 cnt);
 
-    void setArity(int arity) { this->m_fn->arity = arity; }
+    void setArity(int arity) { this->m_fn->setArity(arity); }
 
     ObjModule* getModule() const { return this->m_module; }
 
@@ -168,7 +168,7 @@ public:
 
     void setEnclosingClass(ClassInfo* info) { this->m_enclosingClass = info; }
 
-    int getCodeSize() const { return this->m_fn->code.size(); }
+    int getCodeSize() const { return this->m_fn->getCodeCount(); }
 
     // The maximum number of local (i.e. not module level) variables that can be
     // declared in a single function, method, or chunk of top level code. This is

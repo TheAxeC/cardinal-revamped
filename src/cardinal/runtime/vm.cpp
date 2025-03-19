@@ -244,19 +244,18 @@ CRD_CODE ObjFiber* Interpreter::createFunctionCall(const char* signature) {
     int method = this->ensureMethodName(std::string_view(signature, signatureLength));
     // Create a little stub function that assumes the arguments are on the stack
     // and calls the method.
-    ObjFn* fn = ObjFn::create(this, nullptr, numParams + 1);
+    ObjFn* fn = this->mem.create<ObjFn>(MemoryTag::OBJ_FN, this, nullptr, numParams + 1);
     // Wrap the function in a closure and then in a handle. Do this here so it
     // doesn't get collected as we fill it in.
     this->pushRoot((Obj*) fn);
     ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, this, fn);
     this->pushRoot((Obj*) closure);
-    fn->code.emplace_back(((u8)Opcode::CALL_0 + numParams));
-    fn->code.emplace_back((method >> 8) & 0xff);
-    fn->code.emplace_back(method & 0xff);
-    fn->code.emplace_back((u8)Opcode::RETURN);
-    fn->code.emplace_back((u8)Opcode::END);
-    for(int i = 0; i < 5; i++) fn->lines.emplace_back(0);
-    fn->bindName(this, signature, signatureLength);
+    fn->pushInstruction((u8)Opcode::CALL_0+numParams, 0);
+    fn->pushInstruction((u8)(method >> 8) & 0xff, 0);
+    fn->pushInstruction((u8)method & 0xff, 0);
+    fn->pushInstruction((u8)Opcode::RETURN, 0);
+    fn->pushInstruction((u8)Opcode::END, 0);
+    fn->setName(std::string(signature, signatureLength));
     ObjFiber* fiber = ObjFiber::create(this, closure);
     this->popRoot();
     this->popRoot();
@@ -386,7 +385,7 @@ CRD_CODE void Interpreter::createForeign(Value* stack) {
 CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
     ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->getFunction();
-    ObjString* importer = fn->module->name;
+    ObjString* importer = fn->getModuleName();
     std::string resolved = this->config.moduleLoader->resolveModule(importer->value,
                                                     AS_CSTRING(name));
     // if (resolved == nullptr) {
@@ -619,7 +618,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             stackStart[READ_BYTE()] = PEEK();
             DISPATCH();
         CASE_CODE(CONSTANT) : 
-            PUSH(fn->constants[READ_SHORT()]);
+            PUSH(fn->getConstant(READ_SHORT()));
             DISPATCH();
         {
             // The opcodes for doing method and superclass calls share a lot of code.
@@ -679,7 +678,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 // The receiver is the first argument.
                 args = fiber->stackTop - numArgs;
                 // The superclass is stored in a constant.
-                classObj = AS_CLASS(fn->constants[READ_SHORT()]);
+                classObj = AS_CLASS(fn->getConstant(READ_SHORT()));
                 goto completeCall;
             completeCall:
                 // If the class's method table doesn't include the symbol, bail.
@@ -754,10 +753,10 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(LOAD_MODULE_VAR) : 
-            PUSH(fn->module->variables[READ_SHORT()]);
+            PUSH(fn->getModule()->variables[READ_SHORT()]);
             DISPATCH();
         CASE_CODE(STORE_MODULE_VAR) : 
-            fn->module->variables[READ_SHORT()] = PEEK();
+            fn->getModule()->variables[READ_SHORT()] = PEEK();
             DISPATCH();
         CASE_CODE(STORE_FIELD_THIS) : {
             u8 field = READ_BYTE();
@@ -875,11 +874,11 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(CLOSURE) : {
             // Create the closure and push it on the stack before creating upvalues
             // so that it doesn't get collected.
-            ObjFn* function = AS_FN(fn->constants[READ_SHORT()]);
+            ObjFn* function = AS_FN(fn->getConstant(READ_SHORT()));
             ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, this, function);
             PUSH(OBJ_VAL(closure));
             // Capture upvalues, if any.
-            for (int i = 0; i < function->numUpvalues; i++) {
+            for (int i = 0; i < function->getNumUpvalues(); i++) {
                 u8 isLocal = READ_BYTE();
                 u8 index = READ_BYTE();
                 if (isLocal) {
@@ -909,7 +908,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(FOREIGN_CLASS) : {
-            this->createClass(-1, fn->module);
+            this->createClass(-1, fn->getModule());
             if (fiber->hasError()) RUNTIME_ERROR();
             DISPATCH();
         }
@@ -918,14 +917,14 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             u16 symbol = READ_SHORT();
             ObjClass* classObj = AS_CLASS(PEEK());
             Value method = PEEK2();
-            this->bindMethod((u8)instruction, symbol, fn->module, classObj, method);
+            this->bindMethod((u8)instruction, symbol, fn->getModule(), classObj, method);
             if (fiber->hasError()) RUNTIME_ERROR();
             DROP();
             DROP();
             DISPATCH();
         }
         CASE_CODE(END_MODULE) : {
-            this->lastModule = fn->module;
+            this->lastModule = fn->getModule();
             PUSH(NULL_VAL);
             DISPATCH();
         }
@@ -934,7 +933,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             // value. It will be popped after this fiber is resumed. Store the
             // imported module's closure in the slot in case a GC happens when
             // invoking the closure.
-            PUSH(this->importModule(fn->constants[READ_SHORT()]));
+            PUSH(this->importModule(fn->getConstant(READ_SHORT())));
             if (fiber->hasError()) RUNTIME_ERROR();
             // If we get a closure, call it to execute the module body.
             if (IS_CLOSURE(PEEK())) {
@@ -950,7 +949,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(IMPORT_VARIABLE) : {
-            Value variable = fn->constants[READ_SHORT()];
+            Value variable = fn->getConstant(READ_SHORT());
             ASSERT(this->lastModule != NULL, "Should have already imported module.");
             ObjString* variableStr = AS_STRING(variable);
             u32 variableEntry = this->lastModule->variableNames.find(variableStr->value, variableStr->length);

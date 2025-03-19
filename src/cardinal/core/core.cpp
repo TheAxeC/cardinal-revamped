@@ -1135,7 +1135,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         // this constant to be tweaked.
         ObjFiber* currentFiber = meth->vm->fiber;
         ObjFn* fn = currentFiber->frames[currentFiber->numFrames - 2].closure->getFunction();
-        ObjString* module = fn->module->name;
+        ObjString* module = fn->getModuleName();
         ObjClosure* closure = meth->vm->compileSource(module->value, AS_CSTRING(args[1]), AS_BOOL(args[2]), AS_BOOL(args[3]));
         // Return the result. We can't use the public API for this since we have a
         // bare ObjClosure*.

@@ -151,20 +151,12 @@ CRD_CODE void GarbageCollector::blackenClass(Interpreter* vm, ObjClass* classObj
             this->grayObj(vm, (Obj*)method.as.closure);
         }
     }
-    // this->grayObj(vm, (Obj*)classObj->name);
-    // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjClass);
-    // this->m_bytesAllocated += classObj->methods.capacity * sizeof(Method);
 }
 
 CRD_CODE void GarbageCollector::blackenClosure(Interpreter* vm, ObjClosure* closure) {
-    // Mark the function.
     this->grayObj(vm, (Obj*)closure->m_fn);
-    // Mark the upvalues.
-    for (int i = 0; i < closure->m_fn->numUpvalues; i++) {
-        this->grayObj(vm, (Obj*)closure->m_upvalues[i]);
-    }
-    // Keep track of how much memory is still in use.
+    for (int i = 0; i < closure->m_fn->m_numUpvalues; i++) this->grayObj(vm, (Obj*)closure->m_upvalues[i]);
     this->m_bytesAllocated += sizeof(ObjClosure);
 }
 
@@ -193,22 +185,11 @@ CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
 }
 
 CRD_CODE void GarbageCollector::blackenFn(Interpreter* vm, ObjFn* fn) {
-    // Mark the constants.
-    for(auto& constant : fn->constants) this->grayValue(vm, constant);
-    // Keep track of how much memory is still in use.
+    for(auto& constant : fn->m_constants) this->grayValue(vm, constant);
     this->m_bytesAllocated += sizeof(ObjFn);
-    // this->m_bytesAllocated += sizeof(u8) * fn->code.capacity;
-    // this->m_bytesAllocated += sizeof(Value) * fn->constants.capacity;
-    // The debug line number buffer.
-    // this->m_bytesAllocated += sizeof(int) * fn->code.capacity;
 }
 
 CRD_CODE void GarbageCollector::blackenForeign(Interpreter* vm, ObjForeign* foreign) {
-    // Keep track of how much memory the foreign object uses. We can store
-    // this in each foreign object, but it will balloon the size. We may not want
-    // that much overhead. One option would be to let the foreign class register
-    // a C function that returns a size for the object. That way the VM doesn't
-    // always have to explicitly store it.
     this->m_bytesAllocated += sizeof(ObjForeign);
 }
 
@@ -256,7 +237,6 @@ CRD_CODE void GarbageCollector::blackenForeignClass(Interpreter* vm, ObjForeignC
 }
 
 CRD_CODE void GarbageCollector::blackenObject(Interpreter* vm, Obj* obj) {
-    // Traverse the object's fields.
     switch (obj->type) {
         case ObjType::OBJ_CLASS: this->blackenClass(vm, (ObjClass*)obj); break;
         case ObjType::OBJ_CLOSURE: this->blackenClosure(vm, (ObjClosure*)obj); break;
@@ -297,10 +277,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
             vm->deallocate<Obj>(obj);
             break;
         }
-        case ObjType::OBJ_FN: 
-            ((ObjFn*)obj)->~ObjFn(); 
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_FN: vm->mem.destroy<ObjFn>((ObjFn*)obj, MemoryTag::OBJ_FN); break;
         case ObjType::OBJ_FOREIGN: vm->mem.destroy<ObjForeign>((ObjForeign*)obj, MemoryTag::OBJ_FOREIGN); break;
         case ObjType::OBJ_LIST: vm->mem.destroy<ObjList>((ObjList*)obj, MemoryTag::OBJ_LIST); break;
         case ObjType::OBJ_MAP: vm->mem.destroy<ObjMap>((ObjMap*)obj, MemoryTag::OBJ_MAP); break;

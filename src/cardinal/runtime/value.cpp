@@ -81,7 +81,7 @@ static u32 hashObject(Obj* object) {
             // cannot use them as map keys.
         case ObjType::OBJ_FN: {
             ObjFn* fn = (ObjFn*)object;
-            return hashNumber(fn->arity) ^ hashNumber(fn->code.size());
+            return hashNumber(fn->getArity()) ^ hashNumber(fn->getCodeCount());
         }
         case ObjType::OBJ_RANGE: {
             ObjRange* range = (ObjRange*)object;
@@ -592,16 +592,8 @@ CRD_CODE ObjForeignClass* ObjModule::getForeignClass(Interpreter* vm, std::strin
  **********************************************************
 */
 
-CRD_CODE ObjFn* ObjFn::create(Interpreter* vm, ObjModule* module, int maxSlots) {
-    ObjFn* fn = new (vm->allocate<ObjFn>()) ObjFn();
-    fn->obj.init(vm, ObjType::OBJ_FN, vm->fnClass);
-    fn->module = module;
-    fn->maxSlots = maxSlots;
-    return fn;
-}
-
-CRD_CODE void ObjFn::bindName(Interpreter* vm, const char* name, int length) {
-    this->name = std::string(name, length);
+CRD_CODE ObjFn::ObjFn(Interpreter* vm, ObjModule* module, int maxSlots): m_module(module), m_maxSlots(maxSlots) {
+    this->init(vm, ObjType::OBJ_FN, vm->fnClass);
 }
 
 /**********************************************************
@@ -613,7 +605,7 @@ CRD_CODE ObjClosure::ObjClosure(Interpreter* vm, ObjFn* fn): m_fn(fn) {
     this->init(vm, ObjType::OBJ_CLOSURE, vm->fnClass);
     // Clear the upvalue array. We need to do this in case a GC is triggered
     // after the closure is created but before the upvalue array is populated.
-    this->m_upvalues.resize(fn->numUpvalues, nullptr);
+    this->m_upvalues.resize(fn->getNumUpvalues(), nullptr);
 }
 
 /**********************************************************

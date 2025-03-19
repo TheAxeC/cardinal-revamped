@@ -30,7 +30,7 @@ def c_metrics(label, directories, todos = None):
   num_empty = 0
   for directory in directories:
     files = []
-    extension = ('c', 'cpp', 'h')
+    extension = ('c', 'cpp', 'h', 'inc')
     for ext in extension:
         files.extend(glob.iglob(directory + "/**/*." + ext, recursive=True))
     for source_path in files:
