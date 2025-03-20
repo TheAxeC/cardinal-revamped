@@ -725,11 +725,11 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(LOAD_UPVALUE) : {
-            PUSH(*frame->closure->getUpvalue(READ_BYTE())->value);
+            PUSH(*frame->closure->getUpvalue(READ_BYTE())->value());
             DISPATCH();
         }
         CASE_CODE(STORE_UPVALUE) : {
-            *frame->closure->getUpvalue(READ_BYTE())->value = PEEK();
+            *frame->closure->getUpvalue(READ_BYTE())->value() = PEEK();
             DISPATCH();
         }
         CASE_CODE(LOAD_MODULE_VAR) : 

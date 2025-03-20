@@ -454,14 +454,8 @@ CRD_CODE u32 ObjString::find(ObjString* needle, u32 start) {
  **********************************************************
 */
 
-CRD_CODE ObjUpvalue* ObjUpvalue::create(Interpreter* vm, Value* value) {
-    ObjUpvalue* upvalue = vm->allocate<ObjUpvalue>();
-    // Upvalues are never used as first-class objects, so don't need a class.
-    upvalue->obj.init(vm, ObjType::OBJ_UPVALUE, NULL);
-    upvalue->value = value;
-    upvalue->closed = NULL_VAL;
-    upvalue->next = NULL;
-    return upvalue;
+CRD_CODE ObjUpvalue::ObjUpvalue(Interpreter* vm, Value* value): m_value(value), m_closed(NULL_VAL), m_next(NULL) {
+    this->init(vm, ObjType::OBJ_UPVALUE, NULL);
 }
 
 /**********************************************************
@@ -677,8 +671,8 @@ CRD_CODE void ObjFiber::ensureStack(Interpreter* vm, int needed) {
         // Open upvalues.
         for (ObjUpvalue* upvalue = this->openUpvalues;
             upvalue != NULL;
-            upvalue = upvalue->next) {
-            upvalue->value = this->stack + (upvalue->value - oldStack);
+            upvalue = upvalue->next()) {
+            upvalue->updateValue(this->stack + (upvalue->value() - oldStack));
         }
         this->stackTop = this->stack + (this->stackTop - oldStack);
     }
@@ -687,38 +681,36 @@ CRD_CODE void ObjFiber::ensureStack(Interpreter* vm, int needed) {
 CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(Interpreter* vm, Value* local) {
     // If there are no open upvalues at all, we must need a new one.
     if (this->openUpvalues == NULL) {
-        this->openUpvalues = ObjUpvalue::create(vm, local);
+        this->openUpvalues = vm->mem.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, vm, local);
         return this->openUpvalues;
     }
     ObjUpvalue* prevUpvalue = NULL;
     ObjUpvalue* upvalue = this->openUpvalues;
     // Walk towards the bottom of the stack until we find a previously existing
     // upvalue or pass where it should be.
-    while (upvalue != NULL && upvalue->value > local) {
+    while (upvalue != NULL && upvalue->value() > local) {
         prevUpvalue = upvalue;
-        upvalue = upvalue->next;
+        upvalue = upvalue->next();
     }
     // Found an existing upvalue for this local.
-    if (upvalue != NULL && upvalue->value == local) return upvalue;
+    if (upvalue != NULL && upvalue->value() == local) return upvalue;
     // We've walked past this local on the stack, so there must not be an
     // upvalue for it already. Make a new one and link it in in the right
     // place to keep the list sorted.
-    ObjUpvalue* createdUpvalue = ObjUpvalue::create(vm, local);
+    ObjUpvalue* createdUpvalue = vm->mem.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, vm, local);
     // The new one is the first one in the list.
     if (prevUpvalue == NULL) this->openUpvalues = createdUpvalue;
-    else prevUpvalue->next = createdUpvalue;
-    createdUpvalue->next = upvalue;
+    else prevUpvalue->setNext(createdUpvalue);
+    createdUpvalue->setNext(upvalue);
     return createdUpvalue;
 }
 
 CRD_CODE void ObjFiber::closeUpvalues(Value* last) {
-    while (this->openUpvalues != NULL && this->openUpvalues->value >= last) {
+    while (this->openUpvalues != NULL && this->openUpvalues->value() >= last) {
         ObjUpvalue* upvalue = this->openUpvalues;
-        // Move the value into the upvalue itself and point the upvalue to it.
-        upvalue->closed = *upvalue->value;
-        upvalue->value = &upvalue->closed;
+        upvalue->close();
         // Remove it from the open upvalue list.
-        this->openUpvalues = upvalue->next;
+        this->openUpvalues = upvalue->next();
     }
 }
 

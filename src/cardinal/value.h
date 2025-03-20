@@ -476,22 +476,31 @@ struct ObjString {
 // be closed. When that happens, the value gets copied off the stack into the
 // upvalue itself. That way, it can have a longer lifetime than the stack
 // variable.
-struct ObjUpvalue {
-    // The object header. Note that upvalues have this because they are garbage
-    // collected, but they are not first class objects.
-    Obj obj;
+class ObjUpvalue: public Obj {
+public:
+    ObjUpvalue(Interpreter* vm, Value* value);
+
+    ObjUpvalue* next() const { return this->m_next; }
+    void setNext(ObjUpvalue* next) { this->m_next = next; }
+    Value* value() const { return this->m_value; }
+    void updateValue(Value* value) { this->m_value = value; }
+    Value closed() const { return this->m_closed; }
+    void close() {
+        this->m_closed = *this->m_value;
+        this->m_value = &this->m_closed;
+    }
+private:
     // Pointer to the variable this upvalue is referencing.
-    Value* value;
+    Value* m_value;
     // If the upvalue is closed (i.e. the local variable it was pointing to has
     // been popped off the stack) then the closed-over value will be hoisted out
     // of the stack into here. [value] will then be changed to point to this.
-    Value closed;
+    Value m_closed;
     // Open upvalues are stored in a linked list by the fiber. This points to the
     // next upvalue in that list.
-    ObjUpvalue* next;
+    ObjUpvalue* m_next;
 
-    // Creates a new open upvalue pointing to [value] on the stack.
-    static ObjUpvalue* create(Interpreter* vm, Value* value);
+    
 };
 
 /**********************************************************

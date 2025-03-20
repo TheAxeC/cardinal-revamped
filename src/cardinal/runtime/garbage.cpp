@@ -173,7 +173,7 @@ CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
     ObjUpvalue* upvalue = fiber->openUpvalues;
     while (upvalue != nullptr) {
         this->grayObj(vm, (Obj*)upvalue);
-        upvalue = upvalue->next;
+        upvalue = upvalue->next();
     }
     // The caller.
     this->grayObj(vm, (Obj*)fiber->caller);
@@ -227,7 +227,7 @@ CRD_CODE void GarbageCollector::blackenString(Interpreter* vm, ObjString* string
 }
 
 CRD_CODE void GarbageCollector::blackenUpvalue(Interpreter* vm, ObjUpvalue* upvalue) {
-    this->grayValue(vm, upvalue->closed);
+    this->grayValue(vm, upvalue->closed());
     this->m_bytesAllocated += sizeof(ObjUpvalue);
 }
 
@@ -285,9 +285,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
         case ObjType::OBJ_STRING:
             vm->deallocate<Obj>(obj);
             break;
-        case ObjType::OBJ_UPVALUE:
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_UPVALUE: vm->mem.destroy<ObjUpvalue>((ObjUpvalue*)obj, MemoryTag::OBJ_UPVALUE); break;
     }
 }
 
