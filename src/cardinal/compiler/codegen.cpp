@@ -257,7 +257,7 @@ CRD_CODE void CodeGenerator::pushScope() {
 
 
 CRD_CODE void CodeGenerator::loadCoreVariable(const char* name) {
-    int symbol = this->m_module->variableNames.find(name, strlen(name));
+    int symbol = this->m_module->getVariableSymbol(name, strlen(name));
     ASSERT(symbol != -1, "Should have already defined core name.");
     this->emitShortArg(Opcode::LOAD_MODULE_VAR, symbol);
 }
@@ -386,7 +386,7 @@ CRD_CODE Variable Variable::resolveName(CodeGenerator& comp, const char* name, i
     Variable variable(comp, name, length);
     if (variable.m_index != -1) return variable;
     variable.m_scope = Scope::MODULE;
-    variable.m_index = comp.getModule()->variableNames.find(name, length);
+    variable.m_index = comp.getModule()->getVariableSymbol(name, length);
     return variable;
 }
 

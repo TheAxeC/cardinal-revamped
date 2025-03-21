@@ -25,7 +25,7 @@ CRD_CODE extern void defaultWriter(const char* str) {
     std::cout << str;
 }
 
-CRD_CODE extern void defaultErrorFn(LangResult type, const char* module, int line, const char* message) {
+CRD_CODE extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message) {
     switch (type) {
         case LangResult::COMPILE_ERROR:
             std::cerr << "[" << module << " line " << line << "] " << message << std::endl;

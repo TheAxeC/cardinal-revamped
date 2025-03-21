@@ -18,7 +18,7 @@ namespace Cardinal {
  **********************************************************
 */
 CRD_CODE CoreFunctionality::CoreFunctionality(Interpreter* vm): m_vm(vm) {
-    this->m_coreModule = ObjModule::create(vm, nullptr);
+    this->m_coreModule = vm->mem.create<ObjModule>(MemoryTag::OBJ_MODULE, vm, "");
     this->m_vm->modules->set(NULL_VAL, OBJ_VAL(this->m_coreModule));
     this->setupClassDiagram(this->m_coreModule);
     // The rest of the classes can now be defined normally.
@@ -1135,10 +1135,8 @@ CRD_CODE primitiveMap metamMeta[] = {
         // this constant to be tweaked.
         ObjFiber* currentFiber = meth->vm->fiber;
         ObjFn* fn = currentFiber->frames[currentFiber->numFrames - 2].closure->getFunction();
-        ObjString* module = fn->getModuleName();
-        ObjClosure* closure = meth->vm->compileSource(module->value, AS_CSTRING(args[1]), AS_BOOL(args[2]), AS_BOOL(args[3]));
-        // Return the result. We can't use the public API for this since we have a
-        // bare ObjClosure*.
+        std::string& module = fn->getModuleName();
+        ObjClosure* closure = meth->vm->compileSource(module.c_str(), AS_CSTRING(args[1]), AS_BOOL(args[2]), AS_BOOL(args[3]));
         return (closure == nullptr) ? NULL_VAL : OBJ_VAL(closure);
     }},
     {"getModuleVariables_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -1146,12 +1144,12 @@ CRD_CODE primitiveMap metamMeta[] = {
         Value moduleValue = meth->vm->modules->get(args[1]);
         if (IS_UNDEFINED(moduleValue)) return NULL_VAL;
         ObjModule* module = AS_MODULE(moduleValue);
-        ObjList* names = meth->vm->mem.create<ObjList>(MemoryTag::OBJ_LIST, meth->vm, module->variableNames.size());
+        ObjList* names = meth->vm->mem.create<ObjList>(MemoryTag::OBJ_LIST, meth->vm, module->getVariableCount());
         // Initialize the elements to null in case a collection happens when we
         // allocate the strings below.
-        for (int i = 0; i < module->variableNames.size(); i++) {
+        for (int i = 0; i < module->getVariableCount(); i++) {
             // TODO These need to be pinned, otherwise they can be collected
-            Value symbol = ObjString::create(meth->vm, module->variableNames.get(i).c_str(), module->variableNames.get(i).length());
+            Value symbol = ObjString::create(meth->vm, module->getVariableName(i).c_str(), module->getVariableName(i).length());
             names->append(symbol);
         }
         return OBJ_VAL(names);

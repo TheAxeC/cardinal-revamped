@@ -31,7 +31,7 @@ namespace Cardinal {
     // made for each line in the stack trace. Each of those has the resolved
     // [module] and [line] where the method or function is defined and [message] is
     // the name of the method or function.
-    typedef void (*ErrorFn)(LangResult type, const char* module, int line, const char* message);
+    typedef void (*ErrorFn)(LangResult type, std::string module, int line, std::string message);
 
     // A generic allocation function that handles all explicit memory management
     // used by Cardinal. It's used like so:

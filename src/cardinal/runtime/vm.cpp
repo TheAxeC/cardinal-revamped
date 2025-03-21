@@ -104,7 +104,7 @@ CRD_CODE Handle* Interpreter::makeHandle(Value value) {
 CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
-        module = ObjModule::create(this, AS_STRING(name));
+        module = this->mem.create<ObjModule>(MemoryTag::OBJ_MODULE, this, AS_STRING(name)->value);
         // It's possible for the set below to resize the modules map,
         // and trigger a GC while doing so. When this happens it will collect
         // the module we've just created. Once in the map it is safe.
@@ -115,14 +115,14 @@ CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
         this->popRoot();
         // Implicitly import the core module.
         ObjModule* coreModule = this->getModule(NULL_VAL);
-        for (int i = 0; i < coreModule->variables.size(); i++) {
+        for (int i = 0; i < coreModule->getVariableCount(); i++) {
             module->defineVariable(this,
-                            coreModule->variableNames.get(i).c_str(),
-                            coreModule->variableNames.get(i).length(),
-                            coreModule->variables[i], NULL);
+                            coreModule->getVariableName(i).c_str(),
+                            coreModule->getVariableName(i).length(),
+                            coreModule->getVariable(i), NULL);
         }
         // Implicitly copy the foreign methods defined in the code module
-        module->foreignCls.insert(coreModule->foreignCls.begin(), coreModule->foreignCls.end());
+        module->copyForeignMethods(coreModule);
     }
     return module;
 }
@@ -291,7 +291,7 @@ CRD_CODE ObjClosure* Interpreter::compileInModule(Value name, const char* source
                                 bool isExpression, bool printErrors) {
     // See if the module has already been loaded.
     ObjModule* module = this->makeModule(name);
-    std::string_view str_name = module->name ? std::string_view((const char*) &module->name->value) : "<unknown>";
+    std::string str_name = module->getName() != "" ? module->getName() : "<unknown>";
     Parser p(source, printErrors, str_name, this->config.errorFn);
     Compiler comp(*this, p);
     ObjFn* fn = comp.compile(module, source, isExpression, printErrors);
@@ -315,8 +315,8 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
             method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
         if (method.type != MethodType::METHOD_FOREIGN || method.as.foreign == nullptr) {
-            std::string str = "Could not find foreign method '@' for class "+classObj->getName()+" in module '$'.";
-            this->fiber->error = ObjString::format(this, str.c_str(), methodValue, module->name->value);
+            std::string str = "Could not find foreign method '@' for class "+classObj->getName()+" in module '"+module->getName()+"'.";
+            this->fiber->error = ObjString::format(this, str.c_str(), methodValue);
             return;
         }
     } else {
@@ -366,20 +366,12 @@ CRD_CODE void Interpreter::createForeign(Value* stack) {
 CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
     ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->getFunction();
-    ObjString* importer = fn->getModuleName();
-    std::string resolved = this->config.moduleLoader->resolveModule(importer->value,
-                                                    AS_CSTRING(name));
-    // if (resolved == nullptr) {
-    //     this->fiber->error = ObjString::format(this,
-    //                                         "Could not resolve module '@' imported from '@'.",
-    //                                         name, OBJ_VAL(importer));
-    //     return NULL_VAL;
-    // }
+    std::string& importer = fn->getModuleName();
+    std::string resolved = this->config.moduleLoader->resolveModule(importer.c_str(), AS_CSTRING(name));
     // If they resolved to the exact same string, we don't need to copy it.
     if (resolved == AS_CSTRING(name)) return name;
     // Copy the string into a String object.
     name = ObjString::create(this, resolved.c_str());
-    // this->deallocate<char>((char*)resolved);
     return name;
 }
 
@@ -391,7 +383,6 @@ CRD_CODE Value Interpreter::importModule(Value name) {
     this->pushRoot(AS_OBJ(name));
     bool error = false;
     std::string source = this->config.moduleLoader->loadModule(AS_CSTRING(name), error);
-    // const char* source = this->config.moduleLoader->source;
     if (error) {
         this->fiber->error = ObjString::format(this, "Could not load module '@'.", name);
         this->popRoot();  // name.
@@ -400,8 +391,7 @@ CRD_CODE Value Interpreter::importModule(Value name) {
     ObjClosure* moduleClosure = this->compileInModule(name, source.c_str(), false, true);
     // this->config.moduleLoader->onComplete(AS_CSTRING(name));
     if (moduleClosure == nullptr) {
-        this->fiber->error = ObjString::format(this,
-                                            "Could not compile module '@'.", name);
+        this->fiber->error = ObjString::format(this, "Could not compile module '@'.", name);
         this->popRoot();  // name.
         return NULL_VAL;
     }
@@ -733,10 +723,10 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(LOAD_MODULE_VAR) : 
-            PUSH(fn->getModule()->variables[READ_SHORT()]);
+            PUSH(fn->getModule()->getVariable(READ_SHORT()));
             DISPATCH();
         CASE_CODE(STORE_MODULE_VAR) : 
-            fn->getModule()->variables[READ_SHORT()] = PEEK();
+            fn->getModule()->getVariable(READ_SHORT()) = PEEK();
             DISPATCH();
         CASE_CODE(STORE_FIELD_THIS) : {
             u8 field = READ_BYTE();
@@ -921,14 +911,12 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value variable = fn->getConstant(READ_SHORT());
             ASSERT(this->lastModule != NULL, "Should have already imported module.");
             ObjString* variableStr = AS_STRING(variable);
-            u32 variableEntry = this->lastModule->variableNames.find(variableStr->value, variableStr->length);
+            u32 variableEntry = this->lastModule->getVariableSymbol(variableStr->value, variableStr->length);
             // It's a runtime error if the imported variable does not exist.
             if (variableEntry != u32_max) {
-                PUSH(this->lastModule->variables[variableEntry]);
+                PUSH(this->lastModule->getVariable(variableEntry));
             } else {
-                this->fiber->error = ObjString::format(this,
-                                            "Could not find a variable named '@' in module '@'.",
-                                            variable, OBJ_VAL(this->lastModule->name));
+                this->fiber->error = ObjString::format(this, (std::string("Could not find a variable named '@' in module '")+this->lastModule->getName()+"'.").c_str(), variable);
                 RUNTIME_ERROR();
                 PUSH(NULL_VAL);
             }

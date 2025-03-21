@@ -47,15 +47,15 @@ CRD_CODE bool MethodHandler::hasModule(const char* module) {
 
 CRD_CODE bool MethodHandler::hasVariable(const char* module, const char* name) {
     ObjModule* moduleObj = getCheckedModule(this->vm, module);
-    int variableSlot = moduleObj->variableNames.find(name, strlen(name));
+    int variableSlot = moduleObj->getVariableSymbol(name, strlen(name));
     return variableSlot != -1;
 }
 
 CRD_CODE ExternalValue MethodHandler::getVariable(const char* module, const char* name) {
     ObjModule* moduleObj = getCheckedModule(this->vm, module);
-    int variableSlot = moduleObj->variableNames.find(name, strlen(name));
+    int variableSlot = moduleObj->getVariableSymbol(name, strlen(name));
     ASSERT(variableSlot != -1, "Could not find variable.");
-    return {this->vm->makeHandle(moduleObj->variables[variableSlot]), this->vm};
+    return {this->vm->makeHandle(moduleObj->getVariable(variableSlot)), this->vm};
 }
 
 CRD_CODE double MethodHandler::getSlotNum(int slot) {

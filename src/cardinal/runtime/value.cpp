@@ -525,12 +525,9 @@ CRD_CODE void ForeignClassData::bindForeignClass(Interpreter* vm, ObjClass* clas
     }
 }
 
-CRD_CODE ObjModule* ObjModule::create(Interpreter* vm, ObjString* name) {
-    ObjModule* module = new (vm->allocate<ObjModule>()) ObjModule();
-    // Modules are never used as first-class objects, so don't need a class.
-    module->obj.init(vm, ObjType::OBJ_MODULE, NULL);
-    module->name = name;
-    return module;
+CRD_CODE ObjModule::ObjModule(Interpreter* vm, std::string name) {
+    this->init(vm, ObjType::OBJ_MODULE, NULL);
+    this->name = name;
 }
 
 CRD_CODE Value ObjModule::findVariable(Interpreter* vm, const char* name) {

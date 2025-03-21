@@ -496,11 +496,8 @@ private:
     // been popped off the stack) then the closed-over value will be hoisted out
     // of the stack into here. [value] will then be changed to point to this.
     Value m_closed;
-    // Open upvalues are stored in a linked list by the fiber. This points to the
-    // next upvalue in that list.
+    // Open upvalues are stored in a linked list by the fiber. This points to the next upvalue in that list.
     ObjUpvalue* m_next;
-
-    
 };
 
 /**********************************************************
@@ -523,7 +520,7 @@ private:
     std::vector<std::string> m_data;
 };
 
-struct ForeignClassData {
+class ForeignClassData {
 public:
     ForeignMethodFn getMethod(bool isStatic, int symbol);
     void addMethod(bool isStatic, int symbol, ForeignMethodFn method);
@@ -539,36 +536,21 @@ private:
 //
 // While this is an Obj and is managed by the GC, it never appears as a
 // first-class object.
-struct ObjModule {
-    Obj obj;
-    // The currently defined top-level variables.
-    std::vector<Value> variables;
-    // Symbol table for the names of all module variables. Indexes here directly
-    // correspond to entries in [variables].
-    SymbolTable variableNames;
-    // The name of the module.
-    ObjString* name;
-    // All the foreign methods mapping the className to 
-    std::unordered_map<std::string, ForeignClassData> foreignCls;
+class ObjModule: public Obj {
+    friend class GarbageCollector;
+public:
+    ObjModule(Interpreter* vm, std::string name);
 
-    // Creates a new module.
-    static ObjModule* create(Interpreter* vm, ObjString* name);
-
-    // Returns the value of the module-level variable named [name] in the main
-    // module.
+    // Returns the value of the module-level variable named [name] in the main module.
     Value findVariable(Interpreter* vm, const char* name);
-
     // Adds a new implicitly declared top-level variable named [name] to [module]
     // based on a use site occurring on [line].
-    //
     // Does not check to see if a variable with that name is already declared or
     // defined. Returns the symbol for the new variable or -2 if there are too many
     // variables defined.
     int declareVariable(Interpreter* vm, const char* name, size_t length, int line);
-
     // Adds a new top-level variable named [name] to [module], and optionally
     // populates line with the line of the implicit first use (line can be NULL).
-    //
     // Returns the symbol for the new variable, -1 if a variable with the given name
     // is already defined, or -2 if there are too many variables defined.
     // Returns -3 if this is a top-level lowercase variable (localname) that was
@@ -576,12 +558,27 @@ struct ObjModule {
     int defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line);
 
     void defineForeignClass(Interpreter* vm, std::string& className, ForeignClassMethods methods);
-        
     void defineForeignMethod(Interpreter* vm, std::string& className, int symbol, bool isStatic, ForeignMethodFn method);
-    
     ForeignClassData& ensureForeignClass(Interpreter* vm, std::string& className);
-    
     ForeignClassData* getForeignClass(Interpreter* vm, std::string& className);
+
+    std::string& getName() { return this->name; }
+    std::string& getVariableName(int index) { return this->variableNames.get(index); }
+    Value& getVariable(int index) { return this->variables[index]; }
+    int getVariableCount() const { return this->variables.size(); }
+    int getVariableSymbol(const char* name, size_t length) { return this->variableNames.find(name, length); }
+
+    void copyForeignMethods(ObjModule* coreModule) { this->foreignCls.insert(coreModule->foreignCls.begin(), coreModule->foreignCls.end());}
+private:
+    // The currently defined top-level variables.
+    std::vector<Value> variables;
+    // Symbol table for the names of all module variables. Indexes here directly
+    // correspond to entries in [variables].
+    SymbolTable variableNames;
+    // The name of the module.
+    std::string name;
+    // All the foreign methods mapping the className to 
+    std::unordered_map<std::string, ForeignClassData> foreignCls;
 
     // The maximum number of module-level variables that may be defined at one time.
     // This limitation comes from the 16 bits used for the arguments to
@@ -602,7 +599,7 @@ struct ObjModule {
 // representation of a function. This isn't strictly necessary if they function
 // has no upvalues, but lets the rest of the VM assume all called objects will
 // be closures.
-struct ObjFn: public Obj {
+class ObjFn: public Obj {
     friend class GarbageCollector;
 public:
     ObjFn(Interpreter* vm, ObjModule* module, int maxSlots);
@@ -614,7 +611,7 @@ public:
     int& getNumUpvalues() { return this->m_numUpvalues; }
     const std::string& getName() const { return this->m_name; }
     void setName(const std::string& name) { this->m_name = name; }
-    ObjString* getModuleName() const { return this->m_module->name; }
+    std::string& getModuleName() const { return this->m_module->getName(); }
     ObjModule* getModule() const { return this->m_module; }
 
     std::vector<u8>& getCode() { return this->m_code; }
@@ -661,7 +658,7 @@ private:
 
 // An instance of a first-class function and the environment it has closed over.
 // Unlike [ObjFn], this has captured the upvalues that the function accesses.
-struct ObjClosure: public Obj {
+class ObjClosure: public Obj {
     friend class GarbageCollector;
 public:
     ObjClosure(Interpreter* vm, ObjFn* fn);
@@ -874,7 +871,7 @@ private:
  **********************************************************
 */
 
-struct ObjForeign: public Obj {
+class ObjForeign: public Obj {
 public:
     // Creates a new instance of the given [classObj].
     ObjForeign(Interpreter* vm, ObjClass* classObj, size_t size);

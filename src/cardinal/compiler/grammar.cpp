@@ -442,7 +442,7 @@ CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, Gr
     }
     // Otherwise, look for a module-level variable with the name.
     variable.setScope(Scope::MODULE);
-    variable.setIndex(emit.getModule()->variableNames.find(token.start, token.length));
+    variable.setIndex(emit.getModule()->getVariableSymbol(token.start, token.length));
     if (variable.getIndex() == -1) {
         // Implicitly define a module-level variable in
         // the hopes that we get a real definition later.

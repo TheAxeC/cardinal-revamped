@@ -12,11 +12,9 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
     if (vm->config.errorFn == nullptr) return;
     ObjFiber* fiber = vm->fiber;
     if (IS_STRING(fiber->error)) {
-        vm->config.errorFn(LangResult::RUNTIME_ERROR,
-                          nullptr, -1, AS_CSTRING(fiber->error));
+        vm->config.errorFn(LangResult::RUNTIME_ERROR, "", -1, AS_CSTRING(fiber->error));
     } else {
-        vm->config.errorFn(LangResult::RUNTIME_ERROR,
-                          nullptr, -1, "[error object]");
+        vm->config.errorFn(LangResult::RUNTIME_ERROR, "", -1, "[error object]");
     }
     for (int i = fiber->numFrames - 1; i >= 0; i--) {
         CallFrame* frame = &fiber->frames[i];
@@ -26,12 +24,10 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
         // The built-in core module has no name. We explicitly omit it from stack
         // traces since we don't want to highlight to a user the implementation
         // detail of what part of the core module is written in C and what is Custom.
-        if (fn->getModuleName() == nullptr) continue;
+        if (fn->getModuleName() == "") continue;
         // -1 because IP has advanced past the instruction that it just executed.
         int line = fn->getLine(frame->ip - fn->getCode().data() - 1);
-        vm->config.errorFn(LangResult::ERROR_STACK_TRACE,
-                          fn->getModule()->name->value, line,
-                          fn->getName().c_str());
+        vm->config.errorFn(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->getName());
     }
 }
 
@@ -124,12 +120,12 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
         case Opcode::STORE_UPVALUE: BYTE_INSTRUCTION("STORE_UPVALUE");
         case Opcode::LOAD_MODULE_VAR: {
         int slot = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '{}'\n", "LOAD_MODULE_VAR", slot, fn->getModule()->variableNames.get(slot));
+            std::cout << std::format("{:<16} {:5d} '{}'\n", "LOAD_MODULE_VAR", slot, fn->getModule()->getVariableName(slot));
             break;
         }
         case Opcode::STORE_MODULE_VAR: {
             int slot = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '{}'\n", "STORE_MODULE_VAR", slot, fn->getModule()->variableNames.get(slot));
+            std::cout << std::format("{:<16} {:5d} '{}'\n", "STORE_MODULE_VAR", slot, fn->getModule()->getVariableName(slot));
             break;
         }
         case Opcode::LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");
@@ -278,7 +274,7 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
 }
 
 CRD_CODE void Debug::dumpCode(Interpreter* vm, ObjFn* fn) {
-    std::cout << (fn->getModuleName() == nullptr ? "<core>" : fn->getModuleName()->value) << ": " << fn->getName() << std::endl;
+    std::cout << (fn->getModuleName() == "" ? "<core>" : fn->getModuleName()) << ": " << fn->getName() << std::endl;
     int i = 0;
     int lastLine = -1;
     for (;;) {

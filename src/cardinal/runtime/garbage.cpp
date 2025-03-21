@@ -214,7 +214,6 @@ CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
 
 CRD_CODE void GarbageCollector::blackenModule(Interpreter* vm, ObjModule* module) {
     for(auto& name : module->variables) this->grayValue(vm, name);
-    this->grayObj(vm, (Obj*)module->name);
     this->m_bytesAllocated += sizeof(ObjModule);
 }
 
@@ -275,10 +274,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
         case ObjType::OBJ_FOREIGN: vm->mem.destroy<ObjForeign>((ObjForeign*)obj, MemoryTag::OBJ_FOREIGN); break;
         case ObjType::OBJ_LIST: vm->mem.destroy<ObjList>((ObjList*)obj, MemoryTag::OBJ_LIST); break;
         case ObjType::OBJ_MAP: vm->mem.destroy<ObjMap>((ObjMap*)obj, MemoryTag::OBJ_MAP); break;
-        case ObjType::OBJ_MODULE: 
-            ((ObjModule*)obj)->~ObjModule(); 
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_MODULE: vm->mem.destroy<ObjModule>((ObjModule*)obj, MemoryTag::OBJ_MODULE); break;
         case ObjType::OBJ_CLOSURE: vm->mem.destroy<ObjClosure>((ObjClosure*)obj, MemoryTag::OBJ_CLOSURE); break;
         case ObjType::OBJ_INSTANCE: vm->mem.destroy<ObjInstance>((ObjInstance*)obj, MemoryTag::OBJ_INSTANCE); break;
         case ObjType::OBJ_RANGE: vm->mem.destroy<ObjRange>((ObjRange*)obj, MemoryTag::OBJ_RANGE); break;

@@ -10,7 +10,7 @@ extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
 
 extern void defaultWriter(const char* str);
 
-extern void defaultErrorFn(LangResult type, const char* module, int line, const char* message);
+extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message);
 
 class DefaultModuleLoader: public ModuleLoader {
 public:
@@ -23,7 +23,6 @@ enum class MemoryTag {
     PMR, ///< Memory tag for polymorphic memory resources.
 
     OBJ_CLASS,
-    OBJ_FOREIGNCLASS,
     OBJ_CLOSURE,
     OBJ_FIBER,
     OBJ_FN,
