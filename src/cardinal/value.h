@@ -562,28 +562,28 @@ public:
     ForeignClassData& ensureForeignClass(Interpreter* vm, std::string& className);
     ForeignClassData* getForeignClass(Interpreter* vm, std::string& className);
 
-    std::string& getName() { return this->name; }
-    std::string& getVariableName(int index) { return this->variableNames.get(index); }
-    Value& getVariable(int index) { return this->variables[index]; }
-    int getVariableCount() const { return this->variables.size(); }
-    int getVariableSymbol(const char* name, size_t length) { return this->variableNames.find(name, length); }
+    std::string& getName() { return this->m_name; }
+    std::string& getVariableName(int index) { return this->m_variableNames.get(index); }
+    Value& getVariable(int index) { return this->m_variables[index]; }
+    int getVariableCount() const { return this->m_variables.size(); }
+    int getVariableSymbol(const char* name, size_t length) { return this->m_variableNames.find(name, length); }
 
-    void copyForeignMethods(ObjModule* coreModule) { this->foreignCls.insert(coreModule->foreignCls.begin(), coreModule->foreignCls.end());}
+    void copyForeignMethods(ObjModule* coreModule) { this->m_foreignCls.insert(coreModule->m_foreignCls.begin(), coreModule->m_foreignCls.end());}
 private:
     // The currently defined top-level variables.
-    std::vector<Value> variables;
+    std::vector<Value> m_variables;
     // Symbol table for the names of all module variables. Indexes here directly
     // correspond to entries in [variables].
-    SymbolTable variableNames;
+    SymbolTable m_variableNames;
     // The name of the module.
-    std::string name;
+    std::string m_name;
     // All the foreign methods mapping the className to 
-    std::unordered_map<std::string, ForeignClassData> foreignCls;
+    std::unordered_map<std::string, ForeignClassData> m_foreignCls;
 
     // The maximum number of module-level variables that may be defined at one time.
     // This limitation comes from the 16 bits used for the arguments to
     // `CODE_LOAD_MODULE_VAR` and `CODE_STORE_MODULE_VAR`.
-    const static int MAX_MODULE_VARS = 65536;
+    const static int s_MAX_MODULE_VARS = 65536;
 };
 
 /**********************************************************

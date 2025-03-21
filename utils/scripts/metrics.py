@@ -20,6 +20,9 @@ CUSTOM_FORMAT_LINE = "{0:<15}  {1:>7}  {2:>7}  {3:>7}  {4:>7}  {5:>7}  {6:>7}"
 
 TODO_RECURSIVE_DICT = False
 
+CUSTOM_EXTENSIONS = (".crd", ".wren", ".lua", ".py")
+CPP_EXTENSIONS = ("c", "cpp", "h") #, "inc")
+
 def c_metrics(label, directories, todos = None, recursive = True):
     """Reports the metrics of one or more directories of C code."""
     num_files = 0
@@ -30,8 +33,7 @@ def c_metrics(label, directories, todos = None, recursive = True):
     num_empty = 0
     for directory in directories:
         files = []
-        extension = ('c', 'cpp', 'h', 'inc')
-        for ext in extension:
+        for ext in CPP_EXTENSIONS:
             if recursive: files.extend(glob.iglob(directory + "/**/*." + ext, recursive=recursive))
             else: files.extend(glob.iglob(directory + "/*." + ext, recursive=recursive))
         for source_path in files:
@@ -98,7 +100,7 @@ def custom_metrics(label, directories):
     for directory in directories:
         for dir_path, dir_names, file_names in os.walk(directory):
             for file_name in file_names:
-                if not file_name.endswith((".crd", ".wren", ".lua", ".py")): continue
+                if not file_name.endswith(CUSTOM_EXTENSIONS): continue
                 file_path = os.path.join(dir_path, file_name)
                 file_path = file_path.replace('\\', '/')
                 num_files += 1
@@ -137,7 +139,8 @@ def printMetrics():
     for dir in dirs:
         src_dir = os.path.join(MAIN_DIR, "src", dir)
         c_metrics(dir, [src_dir])
-        c_metrics("  .", [src_dir], recursive=False)
+        if len([dir for dir in os.listdir(src_dir) if os.path.isdir(os.path.join(src_dir, dir))])>0:
+            c_metrics("  .", [src_dir], recursive=False)
         iterateDirs(src_dir, "  ")
         print("------------------------------------------------------------------------------")
     print()

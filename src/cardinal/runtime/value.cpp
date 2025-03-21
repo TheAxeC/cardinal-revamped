@@ -527,36 +527,36 @@ CRD_CODE void ForeignClassData::bindForeignClass(Interpreter* vm, ObjClass* clas
 
 CRD_CODE ObjModule::ObjModule(Interpreter* vm, std::string name) {
     this->init(vm, ObjType::OBJ_MODULE, NULL);
-    this->name = name;
+    this->m_name = name;
 }
 
 CRD_CODE Value ObjModule::findVariable(Interpreter* vm, const char* name) {
-    int symbol = this->variableNames.find(name, strlen(name));
-    return this->variables[symbol];
+    int symbol = this->m_variableNames.find(name, strlen(name));
+    return this->m_variables[symbol];
 }
 
 CRD_CODE int ObjModule::declareVariable(Interpreter* vm, const char* name, size_t length, int line) {
-    if (this->variables.size() == ObjModule::MAX_MODULE_VARS) return -2;
+    if (this->m_variables.size() == ObjModule::s_MAX_MODULE_VARS) return -2;
     // Implicitly defined variables get a "value" that is the line where the
     // variable is first used. We'll use that later to report an error on the
     // right line.
-    this->variables.push_back(NUM_VAL(line));
-    return this->variableNames.add(vm, name, length);
+    this->m_variables.push_back(NUM_VAL(line));
+    return this->m_variableNames.add(vm, name, length);
 }
 
 CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line) {
-    if (this->variables.size() == ObjModule::MAX_MODULE_VARS) return -2;
+    if (this->m_variables.size() == ObjModule::s_MAX_MODULE_VARS) return -2;
     // See if the variable is already explicitly or implicitly declared.
-    int symbol = this->variableNames.find(name, length);
+    int symbol = this->m_variableNames.find(name, length);
     if (symbol == -1) {
         // Brand new variable.
-        symbol = this->variableNames.add(vm, name, length);
-        this->variables.push_back(value);
-    } else if (IS_NUM(this->variables[symbol])) {
+        symbol = this->m_variableNames.add(vm, name, length);
+        this->m_variables.push_back(value);
+    } else if (IS_NUM(this->m_variables[symbol])) {
         // An implicitly declared variable's value will always be a number.
         // Now we have a real definition.
-        if (line) *line = (int)AS_NUM(this->variables[symbol]);
-        this->variables[symbol] = value;
+        if (line) *line = (int)AS_NUM(this->m_variables[symbol]);
+        this->m_variables[symbol] = value;
         // If this was a localname we want to error if it was
         // referenced before this definition.
         if (isLocalName(name)) symbol = -3;
@@ -580,13 +580,13 @@ CRD_CODE void ObjModule::defineForeignMethod(Interpreter* vm, std::string& class
 CRD_CODE ForeignClassData& ObjModule::ensureForeignClass(Interpreter* vm, std::string& className) {
     ForeignClassData* foreign = this->getForeignClass(vm, className);
     if (foreign != nullptr) return *foreign;
-    this->foreignCls[className] = ForeignClassData();
-    return this->foreignCls[className];
+    this->m_foreignCls[className] = ForeignClassData();
+    return this->m_foreignCls[className];
 }
 
 CRD_CODE ForeignClassData* ObjModule::getForeignClass(Interpreter* vm, std::string& className) {
-    auto it = this->foreignCls.find(className);
-    if (it == this->foreignCls.end()) return nullptr;
+    auto it = this->m_foreignCls.find(className);
+    if (it == this->m_foreignCls.end()) return nullptr;
     return &it->second;
 }
 

@@ -213,7 +213,7 @@ CRD_CODE void GarbageCollector::blackenMap(Interpreter* vm, ObjMap* map) {
 }
 
 CRD_CODE void GarbageCollector::blackenModule(Interpreter* vm, ObjModule* module) {
-    for(auto& name : module->variables) this->grayValue(vm, name);
+    for(auto& name : module->m_variables) this->grayValue(vm, name);
     this->m_bytesAllocated += sizeof(ObjModule);
 }
 
