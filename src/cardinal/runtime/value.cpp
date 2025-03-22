@@ -649,14 +649,12 @@ CRD_CODE void ObjMap::set(Value key, Value value) {
 CRD_CODE Value ObjMap::getElementKey(u32 index) {
     auto it = this->m_map.begin();
     for(u32 i = 0; i < index; i++) it++;
-    if (IS_UNDEFINED(it->first)) return UNDEFINED_VAL;
     return it->first;
 }
 
 CRD_CODE Value ObjMap::getElementValue(u32 index) {
     auto it = this->m_map.begin();
     for(u32 i = 0; i < index; i++) it++;
-    if (IS_UNDEFINED(it->first)) return UNDEFINED_VAL;
     return it->second;
 }
 

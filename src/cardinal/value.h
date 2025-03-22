@@ -898,7 +898,6 @@ public:
     Value removeKey(Value key);
 private:
     std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
-    std::vector<Value> m_numeric;
 };
 
 /**********************************************************

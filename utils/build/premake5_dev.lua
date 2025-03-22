@@ -3,6 +3,7 @@ workspace "Cardinal"
    architecture "x64"
    configurations { "debug", "release", "dist" }
    startproject "cardinal"
+   optimize "Full"
 
    flags
    {
