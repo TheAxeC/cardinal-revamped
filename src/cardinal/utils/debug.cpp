@@ -45,7 +45,7 @@ CRD_CODE void Debug::dumpObject(Obj* obj) {
         case ObjType::OBJ_MAP: std::cout << "[map " << obj << "]"; break;
         case ObjType::OBJ_MODULE: std::cout << "[module " << obj << "]"; break;
         case ObjType::OBJ_RANGE: std::cout << "[range " << obj << "]"; break;
-        case ObjType::OBJ_STRING: std::cout << ((ObjString*)obj)->value; break;
+        case ObjType::OBJ_STRING: std::cout << ((ObjString*)obj)->value(); break;
         case ObjType::OBJ_UPVALUE: std::cout << "[upvalue " << obj << "]"; break;
         default: std::cout << "[unknown object " << static_cast<int>(obj->type) << "]"; break;
     }

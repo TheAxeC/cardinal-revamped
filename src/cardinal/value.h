@@ -340,7 +340,7 @@ public:
 #define AS_NUM(value) (ValueUtils::valueToNum(value))             // double
 #define AS_RANGE(v) ((ObjRange*)AS_OBJ(v))                // ObjRange*
 #define AS_STRING(v) ((ObjString*)AS_OBJ(v))              // ObjString*
-#define AS_CSTRING(v) (AS_STRING(v)->value)               // const char*
+#define AS_CSTRING(v) (AS_STRING(v)->value())               // const char*
 
 // These macros promote a primitive C value to a full Value. There are
 // more defined below that are specific to the Nan tagged or other
@@ -393,70 +393,30 @@ public:
     static int decodeNumBytes(u8 byte);
 };
 
-// A heap-allocated string object.
-struct ObjString {
-    Obj obj;
-    // Number of bytes in the string, not including the null terminator.
-    u32 length;
-    // The hash value of the string's contents.
-    u32 hash;
-    // Inline array of the string's bytes followed by a null terminator.
-    char value[FLEXIBLE_ARRAY];
-
-    // Creates a new string object with a null-terminated buffer large enough to
-    // hold a string of [length] but does not fill in the bytes.
-    //
-    // The caller is expected to fill in the buffer and then calculate the string's
-    // hash.
-    static ObjString* allocate(Interpreter* vm, size_t length);
-
-    // Creates a new string object of [length] and copies [text] into it.
-    //
-    // [text] may be NULL if [length] is zero.
-    static Value create(Interpreter* vm, const char* text, int length = -1);
-
-    // Creates a new string object by taking a range of characters from [source].
-    // The range starts at [start], contains [count] bytes, and increments by
-    // [step].
-    Value createFromRange(Interpreter* vm, int start, u32 count, int step);
-
-    // Produces a string representation of [value].
-    static Value createNum(Interpreter* vm, double value);
-
-    // Creates a new formatted string from [format] and any additional arguments
-    // used in the format string.
-    //
-    // This is a very restricted flavor of formatting, intended only for internal
-    // use by the VM. Two formatting characters are supported, each of which reads
-    // the next argument as a certain type:
-    //
-    // $ - A C string.
-    // @ - A string object.
-    static Value format(Interpreter* vm, const char* format, ...);
-
-    // Creates a new string containing the UTF-8 encoding of [value].
-    static Value createFromCodePoint(Interpreter* vm, int value);
-
-    // Creates a new string from the integer representation of a byte
-    static Value createFromByte(Interpreter* vm, u8 value);
-
-    // Creates a new string containing the code point in [string] starting at byte
-    // [index]. If [index] points into the middle of a UTF-8 sequence, returns an
-    // empty string.
-    Value createCodePointAt(Interpreter* vm, u32 index);
-
-    // Search for the first occurence of [needle] within [haystack] and returns its
-    // zero-based offset. Returns `UINT32_MAX` if [haystack] does not contain
-    // [needle].
-    u32 find(ObjString* needle, u32 startIndex);
-
-    // Returns true if [a] and [b] represent the same string.
-    inline bool equalsCString(const char* b, size_t length) {
-        return this->length == length && memcmp(this->value, b, length) == 0;
+inline u32 hashString(std::string_view val) {
+    // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
+    u32 hash = 2166136261u;
+    // This is O(n) on the length of the string, but we only call this when a new
+    // string is created. Since the creation is also O(n) (to copy/initialize all
+    // the bytes), we allow this here.
+    for (u32 i = 0; i < val.length(); i++) {
+        hash ^= val[i];
+        hash *= 16777619;
     }
+    return hash;
+}
 
-    // Calculates and stores the hash code for [string].
-    void hashString();
+// A heap-allocated string object.
+class ObjString: public Obj {
+public:
+    ObjString(Interpreter* vm, const char* text, size_t length);
+    ObjString(Interpreter* vm, std::string text);
+    ObjString(Interpreter* vm, size_t length);
+
+    std::string& value() { return this->m_value; }
+    int length() const { return this->m_value.length(); }
+private:
+    std::string m_value;
 };
 
 /**********************************************************
@@ -533,22 +493,10 @@ private:
 };
 
 // A loaded module and the top-level variables it defines.
-//
-// While this is an Obj and is managed by the GC, it never appears as a
-// first-class object.
 class ObjModule: public Obj {
     friend class GarbageCollector;
 public:
     ObjModule(Interpreter* vm, std::string name);
-
-    // Returns the value of the module-level variable named [name] in the main module.
-    Value findVariable(Interpreter* vm, const char* name);
-    // Adds a new implicitly declared top-level variable named [name] to [module]
-    // based on a use site occurring on [line].
-    // Does not check to see if a variable with that name is already declared or
-    // defined. Returns the symbol for the new variable or -2 if there are too many
-    // variables defined.
-    int declareVariable(Interpreter* vm, const char* name, size_t length, int line);
     // Adds a new top-level variable named [name] to [module], and optionally
     // populates line with the line of the implicit first use (line can be NULL).
     // Returns the symbol for the new variable, -1 if a variable with the given name
@@ -556,19 +504,24 @@ public:
     // Returns -3 if this is a top-level lowercase variable (localname) that was
     // used before being defined.
     int defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line);
-
     void defineForeignClass(Interpreter* vm, std::string& className, ForeignClassMethods methods);
     void defineForeignMethod(Interpreter* vm, std::string& className, int symbol, bool isStatic, ForeignMethodFn method);
     ForeignClassData& ensureForeignClass(Interpreter* vm, std::string& className);
     ForeignClassData* getForeignClass(Interpreter* vm, std::string& className);
-
+    void copyForeignMethods(ObjModule* coreModule) { this->m_foreignCls.insert(coreModule->m_foreignCls.begin(), coreModule->m_foreignCls.end());}
+    Value findVariable(Interpreter* vm, const char* name);
+    // Adds a new implicitly declared top-level variable named [name] to [module]
+    // based on a use site occurring on [line].
+    // Does not check to see if a variable with that name is already declared or
+    // defined. Returns the symbol for the new variable or -2 if there are too many
+    // variables defined.
+    int declareVariable(Interpreter* vm, const char* name, size_t length, int line);
     std::string& getName() { return this->m_name; }
     std::string& getVariableName(int index) { return this->m_variableNames.get(index); }
     Value& getVariable(int index) { return this->m_variables[index]; }
     int getVariableCount() const { return this->m_variables.size(); }
     int getVariableSymbol(const char* name, size_t length) { return this->m_variableNames.find(name, length); }
-
-    void copyForeignMethods(ObjModule* coreModule) { this->m_foreignCls.insert(coreModule->m_foreignCls.begin(), coreModule->m_foreignCls.end());}
+    int getVariableSymbol(const std::string& name) { return this->m_variableNames.find(name.c_str(), name.length()); }
 private:
     // The currently defined top-level variables.
     std::vector<Value> m_variables;
@@ -579,7 +532,6 @@ private:
     std::string m_name;
     // All the foreign methods mapping the className to 
     std::unordered_map<std::string, ForeignClassData> m_foreignCls;
-
     // The maximum number of module-level variables that may be defined at one time.
     // This limitation comes from the 16 bits used for the arguments to
     // `CODE_LOAD_MODULE_VAR` and `CODE_STORE_MODULE_VAR`.
@@ -593,7 +545,6 @@ private:
 
 // A function object. It wraps and owns the bytecode and other debug information
 // for a callable chunk of code.
-//
 // Function objects are not passed around and invoked directly. Instead, they
 // are always referenced by an [ObjClosure] which is the real first-class
 // representation of a function. This isn't strictly necessary if they function
@@ -630,7 +581,6 @@ public:
         this->m_code.push_back(instruction);
         this->m_lines.push_back(line);
     }
-
 private:
     std::vector<u8> m_code;
     // An array of line numbers. There is one element in this array for each
@@ -662,7 +612,6 @@ class ObjClosure: public Obj {
     friend class GarbageCollector;
 public:
     ObjClosure(Interpreter* vm, ObjFn* fn);
-
     int getMaxSlots() const { return this->m_fn->getMaxSlots(); }
     int getArity() const { return this->m_fn->getArity(); }
     std::vector<u8>& getCode() { return this->m_fn->getCode(); }
@@ -843,7 +792,6 @@ public:
     // because creating a class takes the *number* of fields, not the *highest
     // field index*.
     static const int MAX_FIELDS;
-
     std::string& getName() { return this->m_name; }
     int getNumFields() const { return this->m_numFields; }
     int getMethodCount() const { return this->m_methods.size(); }
@@ -967,6 +915,7 @@ public:
     Value removeKey(Value key);
 private:
     std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
+    std::vector<Value> m_numeric;
 };
 
 /**********************************************************

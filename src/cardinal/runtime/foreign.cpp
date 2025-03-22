@@ -12,7 +12,7 @@ namespace Cardinal {
 
 CRD_CODE static ObjModule* getCheckedModule(Interpreter* vm, std::string module) {
     if (module == "") return vm->getModule(NULL_VAL);
-    Value moduleName = ObjString::format(vm, "$", module.c_str());
+    Value moduleName = OBJ_VAL(vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, vm, module));
     ObjModule* moduleObj = vm->getModule(moduleName);
     ASSERT(moduleObj != nullptr, "Could not find module.");
     return moduleObj;
@@ -83,7 +83,7 @@ CRD_CODE void MethodHandler::setReturn() {
 }
 
 CRD_CODE void MethodHandler::setReturn(const char* param, int length) {
-    this->args->args[0] = ObjString::create(vm, param, length);
+    this->args->args[0] = OBJ_VAL(vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, vm, param, length));
 }
 
 CRD_CODE void MethodHandler::setReturn(ExternalValue* param) {
@@ -130,8 +130,8 @@ CRD_CODE bool ExternalValue::getBool() {
 }
 
 CRD_CODE const char* ExternalValue::getBytes(int* length) {
-    *length = AS_STRING(this->obj->value)->length;
-    return AS_CSTRING(this->obj->value);
+    *length = AS_STRING(this->obj->value)->length();
+    return AS_CSTRING(this->obj->value).c_str();
 }
 
 CRD_CODE double ExternalValue::getNum() {
@@ -193,7 +193,7 @@ CRD_CODE void Function::pushSlot() {
 }
 
 CRD_CODE void Function::pushSlot(const char* bytes, int length) {
-    AS_FIBER(this->obj->value)->pushStack(ObjString::create(vm, bytes, length));
+    AS_FIBER(this->obj->value)->pushStack(OBJ_VAL(vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, vm, bytes, length)));
 }
 
 CRD_CODE void Function::pushSlot(ExternalValue* param) {

@@ -56,19 +56,6 @@ static inline u32 hashNumber(double num) {
     return hashBits(ValueUtils::doubleToBits(num));
 }
 
-static inline u32 hashString(std::string_view val) {
-    // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
-    u32 hash = 2166136261u;
-    // This is O(n) on the length of the string, but we only call this when a new
-    // string is created. Since the creation is also O(n) (to copy/initialize all
-    // the bytes), we allow this here.
-    for (u32 i = 0; i < val.length(); i++) {
-        hash ^= val[i];
-        hash *= 16777619;
-    }
-    return hash;
-}
-
 // Generates a hash code for [object].
 static u32 hashObject(Obj* object) {
     switch (object->type) {
@@ -87,7 +74,7 @@ static u32 hashObject(Obj* object) {
             ObjRange* range = (ObjRange*)object;
             return hashNumber(range->getFrom()) ^ hashNumber(range->getTo());
         }
-        case ObjType::OBJ_STRING: return ((ObjString*)object)->hash;
+        case ObjType::OBJ_STRING: return hashString(((ObjString*)object)->value());
         default:
             ASSERT(false, "Only immutable objects can be hashed.");
             return 0;
@@ -128,8 +115,7 @@ CRD_CODE bool ValueUtils::valuesEqual(Value a, Value b) {
         case ObjType::OBJ_STRING: {
             ObjString* aString = (ObjString*)aObj;
             ObjString* bString = (ObjString*)bObj;
-            return aString->hash == bString->hash &&
-                aString->equalsCString(bString->value, bString->length);
+            return aString->value() == bString->value();
         }
         default: return false;
     }
@@ -241,213 +227,11 @@ CRD_CODE int UTF8Coder::decodeNumBytes(u8 byte) {
     return 1;
 }
 
-CRD_CODE ObjString* ObjString::allocate(Interpreter* vm, size_t length) {
-    ObjString* string = vm->allocateFlex<ObjString, char>(length + 1);
-    string->obj.init(vm, ObjType::OBJ_STRING, vm->stringClass);
-    string->length = (int)length;
-    string->value[length] = '\0';
-    return string;
-}
+ObjString::ObjString(Interpreter* vm, const char* text, size_t length) : m_value(text, length) { this->init(vm, ObjType::OBJ_STRING, vm->stringClass); }
 
-// Calculates and stores the hash code for [string].
-CRD_CODE void ObjString::hashString() {
-    // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
-    u32 hash = 2166136261u;
-    // This is O(n) on the length of the string, but we only call this when a new
-    // string is created. Since the creation is also O(n) (to copy/initialize all
-    // the bytes), we allow this here.
-    for (u32 i = 0; i < this->length; i++) {
-        hash ^= this->value[i];
-        hash *= 16777619;
-    }
-    this->hash = hash;
-}
+ObjString::ObjString(Interpreter* vm, std::string text) : m_value(text) { this->init(vm, ObjType::OBJ_STRING, vm->stringClass); }
 
-CRD_CODE Value ObjString::create(Interpreter* vm, const char* text, int length) {
-    if (length < 0) length = strlen(text);
-    // Allow NULL if the string is empty since byte buffers don't allocate any
-    // characters for a zero-length string.
-    ASSERT(length == 0 || text != NULL, "Unexpected NULL string.");
-    ObjString* string = ObjString::allocate(vm, length);
-    // Copy the string (if given one).
-    if (length > 0 && text != NULL) memcpy(string->value, text, length);
-    string->hashString();
-    return OBJ_VAL(string);
-}
-
-CRD_CODE Value ObjString::createFromRange(Interpreter* vm, int start, u32 count, int step) {
-    u8* from = (u8*)this->value;
-    int length = 0;
-    for (u32 i = 0; i < count; i++) {
-        length += UTF8Coder::decodeNumBytes(from[start + i * step]);
-    }
-    ObjString* result = ObjString::allocate(vm, length);
-    result->value[length] = '\0';
-    u8* to = (u8*)result->value;
-    for (u32 i = 0; i < count; i++) {
-        int index = start + i * step;
-        int codePoint = UTF8Coder::decode(from + index, this->length - index);
-        if (codePoint != -1) {
-            to += UTF8Coder::encode(codePoint, to);
-        }
-    }
-    result->hashString();
-    return OBJ_VAL(result);
-}
-
-CRD_CODE Value ObjString::createNum(Interpreter* vm, double value) {
-    // Edge case: If the value is NaN or infinity, different versions of libc
-    // produce different outputs (some will format it signed and some won't). To
-    // get reliable output, handle it ourselves.
-    if (std::isnan(value)) return CONST_STRING(vm, "nan");
-    if (std::isinf(value)) {
-        if (value > 0.0) return CONST_STRING(vm, "infinity");
-        else return CONST_STRING(vm, "-infinity");
-    }
-    // This is large enough to hold any double converted to a string using
-    // "%.14g". Example:
-    //     -1.12345678901234e-1022
-    // So we have:
-    //  + 1 char for sign
-    //  + 1 char for digit
-    //  + 1 char for "."
-    //  + 14 chars for decimal digits
-    //  + 1 char for "e"
-    //  + 1 char for "-" or "+"
-    //  + 4 chars for exponent
-    //  + 1 char for "\0"
-    //  = 24
-    char buffer[24];
-    int length = sprintf(buffer, "%.14g", value);
-    return ObjString::create(vm, buffer, length);
-}
-
-CRD_CODE Value ObjString::createFromCodePoint(Interpreter* vm, int value) {
-    int length = UTF8Coder::encodeNumBytes(value);
-    ASSERT(length != 0, "Value out of range.");
-    ObjString* string = ObjString::allocate(vm, length);
-    UTF8Coder::encode(value, (u8*)string->value);
-    string->hashString();
-    return OBJ_VAL(string);
-}
-
-CRD_CODE Value ObjString::createFromByte(Interpreter* vm, u8 value) {
-    int length = 1;
-    ObjString* string = ObjString::allocate(vm, length);
-    string->value[0] = value;
-    string->hashString();
-    return OBJ_VAL(string);
-}
-
-CRD_CODE Value ObjString::format(Interpreter* vm, const char* format, ...) {
-    va_list argList;
-    // Calculate the length of the result string. Do this up front so we can
-    // create the final string with a single allocation.
-    va_start(argList, format);
-    size_t totalLength = 0;
-    for (const char* c = format; *c != '\0'; c++) {
-        switch (*c) {
-            case '$':
-                totalLength += strlen(va_arg(argList, const char*));
-                break;
-            case '@':
-                totalLength += AS_STRING(va_arg(argList, Value))->length;
-                break;
-            default:
-                // Any other character is interpreted literally.
-                totalLength++;
-        }
-    }
-    va_end(argList);
-    // Concatenate the string.
-    ObjString* result = ObjString::allocate(vm, totalLength);
-    va_start(argList, format);
-    char* start = result->value;
-    for (const char* c = format; *c != '\0'; c++) {
-        switch (*c) {
-            case '$': {
-                const char* string = va_arg(argList, const char*);
-                size_t length = strlen(string);
-                memcpy(start, string, length);
-                start += length;
-                break;
-            }
-            case '@': {
-                ObjString* string = AS_STRING(va_arg(argList, Value));
-                memcpy(start, string->value, string->length);
-                start += string->length;
-                break;
-            }
-            default:
-                // Any other character is interpreted literally.
-                *start++ = *c;
-        }
-    }
-    va_end(argList);
-    result->hashString();
-    return OBJ_VAL(result);
-}
-
-CRD_CODE Value ObjString::createCodePointAt(Interpreter* vm, u32 index) {
-    ASSERT(index < this->length, "Index out of bounds.");
-    int codePoint = UTF8Coder::decode((u8*)this->value + index,
-                                    this->length - index);
-    if (codePoint == -1) {
-        // If it isn't a valid UTF-8 sequence, treat it as a single raw byte.
-        char bytes[2];
-        bytes[0] = this->value[index];
-        bytes[1] = '\0';
-        return ObjString::create(vm, bytes, 1);
-    }
-    return ObjString::createFromCodePoint(vm, codePoint);
-}
-
-CRD_CODE u32 ObjString::find(ObjString* needle, u32 start) {
-    // Edge case: An empty needle is always found.
-    if (needle->length == 0) return start;
-    // If the needle goes past the haystack it won't be found.
-    if (start + needle->length > this->length) return u32_max;
-    // If the startIndex is too far it also won't be found.
-    if (start >= this->length) return u32_max;
-    // Pre-calculate the shift table. For each character (8-bit value), we
-    // determine how far the search window can be advanced if that character is
-    // the last character in the haystack where we are searching for the needle
-    // and the needle doesn't match there.
-    u32 shift[u8_max];
-    u32 needleEnd = needle->length - 1;
-    // By default, we assume the character is not the needle at all. In that case
-    // case, if a match fails on that character, we can advance one whole needle
-    // width since.
-    for (u32 index = 0; index < u8_max; index++) {
-        shift[index] = needle->length;
-    }
-    // Then, for every character in the needle, determine how far it is from the
-    // end. If a match fails on that character, we can advance the window such
-    // that it the last character in it lines up with the last place we could
-    // find it in the needle.
-    for (u32 index = 0; index < needleEnd; index++) {
-        char c = needle->value[index];
-        shift[(u8)c] = needleEnd - index;
-    }
-    // Slide the needle across the haystack, looking for the first match or
-    // stopping if the needle goes off the end.
-    char lastChar = needle->value[needleEnd];
-    u32 range = this->length - needle->length;
-    for (u32 index = start; index <= range;) {
-        // Compare the last character in the haystack's window to the last character
-        // in the needle. If it matches, see if the whole needle matches.
-        char c = this->value[index + needleEnd];
-        if (lastChar == c &&
-            memcmp(this->value + index, needle->value, needleEnd) == 0) {
-            // Found a match.
-            return index;
-        }
-        // Otherwise, slide the needle forward.
-        index += shift[(u8)c];
-    }
-    // Not found.
-    return u32_max;
-}
+ObjString::ObjString(Interpreter* vm, size_t length) : m_value(length, ' ') { this->init(vm, ObjType::OBJ_STRING, vm->stringClass); }
 
 /**********************************************************
  * OBJUPVALUE

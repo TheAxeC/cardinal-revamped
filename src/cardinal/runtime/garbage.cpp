@@ -222,7 +222,7 @@ CRD_CODE void GarbageCollector::blackenRange(Interpreter* vm, ObjRange* range) {
 }
 
 CRD_CODE void GarbageCollector::blackenString(Interpreter* vm, ObjString* string) {
-    this->m_bytesAllocated += sizeof(ObjString) + string->length + 1;
+    this->m_bytesAllocated += sizeof(ObjString);
 }
 
 CRD_CODE void GarbageCollector::blackenUpvalue(Interpreter* vm, ObjUpvalue* upvalue) {
@@ -278,9 +278,7 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
         case ObjType::OBJ_CLOSURE: vm->mem.destroy<ObjClosure>((ObjClosure*)obj, MemoryTag::OBJ_CLOSURE); break;
         case ObjType::OBJ_INSTANCE: vm->mem.destroy<ObjInstance>((ObjInstance*)obj, MemoryTag::OBJ_INSTANCE); break;
         case ObjType::OBJ_RANGE: vm->mem.destroy<ObjRange>((ObjRange*)obj, MemoryTag::OBJ_RANGE); break;
-        case ObjType::OBJ_STRING:
-            vm->deallocate<Obj>(obj);
-            break;
+        case ObjType::OBJ_STRING: vm->mem.destroy<ObjString>((ObjString*)obj, MemoryTag::OBJ_STRING); break;
         case ObjType::OBJ_UPVALUE: vm->mem.destroy<ObjUpvalue>((ObjUpvalue*)obj, MemoryTag::OBJ_UPVALUE); break;
     }
 }

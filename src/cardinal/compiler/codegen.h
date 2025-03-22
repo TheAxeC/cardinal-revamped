@@ -35,7 +35,7 @@ struct Signature;
 // Bookkeeping information for compiling a class definition.
 struct ClassInfo {
     // The name of the class.
-    ObjString* name;
+    std::string name;
     // Symbol table for the fields of the class.
     std::vector<std::string> fields;
     // Symbols for the methods defined by the class. Used to detect duplicate

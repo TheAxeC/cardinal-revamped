@@ -8,7 +8,7 @@ namespace Cardinal {
 
 extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
 
-extern void defaultWriter(const char* str);
+extern void defaultWriter(std::string& str);
 
 extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message);
 

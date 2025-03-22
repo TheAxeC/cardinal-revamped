@@ -21,8 +21,8 @@ CRD_CODE extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _
     return realloc(ptr, newSize);
 }
 
-CRD_CODE extern void defaultWriter(const char* str) {
-    std::cout << str;
+CRD_CODE extern void defaultWriter(std::string& str) {
+    std::cout << str.c_str();
 }
 
 CRD_CODE extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message) {

@@ -104,7 +104,7 @@ CRD_CODE Handle* Interpreter::makeHandle(Value value) {
 CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
-        module = this->mem.create<ObjModule>(MemoryTag::OBJ_MODULE, this, AS_STRING(name)->value);
+        module = this->mem.create<ObjModule>(MemoryTag::OBJ_MODULE, this, AS_STRING(name)->value());
         // It's possible for the set below to resize the modules map,
         // and trigger a GC while doing so. When this happens it will collect
         // the module we've just created. Once in the map it is safe.
@@ -168,9 +168,7 @@ CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newS
 CRD_CODE Value Interpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
     // Make sure the superclass is a class.
     if (!IS_CLASS(superclassValue)) {
-        return ObjString::format(this,
-                                "Class '@' cannot inherit from a non-class object.",
-                                name);
+        return OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, std::format("Class '{}' cannot inherit from a non-class object.", AS_STRING(name)->value())));
     }
     // Make sure it doesn't inherit from a sealed built-in type. Primitive methods
     // on these classes assume the instance is one of the other Obj___ types and
@@ -186,16 +184,16 @@ CRD_CODE Value Interpreter::validateSuperclass(Value name, Value superclassValue
         superclass == this->boolClass ||
         superclass == this->nullClass ||
         superclass == this->numClass) {
-        return ObjString::format(this, (std::string("Class '@' cannot inherit from built-in class '")+superclass->getName()+"'.").c_str(), name);
+        return OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, std::format("Class '{}' cannot inherit from built-in class '{}'.", AS_STRING(name)->value(), superclass->getName())));
     }
     if (superclass->getNumFields() == -1) {
-        return ObjString::format(this, (std::string("Class '@' cannot inherit from foreign class '")+superclass->getName()+"'.").c_str(), name);
+        return OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, std::format("Class '{}' cannot inherit from foreign class '{}'.", AS_STRING(name)->value(), superclass->getName())));
     }
     if (numFields == -1 && superclass->getNumFields() > 0) {
-        return ObjString::format(this, "Foreign class '@' may not inherit from a class with fields.", name);
+        return OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, std::format("Foreign class '{}' may not inherit from a class with fields.", AS_STRING(name)->value())));
     }
     if (superclass->getNumFields() + numFields > ObjClass::MAX_FIELDS) {
-        return ObjString::format(this, "Class '@' may not have more than 255 fields, including inherited ones.", name);
+        return OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, std::format("Class '{}' may not have more than 255 fields, including inherited ones.", AS_STRING(name)->value())));
     }
     return NULL_VAL;
 }
@@ -279,7 +277,7 @@ CRD_CODE LangResult Interpreter::interpret(const char* module, const char* sourc
 CRD_CODE ObjClosure* Interpreter::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
     Value nameValue = NULL_VAL;
     if (module != NULL) {
-        nameValue = ObjString::create(this, module);
+        nameValue = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, module));
         this->pushRoot(AS_OBJ(nameValue));
     }
     ObjClosure* closure = this->compileInModule(nameValue, source, isExpression, printErrors);
@@ -315,8 +313,8 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
             method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
         if (method.type != MethodType::METHOD_FOREIGN || method.as.foreign == nullptr) {
-            std::string str = "Could not find foreign method '@' for class "+classObj->getName()+" in module '"+module->getName()+"'.";
-            this->fiber->error = ObjString::format(this, str.c_str(), methodValue);
+            std::string str = "Could not find foreign method '" + AS_CSTRING(methodValue) + "' for class "+classObj->getName()+" in module '"+module->getName()+"'.";
+            this->fiber->error = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, str));
             return;
         }
     } else {
@@ -338,7 +336,7 @@ CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
     this->fiber->stackTop--;
     this->fiber->error = this->validateSuperclass(name, superclass, numFields);
     if (this->fiber->hasError()) return;
-    std::string nameStr = AS_STRING(name)->value;
+    std::string nameStr = AS_STRING(name)->value();
     ObjClass* classObj = ObjClass::create(this, AS_CLASS(superclass), numFields, nameStr);
     this->fiber->stackTop[-1] = OBJ_VAL(classObj);
     if (numFields == -1) {
@@ -367,12 +365,11 @@ CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
     ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->getFunction();
     std::string& importer = fn->getModuleName();
-    std::string resolved = this->config.moduleLoader->resolveModule(importer.c_str(), AS_CSTRING(name));
+    std::string resolved = this->config.moduleLoader->resolveModule(importer.c_str(), AS_CSTRING(name).c_str());
     // If they resolved to the exact same string, we don't need to copy it.
     if (resolved == AS_CSTRING(name)) return name;
     // Copy the string into a String object.
-    name = ObjString::create(this, resolved.c_str());
-    return name;
+    return OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, resolved));
 }
 
 CRD_CODE Value Interpreter::importModule(Value name) {
@@ -382,16 +379,16 @@ CRD_CODE Value Interpreter::importModule(Value name) {
     if (!IS_UNDEFINED(existing)) return existing;
     this->pushRoot(AS_OBJ(name));
     bool error = false;
-    std::string source = this->config.moduleLoader->loadModule(AS_CSTRING(name), error);
+    std::string source = this->config.moduleLoader->loadModule(AS_CSTRING(name).c_str(), error);
     if (error) {
-        this->fiber->error = ObjString::format(this, "Could not load module '@'.", name);
+        this->fiber->error = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, std::format("Could not load module '{}'.", AS_CSTRING(name))));
         this->popRoot();  // name.
         return NULL_VAL;
     }
     ObjClosure* moduleClosure = this->compileInModule(name, source.c_str(), false, true);
     // this->config.moduleLoader->onComplete(AS_CSTRING(name));
     if (moduleClosure == nullptr) {
-        this->fiber->error = ObjString::format(this, "Could not compile module '@'.", name);
+        this->fiber->error = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, std::format("Could not compile module '{}'.", AS_CSTRING(name))));
         this->popRoot();  // name.
         return NULL_VAL;
     }
@@ -654,7 +651,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 // If the class's method table doesn't include the symbol, bail.
                 if (symbol >= classObj->getMethodCount() ||
                     (method = &classObj->getMethod(symbol))->type == MethodType::METHOD_NONE) {
-                    this->fiber->error = ObjString::format(this, (classObj->getName() + " does not implement '$'.").c_str(), this->methodNames[symbol].c_str());
+                    this->fiber->error = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, std::format("{} does not implement '{}'.", classObj->getName(), this->methodNames[symbol])));
                     RUNTIME_ERROR();
                 }
                 switch (method->type) {
@@ -683,7 +680,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         // numArgs includes the receiver, the function itself, which we don't want to
                         // count.
                         if (numArgs - 1 < AS_CLOSURE(args[0])->getArity()) {
-                            this->fiber->error = CONST_STRING(this, "Function expects more arguments.");
+                            this->fiber->error = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, "Function expects more arguments."));
                             RUNTIME_ERROR();
                             break;
                         }
@@ -911,12 +908,12 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value variable = fn->getConstant(READ_SHORT());
             ASSERT(this->lastModule != NULL, "Should have already imported module.");
             ObjString* variableStr = AS_STRING(variable);
-            u32 variableEntry = this->lastModule->getVariableSymbol(variableStr->value, variableStr->length);
+            u32 variableEntry = this->lastModule->getVariableSymbol(variableStr->value());
             // It's a runtime error if the imported variable does not exist.
             if (variableEntry != u32_max) {
                 PUSH(this->lastModule->getVariable(variableEntry));
             } else {
-                this->fiber->error = ObjString::format(this, (std::string("Could not find a variable named '@' in module '")+this->lastModule->getName()+"'.").c_str(), variable);
+                this->fiber->error = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, "Could not find a variable named '" + variableStr->value() + "' in module '" + this->lastModule->getName() + "'."));
                 RUNTIME_ERROR();
                 PUSH(NULL_VAL);
             }

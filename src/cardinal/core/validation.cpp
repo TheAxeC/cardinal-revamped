@@ -13,31 +13,31 @@ CRD_CODE u32 Validation::validateIndexValue(PrimitiveInterface* vm, u32 count,
     if (value < 0) value = count + value;
     // Check bounds.
     if (value >= 0 && value < count) return (u32)value;
-    vm->setErrorFormat("$ out of bounds.", argName);
+    vm->setErrorFormat(std::string(argName) + " out of bounds.");
     return u32_max;
 }
 
 CRD_CODE bool Validation::validateFn(PrimitiveInterface* vm, Value arg, const char* argName) {
     if (IS_CLOSURE(arg)) return true;
-    vm->setErrorFormat("$ must be a function.", argName);
+    vm->setErrorFormat(std::string(argName) + " must be a function.");
     return false;
 }
 
 CRD_CODE bool Validation::validateNum(PrimitiveInterface* vm, Value arg, const char* argName) {
     if (IS_NUM(arg)) return true;
-    vm->setErrorFormat("$ must be a number.", argName);
+    vm->setErrorFormat(std::string(argName) + " must be a number.");
     return false;
 }
 
 CRD_CODE bool Validation::validateBool(PrimitiveInterface* vm, Value arg, const char* argName) {
     if (IS_BOOL(arg)) return true;
-    vm->setErrorFormat("$ must be a bool.", argName);
+    vm->setErrorFormat(std::string(argName) + " must be a bool.");
     return false;
 }
 
 CRD_CODE bool Validation::validateIntValue(PrimitiveInterface* vm, double value, const char* argName) {
     if (trunc(value) == value) return true;
-    vm->setErrorFormat("$ must be an integer.", argName);
+    vm->setErrorFormat(std::string(argName) + " must be an integer.");
     return false;
 }
 
@@ -61,7 +61,7 @@ CRD_CODE u32 Validation::validateIndex(PrimitiveInterface* meth, Value arg, u32 
 
 CRD_CODE bool Validation::validateString(PrimitiveInterface* vm, Value arg, const char* argName) {
     if (IS_STRING(arg)) return true;
-    vm->setErrorFormat("$ must be a string.", argName);
+    vm->setErrorFormat(std::string(argName) + " must be a string.");
     return false;
 }
 

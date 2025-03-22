@@ -86,7 +86,7 @@ CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, const char*
 
 CRD_CODE primitiveMap classMethods[] = {
     {"name", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return ObjString::create(meth->vm, AS_CLASS(args[0])->getName().c_str());
+         return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, AS_CLASS(args[0])->getName()));
      }},
     {"supertype", [](PrimitiveInterface* meth, Value* args) -> Value {
          ObjClass* classObj = AS_CLASS(args[0]);
@@ -97,7 +97,7 @@ CRD_CODE primitiveMap classMethods[] = {
          return OBJ_VAL(classObj->getSuperclass());
      }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return ObjString::create(meth->vm, AS_CLASS(args[0])->getName().c_str());
+         return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, AS_CLASS(args[0])->getName()));
      }}
 };
 
@@ -141,7 +141,7 @@ CRD_CODE primitiveMap objectMethods[] = {
      }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
          Obj* obj = AS_OBJ(args[0]);
-         return (ObjString::create(meth->vm, (std::string("instance of ") + obj->classObj->getName()).c_str()));
+         return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, std::string("instance of ") + obj->classObj->getName()));
      }},
     {"type", [](PrimitiveInterface* meth, Value* args) -> Value {
          return OBJ_VAL(meth->vm->getClass(args[0]));
@@ -187,9 +187,9 @@ CRD_CODE primitiveMap boolMethods[] = {
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (AS_BOOL(args[0])) {
-            return CONST_STRING(meth->vm, "true");
+            return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "true"));
         } else {
-            return CONST_STRING(meth->vm, "false");
+            return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "false"));
         }
     }}};
 
@@ -216,7 +216,7 @@ CRD_CODE void CoreFunctionality::initialize_core_bool() {
 static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool isCall,
                     bool hasValue, const char* verb) {
     if (fiber->hasError()) {
-        return vm->setErrorFormat("Cannot $ an aborted fiber.", verb);
+        return vm->setErrorFormat(std::string("Cannot ") + verb + " an aborted fiber.");
     }
     if (isCall) {
         // You can't call a called fiber, but you can transfer directly to it,
@@ -229,7 +229,7 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
         fiber->caller = vm->vm->fiber;
     }
     if (fiber->numFrames == 0) {
-        return vm->setErrorFormat("Cannot $ a finished fiber.", verb);
+        return vm->setErrorFormat(std::string("Cannot ") + verb + " a finished fiber.");
     }
     // When the calling fiber resumes, we'll store the result of the call in its
     // stack. If the call has two arguments (the fiber and the value), we only
@@ -404,7 +404,7 @@ CRD_CODE primitiveMap fnMethods[] = {
         return NUM_VAL(AS_CLOSURE(args[0])->getArity());
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return (CONST_STRING(meth->vm, "<fn>"));
+        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "<fn>"));
     }}};
 
 CRD_CODE primitiveFuncList fnFuncs = {
@@ -665,7 +665,7 @@ CRD_CODE primitiveMap nullMethods[] = {
         return (TRUE_VAL);
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return (CONST_STRING(meth->vm, "null"));
+        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "null"));
     }}};
 
 CRD_CODE primitiveFuncList nullFuncs = {
@@ -686,16 +686,16 @@ CRD_CODE primitiveMap numMetaMethods[] = {
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         ObjString* string = AS_STRING(args[1]);
         // Corner case: Can't parse an empty string.
-        if (string->length == 0) return NULL_VAL;
+        if (string->length() == 0) return NULL_VAL;
         errno = 0;
         char* end;
-        double number = strtod(string->value, &end);
+        double number = strtod(string->value().c_str(), &end);
         // Skip past any trailing whitespace.
         while (*end != '\0' && isspace((unsigned char)*end)) end++;
         if (errno == ERANGE) return meth->setError("Number literal is too large.");
         // We must have consumed the entire string. Otherwise, it contains non-number
         // characters and we can't parse it.
-        if (end < string->value + string->length) return NULL_VAL;
+        if (end < string->value().c_str() + string->length()) return NULL_VAL;
         return NUM_VAL(number);
     }},
     {"infinity", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(INFINITY); }},
@@ -848,7 +848,15 @@ CRD_CODE primitiveMap numMethods[] = {
         }
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return (ObjString::createNum(meth->vm, AS_NUM(args[0])));
+        // Edge case: If the value is NaN or infinity, different versions of libc
+        // produce different outputs (some will format it signed and some won't). To
+        // get reliable output, handle it ourselves.
+        if (std::isnan(AS_NUM(args[0]))) return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "nan"));
+        if (std::isinf(AS_NUM(args[0]))) {
+            if (AS_NUM(args[0]) > 0.0) return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "infinity"));
+            else return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "-infinity"));
+        }
+        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, std::format("{:.14g}", AS_NUM(args[0]))));
     }},
     {"truncate", [](PrimitiveInterface* meth, Value* args) -> Value {
         double integer;
@@ -918,7 +926,7 @@ CRD_CODE primitiveMap rangeMethods[] = {
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjRange* range = AS_RANGE(args[0]);
         std::string res = std::format("{}{}{}", range->getFrom(), range->isInclusive() ? ".." : "...", range->getTo());
-        return ObjString::create(meth->vm, res.c_str(), res.length());
+        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, res));
     }}};
 
 CRD_CODE primitiveFuncList rangeFuncs = {
@@ -943,7 +951,10 @@ CRD_CODE primitiveMap stringMetaMethods[] = {
         } else if (codePoint > 0x10ffff) {
             return meth->setError("Code point cannot be greater than 0x10ffff.");
         }
-        return (ObjString::createFromCodePoint(meth->vm, codePoint));
+        int length = UTF8Coder::encodeNumBytes(codePoint);
+        ObjString* string = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, length);
+        UTF8Coder::encode(codePoint, (u8*)string->value().c_str());
+        return OBJ_VAL(string);
     }},
     {"fromByte(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateInt(meth, args[1], "Byte")) return NULL_VAL;
@@ -953,7 +964,8 @@ CRD_CODE primitiveMap stringMetaMethods[] = {
         } else if (byte > 0xff) {
             return meth->setError("Byte cannot be greater than 0xff.");
         }
-        return (ObjString::createFromByte(meth->vm, (u8)byte));
+        ObjString* string = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, std::string(1, (char)byte));
+        return OBJ_VAL(string);
     }}};
 
 CRD_CODE primitiveFuncList stringMetaFuncs = {
@@ -963,68 +975,63 @@ CRD_CODE primitiveFuncList stringMetaFuncs = {
 CRD_CODE primitiveMap stringMethods[] = {
     {"byteAt_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], string->length, "Index");
+        u32 index = Validation::validateIndex(meth, args[1], string->length(), "Index");
         if (index == u32_max) return NULL_VAL;
-        return NUM_VAL((u8)string->value[index]);
+        return NUM_VAL((u8)string->value()[index]);
     }},
     {"byteCount_", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return NUM_VAL(AS_STRING(args[0])->length);
+        return NUM_VAL(AS_STRING(args[0])->length());
     }},
     {"codePointAt_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], string->length, "Index");
+        u32 index = Validation::validateIndex(meth, args[1], string->length(), "Index");
         if (index == u32_max) return NULL_VAL;
         // If we are in the middle of a UTF-8 sequence, indicate that.
-        const u8* bytes = (u8*)string->value;
+        const u8* bytes = (u8*)string->value().c_str();
         if ((bytes[index] & 0xc0) == 0x80) return NUM_VAL(-1);
         // Decode the UTF-8 sequence.
-        return NUM_VAL(UTF8Coder::decode((u8*)string->value + index,
-                                        string->length - index));
+        return NUM_VAL(UTF8Coder::decode((u8*)string->value().c_str() + index, string->length() - index));
     }},
     {"contains(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         ObjString* string = AS_STRING(args[0]);
         ObjString* search = AS_STRING(args[1]);
-        return BOOL_VAL(string->find(search, 0) != u32_max);
+        return BOOL_VAL(string->value().find(search->value()) != std::string::npos);
     }},
     {"endsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         ObjString* string = AS_STRING(args[0]);
         ObjString* search = AS_STRING(args[1]);
         // Edge case: If the search string is longer then return false right away.
-        if (search->length > string->length) return FALSE_VAL;
-        return BOOL_VAL(memcmp(string->value + string->length - search->length,
-                                search->value, search->length) == 0);
+        if (search->length() > string->length()) return FALSE_VAL;
+        return BOOL_VAL(string->value().ends_with(search->value()));
     }},
     {"indexOf(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         ObjString* string = AS_STRING(args[0]);
         ObjString* search = AS_STRING(args[1]);
-        u32 index = string->find(search, 0);
-        return NUM_VAL(index == u32_max ? -1 : (int)index);
+        size_t index = string->value().find(search->value());
+        return NUM_VAL(index == std::string::npos ? -1 : (int)index);
     }},
     {"indexOf(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         ObjString* string = AS_STRING(args[0]);
         ObjString* search = AS_STRING(args[1]);
-        u32 start = Validation::validateIndex(meth, args[2], string->length, "Start");
+        u32 start = Validation::validateIndex(meth, args[2], string->length(), "Start");
         if (start == u32_max) return NULL_VAL;
-        u32 index = string->find(search, start);
-        return NUM_VAL(index == u32_max ? -1 : (int)index);
+        size_t index = string->value().find(search->value(), start);
+        return NUM_VAL(index == std::string::npos ? -1 : (int)index);
     }},
     {"hash", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
-        if (string->hash == 0) {
-            string->hashString();
-        }
-        return NUM_VAL(string->hash);
+        return NUM_VAL(hashString(string->value()));
 
     }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
         // If we're starting the iteration, return the first index.
         if (IS_NULL(args[1])) {
-            if (string->length == 0) return FALSE_VAL;
+            if (string->length() == 0) return FALSE_VAL;
             return NUM_VAL(0);
         }
         if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
@@ -1033,15 +1040,15 @@ CRD_CODE primitiveMap stringMethods[] = {
         // Advance to the beginning of the next UTF-8 sequence.
         do {
             index++;
-            if (index >= string->length) return FALSE_VAL;
-        } while ((string->value[index] & 0xc0) == 0x80);
+            if (index >= string->length()) return FALSE_VAL;
+        } while ((string->value()[index] & 0xc0) == 0x80);
         return NUM_VAL(index);
     }},
     {"iterateByte_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
         // If we're starting the iteration, return the first index.
         if (IS_NULL(args[1])) {
-            if (string->length == 0) return FALSE_VAL;
+            if (string->length() == 0) return FALSE_VAL;
             return NUM_VAL(0);
         }
         if (!Validation::validateInt(meth, args[1], "Iterator")) return NULL_VAL;
@@ -1049,42 +1056,81 @@ CRD_CODE primitiveMap stringMethods[] = {
         u32 index = (u32)AS_NUM(args[1]);
         // Advance to the next byte.
         index++;
-        if (index >= string->length) return FALSE_VAL;
+        if (index >= string->length()) return FALSE_VAL;
         return NUM_VAL(index);
     }},
     {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], string->length, "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], string->length(), "Iterator");
         if (index == u32_max) return NULL_VAL;
-        return (string->createCodePointAt(meth->vm, index));
+        int codePoint = UTF8Coder::decode((u8*)string->value().c_str() + index, string->length() - index);
+        if (codePoint == -1) {
+            // If it isn't a valid UTF-8 sequence, treat it as a single raw byte.
+            char bytes[2];
+            bytes[0] = string->value()[index];
+            bytes[1] = '\0';
+            return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, bytes, 1));
+        }
+        int length = UTF8Coder::encodeNumBytes(codePoint);
+        ObjString* res = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, length);
+        UTF8Coder::encode(codePoint, (u8*)res->value().c_str());
+        return OBJ_VAL(res);
     }},
     {"startsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         ObjString* string = AS_STRING(args[0]);
         ObjString* search = AS_STRING(args[1]);
         // Edge case: If the search string is longer then return false right away.
-        if (search->length > string->length) return FALSE_VAL;
-        return BOOL_VAL(memcmp(string->value, search->value, search->length) == 0);
+        if (search->length() > string->length()) return FALSE_VAL;
+        return BOOL_VAL(string->value().starts_with(search->value()));
     }},
     {"+(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Right operand")) return NULL_VAL;
-        return (ObjString::format(meth->vm, "@@", args[0], args[1]));
+        ObjString* string = AS_STRING(args[0]);
+        ObjString* other = AS_STRING(args[1]);
+        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, string->value() + other->value()));
     }},
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
         if (IS_NUM(args[1])) {
-            int index = Validation::validateIndex(meth, args[1], string->length, "Subscript");
+            int index = Validation::validateIndex(meth, args[1], string->length(), "Subscript");
             if (index == -1) return NULL_VAL;
-            return (string->createCodePointAt(meth->vm, index));
+            int codePoint = UTF8Coder::decode((u8*)string->value().c_str() + index, string->length() - index);
+            if (codePoint == -1) {
+                // If it isn't a valid UTF-8 sequence, treat it as a single raw byte.
+                char bytes[2];
+                bytes[0] = string->value()[index];
+                bytes[1] = '\0';
+                return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, bytes, 1));
+            }
+            int length = UTF8Coder::encodeNumBytes(codePoint);
+            ObjString* string = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, length);
+            UTF8Coder::encode(codePoint, (u8*)string->value().c_str());
+            return OBJ_VAL(string);
         }
         if (!IS_RANGE(args[1])) {
             return meth->setError("Subscript must be a number or a range.");
         }
         int step;
-        u32 count = string->length;
+        u32 count = string->length();
         int start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
         if (start == -1) return NULL_VAL;
-        return (string->createFromRange(meth->vm, start, count, step));
+        u8* from = (u8*)string->value().c_str();
+        int length = 0;
+        for (u32 i = 0; i < count; i++) {
+            length += UTF8Coder::decodeNumBytes(from[start + i * step]);
+        }
+        ObjString* result = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, length);
+        result->value()[length] = '\0';
+        u8* to = (u8*)result->value().c_str();
+        for (u32 i = 0; i < count; i++) {
+            int index = start + i * step;
+            int codePoint = UTF8Coder::decode(from + index, string->length() - index);
+            if (codePoint != -1) {
+                to += UTF8Coder::encode(codePoint, to);
+            }
+        }
+        return OBJ_VAL(result);
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         return (args[0]);
@@ -1136,7 +1182,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         ObjFiber* currentFiber = meth->vm->fiber;
         ObjFn* fn = currentFiber->frames[currentFiber->numFrames - 2].closure->getFunction();
         std::string& module = fn->getModuleName();
-        ObjClosure* closure = meth->vm->compileSource(module.c_str(), AS_CSTRING(args[1]), AS_BOOL(args[2]), AS_BOOL(args[3]));
+        ObjClosure* closure = meth->vm->compileSource(module.c_str(), AS_CSTRING(args[1]).c_str(), AS_BOOL(args[2]), AS_BOOL(args[3]));
         return (closure == nullptr) ? NULL_VAL : OBJ_VAL(closure);
     }},
     {"getModuleVariables_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -1149,7 +1195,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         // allocate the strings below.
         for (int i = 0; i < module->getVariableCount(); i++) {
             // TODO These need to be pinned, otherwise they can be collected
-            Value symbol = ObjString::create(meth->vm, module->getVariableName(i).c_str(), module->getVariableName(i).length());
+            Value symbol = OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, module->getVariableName(i)));
             names->append(symbol);
         }
         return OBJ_VAL(names);

@@ -268,13 +268,12 @@ class PrimitiveInterface {
 public:
     PrimitiveInterface(Interpreter* vm) : vm(vm) {}
     Value setError(const char* msg) {
-        this->vm->fiber->error = ObjString::create(this->vm, msg, strlen(msg));
+        this->vm->fiber->error = OBJ_VAL(this->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, this->vm, msg, strlen(msg)));
         this->status = false;
         return NULL_VAL;
     }
-    template<typename... Args>
-    Value setErrorFormat(Args... args) {
-        this->vm->fiber->error = ObjString::format(this->vm, args...);
+    Value setErrorFormat(std::string mes) {
+        this->vm->fiber->error = OBJ_VAL(this->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, this->vm, mes));
         this->status = false;
         return NULL_VAL;
     }

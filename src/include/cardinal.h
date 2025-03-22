@@ -51,7 +51,7 @@ namespace Cardinal {
     typedef void* (*ReallocateFn)(void* memory, unsigned int newSize, void* userData);
 
     // Displays a string of text to the user.
-    typedef void (*WriteFn)(const char* text);
+    typedef void (*WriteFn)(std::string& text);
 
     class ModuleLoader {
     public:

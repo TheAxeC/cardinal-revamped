@@ -97,13 +97,13 @@ BENCHMARK("map_string", r"""12799920000""")
 BENCHMARK("string_equals", r"""3000000""")
 
 LANGUAGES = [
-    ("cardinal",             [os.path.join(CRD_BIN, 'cardinal_test' + CRD_EXT)], ".crd"),
-    ("wren",                     [os.path.join(CRD_BIN, 'wren_test' + CRD_EXT)], ".wren"),
-    ("dart",                     ["fletch", "run"],                                ".dart"),
-    ("lua",                        ["lua"],                                                    ".lua"),
-    ("luajit (-joff)", ["luajit", "-joff"],                            ".lua"),
-    ("python",                 ["python3"],                                             ".py"),
-    ("ruby",                     ["ruby"],                                                 ".rb")
+    ("cardinal", [os.path.join(CRD_BIN, 'cardinal_test' + CRD_EXT)], ".crd"),
+    ("wren", [os.path.join(CRD_BIN, 'wren_test' + CRD_EXT)], ".wren"),
+    ("dart", ["fletch", "run"], ".dart"),
+    ("lua", ["lua"], ".lua"),
+    ("luajit (-joff)", ["luajit", "-joff"], ".lua"),
+    ("python", ["python3"], ".py"),
+    ("ruby", ["ruby"], ".rb")
 ]
 
 if sys.platform == 'win32':

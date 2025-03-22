@@ -1,1 +1,1 @@
-"abcd".bytes[4] // expect runtime error: Index out of bounds.
+System.print((-0).cbrt)     // expect: -0
