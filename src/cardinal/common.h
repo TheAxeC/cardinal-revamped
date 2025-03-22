@@ -85,17 +85,6 @@
     #define inline _inline
 #endif
 
-// This is used to clearly mark flexible-sized arrays that appear at the end of
-// some dynamically-allocated structs, known as the "struct hack".
-#if __STDC_VERSION__ >= 199901L
-    // In C99, a flexible array member is just "[]".
-    #define FLEXIBLE_ARRAY
-#else
-    // Elsewhere, use a zero-sized array. It's technically undefined behavior,
-    // but works reliably in most known compilers.
-    #define FLEXIBLE_ARRAY 0
-#endif
-
 // Assertions are used to validate program invariants. They indicate things the
 // program expects to be true about its internal state during execution. If an
 // assertion fails, there is a bug.

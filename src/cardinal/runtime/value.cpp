@@ -61,7 +61,7 @@ static u32 hashObject(Obj* object) {
     switch (object->type) {
         case ObjType::OBJ_CLASS:
             // Classes just use their name.
-            return hashString(((ObjClass*)object)->getName());
+            return ObjString::hashString(((ObjClass*)object)->getName());
             // Allow bare (non-closure) functions so that we can use a map to find
             // existing constants in a function's constant table. This is only used
             // internally. Since user code never sees a non-closure function, they
@@ -74,7 +74,7 @@ static u32 hashObject(Obj* object) {
             ObjRange* range = (ObjRange*)object;
             return hashNumber(range->getFrom()) ^ hashNumber(range->getTo());
         }
-        case ObjType::OBJ_STRING: return hashString(((ObjString*)object)->value());
+        case ObjType::OBJ_STRING: return ObjString::hashString(((ObjString*)object)->value());
         default:
             ASSERT(false, "Only immutable objects can be hashed.");
             return 0;
@@ -232,6 +232,19 @@ ObjString::ObjString(Interpreter* vm, const char* text, size_t length) : m_value
 ObjString::ObjString(Interpreter* vm, std::string text) : m_value(text) { this->init(vm, ObjType::OBJ_STRING, vm->stringClass); }
 
 ObjString::ObjString(Interpreter* vm, size_t length) : m_value(length, ' ') { this->init(vm, ObjType::OBJ_STRING, vm->stringClass); }
+
+u32 ObjString::hashString(std::string_view val) {
+    // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
+    u32 hash = 2166136261u;
+    // This is O(n) on the length of the string, but we only call this when a new
+    // string is created. Since the creation is also O(n) (to copy/initialize all
+    // the bytes), we allow this here.
+    for (u32 i = 0; i < val.length(); i++) {
+        hash ^= val[i];
+        hash *= 16777619;
+    }
+    return hash;
+}
 
 /**********************************************************
  * OBJUPVALUE

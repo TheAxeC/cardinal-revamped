@@ -1024,7 +1024,7 @@ CRD_CODE primitiveMap stringMethods[] = {
     }},
     {"hash", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
-        return NUM_VAL(hashString(string->value()));
+        return NUM_VAL(ObjString::hashString(string->value()));
 
     }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {

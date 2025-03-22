@@ -364,11 +364,6 @@ public:
 #define IS_RANGE(value) (ValueUtils::isObjType(value, ObjType::OBJ_RANGE))          // ObjRange
 #define IS_STRING(value) (ValueUtils::isObjType(value, ObjType::OBJ_STRING))        // ObjString
 
-// Creates a new string object from [text], which should be a bare C string
-// literal. This determines the length of the string automatically at compile
-// time based on the size of the character array (-1 for the terminating '\0').
-#define CONST_STRING(vm, text) ObjString::create((vm), (text), sizeof(text) - 1)
-
 /**********************************************************
  * OBJSTRING
  **********************************************************
@@ -393,19 +388,6 @@ public:
     static int decodeNumBytes(u8 byte);
 };
 
-inline u32 hashString(std::string_view val) {
-    // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
-    u32 hash = 2166136261u;
-    // This is O(n) on the length of the string, but we only call this when a new
-    // string is created. Since the creation is also O(n) (to copy/initialize all
-    // the bytes), we allow this here.
-    for (u32 i = 0; i < val.length(); i++) {
-        hash ^= val[i];
-        hash *= 16777619;
-    }
-    return hash;
-}
-
 // A heap-allocated string object.
 class ObjString: public Obj {
 public:
@@ -415,6 +397,7 @@ public:
 
     std::string& value() { return this->m_value; }
     int length() const { return this->m_value.length(); }
+    static u32 hashString(std::string_view val);
 private:
     std::string m_value;
 };
