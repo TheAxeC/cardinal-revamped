@@ -4,21 +4,26 @@ workspace "Cardinal"
    configurations { "debug", "release", "dist" }
    startproject "cardinal"
    optimize "Full"
+   location "../../../build/premake"
 
    flags
    {
       "MultiProcessorCompile"
    }
 
-bindirloc = "../../"
+bindirloc = "../../../"
 outputdir = "%{cfg.buildcfg}-%{cfg.system}-%{cfg.architecture}"
 
 group "core"
    include "cardinal.lua"
-   include "wren.lua"
+    if os.isdir("../../../src/wren") then
+        include "wren.lua"
+    end
 group ""
 
 group "tools"
 	include "tests-cardinal.lua"
-   include "tests-wren.lua"
+    if os.isdir("../../../src/wren") then
+        include "tests-wren.lua"
+    end
 group ""

@@ -8,21 +8,21 @@ project "cardinal"
 
    files 
    {
-      "../../src/cardinal/**.cpp",
+      "../../../src/cardinal/**.cpp",
    }
 
    includedirs
    {
-        "../../src/cardinal/",
-        "../../src/include/",
+        "../../../src/cardinal/",
+        "../../../src/include/",
    }
 
    links
    {
    }
 
-   targetdir ("../../bin/")
-   objdir ("../../bin/build/" .. outputdir) 
+   targetdir ("../../../bin/")
+   objdir ("../../../build/premake/" .. outputdir) 
 
    filter "system:windows"
       systemversion "latest"

@@ -415,10 +415,4 @@ skipped = defaultdict(int)
 expectations = 0
 
 if __name__ == '__main__':
-  parser = ArgumentParser()
-  parser.add_argument('--suffix', default='')
-  parser.add_argument('suite', nargs='?')
-  args = parser.parse_args(sys.argv[1:])
-  config = args.suffix.lstrip('_d')
-  is_debug = args.suffix.startswith('_d')
   main()

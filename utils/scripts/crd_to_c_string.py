@@ -13,9 +13,9 @@ import re
 # These string literals are stored in files with a ".inc" extension and
 # #included directly by other source files.
 
-PREAMBLE = """// Generated automatically from {0}. Do not edit.
-static const char* {1}ModuleSource =
-{2};
+PREAMBLE = """// Generated automatically. Do not edit.
+static const char* {0}ModuleSource =
+{1};
 """
 
 def crd_to_c_string(input_path, source_lines, module):
@@ -27,7 +27,7 @@ def crd_to_c_string(input_path, source_lines, module):
     if source: source += "\n"
     source += '"' + line
 
-  return PREAMBLE.format(input_path.replace("\\", "/"), module, source)
+  return PREAMBLE.format(module, source)
 
 def convert(output, input):
   with open(input, "r") as f:

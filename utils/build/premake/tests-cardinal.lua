@@ -8,13 +8,13 @@ project "cardinal_test"
 
    files 
    {
-      "../../src/test-cardinal/**.cpp",
+      "../../../src/test-cardinal/**.cpp",
    }
 
    includedirs
    {
-        "../../src/test-cardinal/",
-        "../../src/include/",
+        "../../../src/test-cardinal/",
+        "../../../src/include/",
    }
 
    links
@@ -22,8 +22,8 @@ project "cardinal_test"
         "cardinal"
    }
 
-   targetdir ("../../bin/")
-   objdir ("../../bin/build/" .. outputdir) 
+   targetdir ("../../../bin/")
+   objdir ("../../../build/premake/" .. outputdir) 
 
    filter "system:windows"
       systemversion "latest"

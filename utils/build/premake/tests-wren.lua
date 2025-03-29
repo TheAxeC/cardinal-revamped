@@ -1,5 +1,5 @@
-project "wren"
-   kind "StaticLib"
+project "wren_test"
+   kind "ConsoleApp"
    language "C"
    cdialect "C99"
    staticruntime "on"
@@ -8,21 +8,22 @@ project "wren"
 
    files 
    {
-      "../../src/wren/**.c",
+      "../../../src/test-wren/**.c",
    }
 
    includedirs
    {
-        "../../src/wren/",
-        "../../src/include/",
+        "../../../src/test-wren/",
+        "../../../src/include/",
    }
 
    links
    {
+      "wren"
    }
 
-   targetdir ("../../bin/")
-   objdir ("../../bin/build/" .. outputdir) 
+   targetdir ("../../../bin/")
+   objdir ("../../../build/premake/" .. outputdir) 
 
    filter "system:windows"
       systemversion "latest"

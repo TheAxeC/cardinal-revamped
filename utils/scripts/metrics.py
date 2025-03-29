@@ -6,6 +6,7 @@ import re
 import sys
 
 from os.path import dirname, realpath, basename
+import argparse
 
 MAIN_DIR = dirname(dirname(dirname(realpath(__file__))))
 
@@ -181,7 +182,9 @@ def printTodos():
     print("------------------------------------------------------------------------------")
 
 if __name__ == '__main__':
-    printMetrics()
-    print()
-    print()
-    printTodos()
+    parser = argparse.ArgumentParser(description="Metrics and TODOs analyzer.")
+    parser.add_argument('--cloc', action='store_true', help="Print metrics of the codebase.")
+    parser.add_argument('--todo', action='store_true', help="Print TODOs in the codebase.")
+    args = parser.parse_args()
+    if args.cloc: printMetrics()
+    if args.todo: printTodos()

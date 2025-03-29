@@ -893,8 +893,7 @@ public:
     Value getElementValue(u32 index);
     // Clears all entries from [map].
     void clear();
-    // Removes [key] from [map], if present. Returns the value for the key if found
-    // or `NULL_VAL` otherwise.
+    // Removes [key] from [map], if present. Returns the value for the key if found or `NULL_VAL` otherwise.
     Value removeKey(Value key);
 private:
     std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
