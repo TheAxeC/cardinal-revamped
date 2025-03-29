@@ -12,18 +12,24 @@ from scripts import generate_amalgamation
 
 MAIN_DIR = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
 
+BIN_DIR = os.path.join(MAIN_DIR, "bin")
+CONFIGS = ["debug", "release", "dist"]
+CONFIG_MAP = {"debug": "Debug", "release": "Release", "dist": "Dist"}
+TOOLS_PROJECTS = ["cardinal_test", "wren_test"]
+
+# CMake specific
 CMAKE_DIR = os.path.join(MAIN_DIR, "utils", "build", "cmake")
 BUILD_DIR = os.path.join(MAIN_DIR, "build")
-BIN_DIR = os.path.join(MAIN_DIR, "bin")
 
-CMAKE_CONFIGS = ["debug", "release", "dist"]
-CONFIG_MAP = {
-    "debug": "Debug",
-    "release": "Release",
-    "dist": "Dist"
-}
+# Premake specific
+PREMAKE_EXE = os.path.join(MAIN_DIR, "utils", "build", "premake", "premake5.exe" if os.name == 'nt' else "premake5")
+PREMAKE_SCRIPT = os.path.join(MAIN_DIR, "utils", "build", "premake", "premake5.lua")
+MAKE_DIR = os.path.join(MAIN_DIR, "build", "premake")
+PREMAKE_ACTIONS = ["vs2019", "vs2017", "vs2015", "vs2013", "vs2012", "vs2010", "xcode4", "codelite", "codeblocks", "gmake", "gmake2", "gmake2-cpp14", "gmake2-cpp17", "gmake2-cpp20", "gmake2-cpplatest"]
+MAKE_TARGETS = ["cardinal", "wren", "cardinal_test", "wren_test", "all"]
+STD_CRD = os.path.join(MAIN_DIR, "src", "cardinal", "core", "core_source.crd")
+STD_CPP = os.path.join(MAIN_DIR, "src", "cardinal", "core", "core_source.inc")
 
-TOOLS_PROJECTS = ["cardinal_test", "wren_test"]
 ALL_TARGETS = [
     # Core libraries
     ("cardinal",       "Static Lib",  "Core library project"),
@@ -39,6 +45,7 @@ ALL_TARGETS = [
 
     # Executable tools
     ("benchmark",              "Utility",     "Runs the benchmark suite"),
+    ("benchmark_baseline",     "Utility",     "Generates a baseline for the benchmark suite"),
     ("test",                   "Utility",     "Runs the test suite"),
 
     # Development / analysis utilities
@@ -58,7 +65,7 @@ Available Targets:
 | Target Name            | Type        | Description                                    |
 |------------------------|-------------|------------------------------------------------|
 """ + "\n".join([f"| {name:<22} | {kind:<11} | {desc:<46} |" for name, kind, desc in ALL_TARGETS]) + """
-
+|------------------------|-------------|------------------------------------------------|
 
 Available Configurations:
   - debug   → Debug symbols, no optimizations
@@ -69,27 +76,58 @@ Use --config <name> to select the configuration (default: dist)
 """
 
 def run(cmd, help=""):
-    print(f"==> Running: " + help)
+    print(f"==> Running: {help}")
     result = subprocess.run(cmd)
     if result.returncode != 0:
         print(f"=> Command failed with return code {result.returncode}")
-    return True if result.returncode == 0 else False
+    return result.returncode == 0
 
-def configure(config):
+def configure_cmake(config):
     os.makedirs(BUILD_DIR, exist_ok=True)
-    return run(["cmake", "-S", CMAKE_DIR, "-B", BUILD_DIR, f"-DCMAKE_BUILD_TYPE={config}"], "cmake [" + config + "]")
+    return run(["cmake", "-S", CMAKE_DIR, "-B", BUILD_DIR, f"-DCMAKE_BUILD_TYPE={config}"], f"cmake configure [{config}]")
 
-def build(target=None):
+def build_cmake(target=None):
     cmd = ["cmake", "--build", BUILD_DIR]
     if target: 
         if target not in [t[0] for t in ALL_TARGETS]:
             print(f"=> Invalid target: '{target}'. Valid options are: {[t[0] for t in ALL_TARGETS]}")
         else:
             cmd += ["--target", target]
-    return run(cmd, "cmake build [" + (target if target else "all") + "]")
+    return run(cmd, f"cmake build [{target if target else 'all'}]")
 
-def clean():
-    return run(["cmake", "--build", BUILD_DIR, "--target", "clean"], "cmake clean")
+def clean(config):
+    if config.use_premake:
+        run(["make", "-C", MAKE_DIR, "clean"], "make clean")
+    else:
+        run(["cmake", "--build", BUILD_DIR, "--target", "clean"], "cmake clean")
+
+def run_premake(actions):
+    success = True
+    if not os.path.isfile(PREMAKE_EXE):
+        print(f"=> Premake executable not found: {PREMAKE_EXE}")
+        return False
+    if not os.path.isfile(PREMAKE_SCRIPT):
+        print(f"=> Premake script not found: {PREMAKE_SCRIPT}")
+        return False
+    for action in actions:
+        if action not in PREMAKE_ACTIONS:
+            print(f"=> Invalid premake action: {action}. Valid options are: {PREMAKE_ACTIONS}")
+            continue
+        success = success and run([PREMAKE_EXE, action, f"--file={PREMAKE_SCRIPT}"], f"premake [{action}]")
+    return success
+
+def build_make(configs, targets):
+    success = True
+    for config in configs:
+        if config not in CONFIGS:
+            print(f"=> Invalid make config: {config}. Valid options are: {CONFIGS}")
+            continue
+        for target in targets:
+            if target not in MAKE_TARGETS:
+                print(f"=> Invalid make target: {target}. Valid options are: {MAKE_TARGETS}")
+                continue
+            success = success and run(["make", "-C", MAKE_DIR, target, f"config={config}"], f"make [{config}] [{target}]")
+    return success
 
 def run_project(name, config, args):
     if name not in TOOLS_PROJECTS:
@@ -105,11 +143,16 @@ def run_project(name, config, args):
 
 def test_and_benchmark(config):
     if config.test or config.baseline or config.benchmark:
-        running = configure("Dist")
-        if running: build("wren_test")
-        if running: running = build("cardinal_test")
+        if config.use_premake:
+            running = run_premake(config.action)
+            if running: build_make(["dist"], ["wren_test"])
+            if running: running = build_make(["dist"], ["cardinal_test"])
+        else:
+            running = configure_cmake("Dist")
+            if running: build_cmake("wren_test")
+            if running: running = build_cmake("cardinal_test")
         if not running:
-            print("=> Build failed. Exiting...")
+            print("=> Build (testing) failed. Exiting...")
             return
     if config.test: test.main()
     if config.baseline: benchmark.main_benchmark(baseline=True)
@@ -120,28 +163,30 @@ def main(config):
     Main function to build the project based on the given configuration.
     """
     try:
-        cmake_config = CONFIG_MAP.get(config.config, "debug")
-        running = True
+        build_cfg = CONFIG_MAP.get(config.config, "Dist")
+        success = True
         if config.cloc: metrics.printMetrics()
         if config.todo: metrics.printTodos()
-        if config.build or config.target:
-            running = configure(cmake_config)
-            if running: running = build(config.target)
-        if not running:
+        if config.use_premake:
+            if config.premake: success = run_premake(config.action)
+            if config.make: 
+                crd_to_c_string.convert(STD_CPP, STD_CRD)
+                if success: success = build_make([build_cfg], config.make)
+        elif config.build or config.target:
+            success = configure_cmake(build_cfg)
+            if success: success = build_cmake(config.target)
+        if not success:
             print("=> Build failed. Exiting...")
             return
         if config.run:
-            run_project(config.run[0][0], cmake_config, config.run[0][1:] if len(config.run[0]) > 1 else [])
-        if config.clean: clean()
+            run_project(config.run[0][0], build_cfg, config.run[0][1:] if len(config.run[0]) > 1 else [])
+        if config.clean: clean(config)
         if config.convert: crd_to_c_string.convert(config.convert[1], config.convert[0])
         if config.amalgamation: generate_amalgamation.generate(config.amalgamation)
         test_and_benchmark(config)
     except KeyboardInterrupt:
-        print()
-        print("=> Interrupted by user")
-        print("=> Exiting...")
-        return
-    
+        print("\n=> Interrupted by user\n=> Exiting...")
+
 class LimitedAppend(_AppendAction):
     def __call__(self, parser, namespace, values, option_string=None):
         if not (1 <= len(values) <= 2):
@@ -150,24 +195,32 @@ class LimitedAppend(_AppendAction):
 
 def interface():
     parser = ArgumentParser(prog='Builder', description=USAGE, formatter_class=RawDescriptionHelpFormatter)
-    parser.add_argument('--clean', action='store_true', help='Clean the build.')
     parser.add_argument('-b', '--build', action='store_true', help='Run CMake configure and build.')
-    parser.add_argument('--target', metavar='target', default=None, help='Build a specific target.')
+    parser.add_argument('--target', metavar='target', default=None, help='Build a specific CMake target.')
     parser.add_argument('--run', nargs='+', metavar=('project', 'args'), action=LimitedAppend, help='Run a project binary. Possible values are: ' + str(TOOLS_PROJECTS) + '.')
-    parser.add_argument('--config', default="debug", choices=CMAKE_CONFIGS, help='Build configuration (debug, release, dist).')
+    parser.add_argument('--config', default="dist", choices=CONFIGS, help='Build configuration. (debug, release, dist).')
+
     group = parser.add_argument_group('Utility options', 'Options to run utilities')
     group.add_argument('--cloc', action='store_true', help='Count lines of code.')
     group.add_argument('--todo', action='store_true', help='List TODOs.')
     group.add_argument('--convert', nargs=2, metavar=('input', 'output'), help='Convert a Cardinal library to a C string literal.')
     group.add_argument('--amalgamation', nargs='?', default=False, const=True, metavar='output', help='Generate an amalgamation/single-header version of the Cardinal source code.')
+    parser.add_argument('--clean', action='store_true', help='Clean the build.')
+
+    group = parser.add_argument_group('Test/Benchmark options', 'Options to run the tests or benchmark')
     group.add_argument('--test', action='store_true', help='Run tests.')
-    group = parser.add_argument_group('Benchmark options', 'Options to run the benchmark')
     group.add_argument('--benchmark', action='store_true', help='Run the benchmark.')
     group.add_argument('--html', action='store_true', help='Output the benchmark results to an HTML file.')
     group.add_argument('--baseline', action='store_true', help='Generate a baseline file.')
     group.add_argument('--graph', action='store_true', help='Display the benchmark results as a graph.')
     group.add_argument('--language', action="append", help='Which language(s) to run benchmarks for')
     group.add_argument('--type', nargs='?', default="all", help='Which specific benchmark(s) to run. Default is \'all\'.')
+
+    group = parser.add_argument_group('Legacy options', 'Options to run the legacy build system')
+    group.add_argument('--use-premake', action='store_true', help='Use Premake + Make instead of CMake.')
+    group.add_argument('--premake', action='store_true', help='Run Premake to generate project files.')
+    group.add_argument('--action', nargs='+', default=["gmake2"], help='Premake action(s) to run. Default is \'gmake2\'. Possible values are: ' + str(PREMAKE_ACTIONS) + '.')
+    group.add_argument('--make', nargs='+', default=None, help='Make target(s) to build. Default is \'all\'. Possible values are: ' + str(MAKE_TARGETS) + ', as well as the groups: ' + str(MAKE_TARGETS) + '.')
     main(parser.parse_args())
 
 if __name__ == '__main__':

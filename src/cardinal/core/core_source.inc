@@ -1,4 +1,4 @@
-// Generated automatically from ../src/cardinal/core/core_source.crd. Do not edit.
+// Generated automatically. Do not edit.
 static const char* coreModuleSource =
 "class Bool {}\n"
 "class Fiber {}\n"

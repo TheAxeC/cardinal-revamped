@@ -48,6 +48,20 @@ else()
     )
 endif()
 
+if(EXISTS "${MAINDIR}/src/wren/")
+    add_custom_target(benchmark_baseline
+        COMMAND ${PYTHON_EXECUTABLE} ${MAINDIR}/utils/scripts/benchmark.py --generate-baseline
+        DEPENDS cardinal_test wren_test
+        COMMENT "Running benchmark executable"
+    )
+else()
+    add_custom_target(benchmark_baseline
+        COMMAND ${PYTHON_EXECUTABLE} ${MAINDIR}/utils/scripts/benchmark.py --generate-baseline
+        DEPENDS cardinal_test
+        COMMENT "Running benchmark executable"
+    )
+endif()
+
 # ------------------------------------------------------------------------------
 # Target: test
 # Description: Runs the test suite
