@@ -101,6 +101,11 @@ def clean(config):
     else:
         run(["cmake", "--build", BUILD_DIR, "--target", "clean"], "cmake clean")
 
+def generate_core_header():
+    if os.path.getmtime(STD_CPP) < os.path.getmtime(STD_CRD):
+        print("=> Core source file is newer than the generated header. Regenerating...")
+        crd_to_c_string.convert(STD_CPP, STD_CRD)
+
 def run_premake(actions):
     success = True
     if not os.path.isfile(PREMAKE_EXE):
@@ -145,6 +150,7 @@ def test_and_benchmark(config):
     if config.test or config.baseline or config.benchmark:
         if config.use_premake:
             running = run_premake(config.action)
+            generate_core_header()
             if running: build_make(["dist"], ["wren_test"])
             if running: running = build_make(["dist"], ["cardinal_test"])
         else:
@@ -170,7 +176,7 @@ def main(config):
         if config.use_premake:
             if config.premake: success = run_premake(config.action)
             if config.make: 
-                crd_to_c_string.convert(STD_CPP, STD_CRD)
+                generate_core_header()
                 if success: success = build_make([build_cfg], config.make)
         elif config.build or config.target:
             success = configure_cmake(build_cfg)
