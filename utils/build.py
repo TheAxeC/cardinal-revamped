@@ -236,6 +236,7 @@ def make_wide(formatter, w=120, h=30):
 
 def interface():
     parser = ArgumentParser(prog='Builder', description=USAGE, formatter_class=make_wide(RawDescriptionHelpFormatter))
+    parser._optionals.title = "BUILD AND RUN OPTIONS"
     parser.add_argument('-b', '--build', action='store_true', help='Run CMake configure and build.')
     parser.add_argument('--target', metavar='target', default=None, help='Build a specific CMake target.')
     parser.add_argument('--run', nargs='+', metavar=('project', 'args'), action=LimitedAppend, help='Run a project binary. Possible values are: ' + str(TOOLS_PROJECTS) + '.')
