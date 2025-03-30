@@ -34,45 +34,69 @@ ALL_TARGETS = [
     # Core libraries
     ("cardinal",       "Static Lib",  "Core library project"),
     ("wren",           "Static Lib",  "Wren VM core library"),
-
     # Test applications
     ("cardinal_test",  "Console App", "Test application linking 'cardinal'"),
     ("wren_test",      "Console App", "Test application for Wren"),
-
     # Utility build steps
     ("generate_core_header",    "Utility", "Generates core_source.inc from core_source.crd"),
     ("generate_amalgamation",   "Utility", "Generates a single-header amalgamation"),
-
     # Executable tools
     ("benchmark",              "Utility",     "Runs the benchmark suite"),
     ("benchmark_baseline",     "Utility",     "Generates a baseline for the benchmark suite"),
     ("test",                   "Utility",     "Runs the test suite"),
-
     # Development / analysis utilities
     ("metrics",                 "Utility",     "Prints code metrics (e.g. line count, TODOs)"),
     ("todos",                   "Utility",     "Lists all TODO comments in the codebase"),
-
     # Optional
     ("clean",                   "Utility",     "Cleans all build artifacts")
 ]
 
 USAGE = """
-This script automates building and running the project using CMake + Ninja.
-It also supports additional tools like tests, benchmarks, code metrics, and amalgamation generation.
+This script automates building, testing, benchmarking, and utility operations 
+for the Cardinal and Wren projects using a modern CMake + Ninja workflow.
 
-Available Targets:
+It also supports a legacy Premake + Make build system.
+
+Note: The legacy system is provided for compatibility and platform-specific
+project generation (e.g., Visual Studio or Xcode).
+
+────────────────────────────────────────────────────────────────────────────
+BASIC USAGE:
+
+  # Configure and build using CMake (default config: dist)
+  ./build.py --build
+
+  # Build a specific target (e.g. only the 'cardinal' library)
+  ./build.py --build --target cardinal
+
+  # Run the test suite
+  ./build.py --test
+
+  # Run benchmarks and generate HTML report
+  ./build.py --benchmark --html
+
+  # Run a binary with arguments
+  ./build.py --run cardinal_test arg1 arg2
+
+  # Clean the CMake build artifacts
+  ./build.py --clean
+
+────────────────────────────────────────────────────────────────────────────
+CONFIGURATIONS:
+  Use --config to select a build configuration (default: dist)
+
+    - debug     → Debug symbols, no optimization
+    - release   → Optimized build with debug symbols
+    - dist      → Fully optimized build for distribution
+
+────────────────────────────────────────────────────────────────────────────
+AVAILABLE TARGETS:
 
 | Target Name            | Type        | Description                                    |
 |------------------------|-------------|------------------------------------------------|
 """ + "\n".join([f"| {name:<22} | {kind:<11} | {desc:<46} |" for name, kind, desc in ALL_TARGETS]) + """
 |------------------------|-------------|------------------------------------------------|
 
-Available Configurations:
-  - debug   → Debug symbols, no optimizations
-  - release → Optimized with debug symbols
-  - dist    → Fully optimized for distribution
-
-Use --config <name> to select the configuration (default: dist)
 """
 
 def run(cmd, help=""):
@@ -199,34 +223,45 @@ class LimitedAppend(_AppendAction):
             raise ArgumentError(self, "%s takes 1 to 2 values, %d given" % (option_string, len(values)))
         super().__call__(parser, namespace, values, option_string)
 
+def make_wide(formatter, w=120, h=30):
+    """Return a wider HelpFormatter, if possible."""
+    try:
+        # https://stackoverflow.com/a/5464440
+        # beware: "Only the name of this class is considered a public API."
+        kwargs = {'width': w, 'max_help_position': h}
+        formatter(None, **kwargs)
+        return lambda prog: formatter(prog, **kwargs)
+    except TypeError:
+        return formatter
+
 def interface():
-    parser = ArgumentParser(prog='Builder', description=USAGE, formatter_class=RawDescriptionHelpFormatter)
+    parser = ArgumentParser(prog='Builder', description=USAGE, formatter_class=make_wide(RawDescriptionHelpFormatter))
     parser.add_argument('-b', '--build', action='store_true', help='Run CMake configure and build.')
     parser.add_argument('--target', metavar='target', default=None, help='Build a specific CMake target.')
     parser.add_argument('--run', nargs='+', metavar=('project', 'args'), action=LimitedAppend, help='Run a project binary. Possible values are: ' + str(TOOLS_PROJECTS) + '.')
     parser.add_argument('--config', default="dist", choices=CONFIGS, help='Build configuration. (debug, release, dist).')
 
-    group = parser.add_argument_group('Utility options', 'Options to run utilities')
-    group.add_argument('--cloc', action='store_true', help='Count lines of code.')
-    group.add_argument('--todo', action='store_true', help='List TODOs.')
-    group.add_argument('--convert', nargs=2, metavar=('input', 'output'), help='Convert a Cardinal library to a C string literal.')
+    group = parser.add_argument_group('UTILITY COMMANDS', 'Options to run utilities')
+    group.add_argument('--cloc', action='store_true', help='Count lines of code and print summary.')
+    group.add_argument('--todo', action='store_true', help='List all TODO comments in the codebase.')
+    group.add_argument('--convert', nargs=2, metavar=('<input>', '<output>'), help='Convert a Cardinal library to a C string literal.')
     group.add_argument('--amalgamation', nargs='?', default=False, const=True, metavar='output', help='Generate an amalgamation/single-header version of the Cardinal source code.')
-    parser.add_argument('--clean', action='store_true', help='Clean the build.')
+    parser.add_argument('--clean', action='store_true', help='Clean build artifacts (CMake or Make-based).')
 
-    group = parser.add_argument_group('Test/Benchmark options', 'Options to run the tests or benchmark')
+    group = parser.add_argument_group('TEST & BENCHMARK OPTIONS', 'Options to run the tests or benchmark')
     group.add_argument('--test', action='store_true', help='Run tests.')
     group.add_argument('--benchmark', action='store_true', help='Run the benchmark.')
     group.add_argument('--html', action='store_true', help='Output the benchmark results to an HTML file.')
     group.add_argument('--baseline', action='store_true', help='Generate a baseline file.')
     group.add_argument('--graph', action='store_true', help='Display the benchmark results as a graph.')
-    group.add_argument('--language', action="append", help='Which language(s) to run benchmarks for')
-    group.add_argument('--type', nargs='?', default="all", help='Which specific benchmark(s) to run. Default is \'all\'.')
+    group.add_argument('--language', action="append", metavar='<lang>', help='Which language(s) to run benchmarks for')
+    group.add_argument('--type', nargs='?', default="all", metavar='name', help='Which specific benchmark(s) to run. Default is \'all\'.')
 
-    group = parser.add_argument_group('Legacy options', 'Options to run the legacy build system')
+    group = parser.add_argument_group('LEGACY BUILD SYSTEM (PREMAKE + MAKE)', 'Options to run the legacy build system')
     group.add_argument('--use-premake', action='store_true', help='Use Premake + Make instead of CMake.')
-    group.add_argument('--premake', action='store_true', help='Run Premake to generate project files.')
-    group.add_argument('--action', nargs='+', default=["gmake2"], help='Premake action(s) to run. Default is \'gmake2\'. Possible values are: ' + str(PREMAKE_ACTIONS) + '.')
-    group.add_argument('--make', nargs='+', default=None, help='Make target(s) to build. Default is \'all\'. Possible values are: ' + str(MAKE_TARGETS) + ', as well as the groups: ' + str(MAKE_TARGETS) + '.')
+    group.add_argument('--premake', action='store_true', help='Run Premake to generate Makefiles/projects.')
+    group.add_argument('--action', nargs='+', metavar=('<a1>','a2'), default=["gmake2"], help='Premake action(s) to run. Default is \'gmake2\'. Possible values are: ' + str(PREMAKE_ACTIONS) + '.')
+    group.add_argument('--make', nargs='+', metavar=('<t1>','t2'), default=None, help='Make target(s) to build. Default is \'all\'. Possible values are: ' + str(MAKE_TARGETS) + '.')
     main(parser.parse_args())
 
 if __name__ == '__main__':
