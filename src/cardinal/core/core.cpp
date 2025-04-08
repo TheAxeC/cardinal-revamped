@@ -228,14 +228,14 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
         // Remember who ran it.
         fiber->caller = vm->vm->fiber;
     }
-    if (fiber->numFrames == 0) {
+    if (fiber->frames.size() == 0) {
         return vm->setErrorFormat(std::string("Cannot ") + verb + " a finished fiber.");
     }
     // When the calling fiber resumes, we'll store the result of the call in its
     // stack. If the call has two arguments (the fiber and the value), we only
     // need one slot for the result, so discard the other slot now.
     if (hasValue) vm->vm->fiber->stackTop--;
-    if (fiber->numFrames == 1 &&
+    if (fiber->frames.size() == 1 &&
         fiber->frames[0].ip == fiber->frames[0].closure->getCode().data()) {
         // The fiber is being started for the first time. If its function takes a
         // parameter, bind an argument to it.
@@ -320,7 +320,7 @@ CRD_CODE primitiveMap fiberMethods[] = {
     }},
     {"isDone", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjFiber* runFiber = AS_FIBER(args[0]);
-        return BOOL_VAL(runFiber->numFrames == 0 || runFiber->hasError());
+        return BOOL_VAL(runFiber->frames.size() == 0 || runFiber->hasError());
     }},
     {"transfer()", [](PrimitiveInterface* meth, Value* args) -> Value {
         return runFiber(meth, AS_FIBER(args[0]), args, false, false, "transfer to");
@@ -1180,7 +1180,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         // indirection before hitting the user's code. Any change to meta may require
         // this constant to be tweaked.
         ObjFiber* currentFiber = meth->vm->fiber;
-        ObjFn* fn = currentFiber->frames[currentFiber->numFrames - 2].closure->getFunction();
+        ObjFn* fn = currentFiber->frames[currentFiber->frames.size() - 2].closure->getFunction();
         std::string& module = fn->getModuleName();
         ObjClosure* closure = meth->vm->compileSource(module.c_str(), AS_CSTRING(args[1]).c_str(), AS_BOOL(args[2]), AS_BOOL(args[3]));
         return (closure == nullptr) ? NULL_VAL : OBJ_VAL(closure);

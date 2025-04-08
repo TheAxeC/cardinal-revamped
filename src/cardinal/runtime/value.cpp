@@ -415,7 +415,7 @@ CRD_CODE ObjClosure::ObjClosure(Interpreter* vm, ObjFn* fn): m_fn(fn) {
 
 CRD_CODE ObjFiber* ObjFiber::create(Interpreter* vm, ObjClosure* closure) {
     // Allocate the arrays before the fiber in case it triggers a GC.
-    CallFrame* frames = vm->allocateArray<CallFrame>(ObjFiber::INITIAL_CALL_FRAMES);
+    // CallFrame* frames = vm->allocateArray<CallFrame>(ObjFiber::INITIAL_CALL_FRAMES);
     // Add one slot for the unused implicit receiver slot that the compiler
     // assumes all functions have.
     int stackCapacity = closure == NULL ? 1
@@ -426,9 +426,9 @@ CRD_CODE ObjFiber* ObjFiber::create(Interpreter* vm, ObjClosure* closure) {
     fiber->stack = stack;
     fiber->stackTop = fiber->stack;
     fiber->stackCapacity = stackCapacity;
-    fiber->frames = frames;
-    fiber->frameCapacity = ObjFiber::INITIAL_CALL_FRAMES;
-    fiber->numFrames = 0;
+    // fiber->frames = frames;
+    // fiber->frameCapacity = ObjFiber::INITIAL_CALL_FRAMES;
+    // fiber->numFrames = 0;
     fiber->openUpvalues = NULL;
     fiber->caller = NULL;
     fiber->error = NULL_VAL;
@@ -458,9 +458,8 @@ CRD_CODE void ObjFiber::ensureStack(Interpreter* vm, int needed) {
     // single array, hence the slightly redundant-looking arithmetic below.
     if (this->stack != oldStack) {
         // Stack pointer for each call frame.
-        for (int i = 0; i < this->numFrames; i++) {
-            CallFrame* frame = &this->frames[i];
-            frame->stackStart = this->stack + (frame->stackStart - oldStack);
+        for (CallFrame& frame : this->frames) {
+            frame.stackStart = this->stack + (frame.stackStart - oldStack);
         }
         // Open upvalues.
         for (ObjUpvalue* upvalue = this->openUpvalues;

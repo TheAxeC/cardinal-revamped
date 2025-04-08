@@ -173,7 +173,8 @@ CRD_CODE LangResult Function::call() {
         handle->error = NULL_VAL;
         handle->state = FiberState::FIBER_OTHER;
     }
-    handle->numFrames = 1;
+    // handle->numFrames = 1;
+    // CallFrame& frame = handle->frames.emplace_back();
     handle->frames[0].ip = AS_CLOSURE(handle->stack[0])->getCode().data();
     // The first slot always holds the closure.
     handle->stackTop = handle->stack+1;

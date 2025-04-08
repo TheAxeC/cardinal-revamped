@@ -200,12 +200,12 @@ public:
     inline void callFunction(ObjFiber* fiber,
                             ObjClosure* closure, int numArgs) {
         // Grow the call frame array if needed.
-        if (fiber->numFrames + 1 > fiber->frameCapacity) {
-            int max = fiber->frameCapacity * 2;
-            fiber->frames = (CallFrame*)this->reallocate(fiber->frames,
-                                                    sizeof(CallFrame) * fiber->frameCapacity, sizeof(CallFrame) * max);
-            fiber->frameCapacity = max;
-        }
+        // if (fiber->numFrames + 1 > fiber->frameCapacity) {
+        //     int max = fiber->frameCapacity * 2;
+        //     fiber->frames = (CallFrame*)this->reallocate(fiber->frames,
+        //                                             sizeof(CallFrame) * fiber->frameCapacity, sizeof(CallFrame) * max);
+        //     fiber->frameCapacity = max;
+        // }
         // Grow the stack if needed.
         int stackSize = (int)(fiber->stackTop - fiber->stack);
         int needed = stackSize + closure->getMaxSlots();

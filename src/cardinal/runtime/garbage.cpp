@@ -162,8 +162,8 @@ CRD_CODE void GarbageCollector::blackenClosure(Interpreter* vm, ObjClosure* clos
 
 CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
     // Stack functions.
-    for (int i = 0; i < fiber->numFrames; i++) {
-        this->grayObj(vm, (Obj*)fiber->frames[i].closure);
+    for(CallFrame& frame : fiber->frames) {
+        this->grayObj(vm, (Obj*)frame.closure);
     }
     // Stack variables.
     for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
@@ -180,7 +180,6 @@ CRD_CODE void GarbageCollector::blackenFiber(Interpreter* vm, ObjFiber* fiber) {
     this->grayValue(vm, fiber->error);
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjFiber);
-    this->m_bytesAllocated += fiber->frameCapacity * sizeof(CallFrame);
     this->m_bytesAllocated += fiber->stackCapacity * sizeof(Value);
 }
 
@@ -265,7 +264,6 @@ CRD_CODE void GarbageCollector::freeObj(Interpreter* vm, Obj* obj) {
         case ObjType::OBJ_CLASS: vm->mem.destroy<ObjClass>((ObjClass*)obj, MemoryTag::OBJ_CLASS); break;
         case ObjType::OBJ_FIBER: {
             ObjFiber* fiber = (ObjFiber*)obj;
-            vm->deallocate<CallFrame>(fiber->frames);
             vm->deallocate<Value>(fiber->stack);
             vm->deallocate<Obj>(obj);
             break;

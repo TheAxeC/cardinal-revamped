@@ -652,11 +652,7 @@ struct ObjFiber {
     int stackCapacity;
     // The stack of call frames. This is a dynamic array that grows as needed but
     // never shrinks.
-    CallFrame* frames;
-    // The number of frames currently in use in [frames].
-    int numFrames;
-    // The number of [frames] allocated.
-    int frameCapacity;
+    std::vector<CallFrame> frames;
     // Pointer to the first node in the linked list of open upvalues that are
     // pointing to values still on the stack. The head of the list will be the
     // upvalue closest to the top of the stack, and then the list works downwards.
@@ -675,13 +671,10 @@ struct ObjFiber {
     // Adds a new [CallFrame] to [fiber] invoking [closure] whose stack starts at
     // [stackStart].
     inline void appendCallFrame(Interpreter* vm, ObjClosure* closure, Value* stackStart) {
-        // The caller should have ensured we already have enough capacity.
-        ASSERT(this->frameCapacity > this->numFrames, "No memory for call frame.");
-
-        CallFrame* frame = &this->frames[this->numFrames++];
-        frame->stackStart = stackStart;
-        frame->closure = closure;
-        frame->ip = closure->getCode().data();
+        CallFrame& frame = this->frames.emplace_back();
+        frame.stackStart = stackStart;
+        frame.closure = closure;
+        frame.ip = closure->getCode().data();
     }
 
     // Ensures [fiber]'s stack has at least [needed] slots.

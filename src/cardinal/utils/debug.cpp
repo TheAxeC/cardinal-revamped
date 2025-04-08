@@ -16,7 +16,7 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
     } else {
         vm->config.errorFn(LangResult::RUNTIME_ERROR, "", -1, "[error object]");
     }
-    for (int i = fiber->numFrames - 1; i >= 0; i--) {
+    for (int i = fiber->frames.size() - 1; i >= 0; i--) {
         CallFrame* frame = &fiber->frames[i];
         ObjFn* fn = frame->closure->getFunction();
         // Skip over stub functions for calling methods from the C API.
@@ -287,9 +287,20 @@ CRD_CODE void Debug::dumpCode(Interpreter* vm, ObjFn* fn) {
 
 CRD_CODE void Debug::dumpStack(ObjFiber* fiber) {
     std::cout << "(fiber " << &fiber << ") ";
-    for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
-        Debug::dumpValue(*slot);
-        std::cout << " | ";
+    // for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
+    //     Debug::dumpValue(*slot);
+    //     std::cout << " | ";
+    // }
+    // std::cout << std::endl;
+    for (int i = 0; i < fiber->frames.size(); i++) {
+        CallFrame* frame = &fiber->frames[i];
+        ObjFn* fn = frame->closure->getFunction();
+        std::cout << "  (frame " << i << " - " << fn->getName() << ") ";
+        Value* end = (i == fiber->frames.size() - 1) ? fiber->stackTop : fiber->frames[i + 1].stackStart;
+        for (Value* slot = frame->stackStart; slot < end; slot++) {
+            Debug::dumpValue(*slot);
+            std::cout << " | ";
+        }
     }
     std::cout << std::endl;
 }

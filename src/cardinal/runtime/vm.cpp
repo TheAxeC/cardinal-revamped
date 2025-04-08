@@ -363,7 +363,7 @@ CRD_CODE void Interpreter::createForeign(Value* stack) {
 
 CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
-    ObjFn* fn = fiber->frames[fiber->numFrames - 1].closure->getFunction();
+    ObjFn* fn = fiber->frames.back().closure->getFunction();
     std::string& importer = fn->getModuleName();
     std::string resolved = this->config.moduleLoader->resolveModule(importer.c_str(), AS_CSTRING(name).c_str());
     // If they resolved to the exact same string, we don't need to copy it.
@@ -427,7 +427,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     // variables.
     #define LOAD_FRAME()                                  \
         do {                                              \
-            frame = &fiber->frames[fiber->numFrames - 1]; \
+            frame = &fiber->frames.back(); \
             stackStart = frame->stackStart;               \
             ip = frame->ip;                               \
             fn = frame->closure->getFunction();                      \
@@ -449,7 +449,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         #define DEBUG_TRACE_INSTRUCTIONS_CODE()                            \
             do {                                                           \
                 if (this->initialised) Debug::dumpStack(fiber);                                   \
-                if (this->initialised) Debug::dumpInstruction(this, fn, (int)(ip - fn->code.data())); \
+                if (this->initialised) Debug::dumpInstruction(this, fn, (int)(ip - fn->getCode().data())); \
             } while (false)
     #else
         #define DEBUG_TRACE_INSTRUCTIONS_CODE() \
@@ -799,11 +799,10 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         CASE_CODE(RETURN) : {
             Value result = POP();
-            fiber->numFrames--;
             // Close any upvalues still in scope.
             fiber->closeUpvalues(stackStart);
             // If the fiber is complete, end it.
-            if (fiber->numFrames == 0) {
+            if (fiber->frames.size() == 1) {
                 // See if there's another fiber to return to. If not, we're done.
                 if (fiber->caller == NULL) {
                     // Store the final result value at the beginning of the stack so the
@@ -812,6 +811,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                     fiber->stackTop = fiber->stack + 1;
                     return LangResult::SUCCESS;
                 }
+                fiber->frames.pop_back();
                 ObjFiber* resumingFiber = fiber->caller;
                 fiber->caller = NULL;
                 fiber = resumingFiber;
@@ -819,6 +819,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 // Store the result in the resuming fiber.
                 fiber->stackTop[-1] = result;
             } else {
+                fiber->frames.pop_back();
                 // Store the result of the block in the first slot, which is where the
                 // caller expects it.
                 stackStart[0] = result;
