@@ -35,6 +35,10 @@
 // Set this to trace each instruction as it's executed.
 #define DEBUG_TRACE_INSTRUCTIONS 0
 
+// Set this to true to print out during evaluation of the core library compilation.
+// This is useful for debugging the core library itself.
+#define DEBUG_CORE 0
+
 // These flags let you control some details of the interpreter's implementation.
 // Usually they trade-off a bit of portability for speed. They default to the
 // most efficient behavior.

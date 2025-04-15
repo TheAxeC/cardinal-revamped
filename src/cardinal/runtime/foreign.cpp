@@ -166,18 +166,17 @@ CRD_CODE LangResult Function::call() {
     LangResult result = this->vm->runInterpreter(handle);
     this->vm->fiber = current;
     if (handle->hasError()) {
-        handle->stackTop[-1] = handle->error;
-
-        handle->openUpvalues = NULL;
-        handle->caller = NULL;
-        handle->error = NULL_VAL;
-        handle->state = FiberState::FIBER_OTHER;
+        handle->returnArgument(OBJ_VAL(this->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, this->vm, handle->getError())));
+        handle->emptyUpvalues();
+        handle->resetCaller();
+        handle->clearError();
+        handle->setState(FiberState::FIBER_OTHER);
     }
     // handle->numFrames = 1;
     // CallFrame& frame = handle->frames.emplace_back();
-    handle->frames[0].ip = AS_CLOSURE(handle->stack[0])->getCode().data();
+    handle->getFrame(0).ip = AS_CLOSURE(handle->getStack()[0])->getCode().data();
     // The first slot always holds the closure.
-    handle->stackTop = handle->stack+1;
+    handle->setStackTop(handle->getStack()+1);
     return result;
 }
 
@@ -202,15 +201,15 @@ CRD_CODE void Function::pushSlot(ExternalValue* param) {
 }
 
 CRD_CODE ExternalValue Function::getResult() {
-    Handle* handle = this->vm->makeHandle(AS_FIBER(this->obj->value)->stackTop[0]);
+    Handle* handle = this->vm->makeHandle(AS_FIBER(this->obj->value)->getStackTop()[0]);
     return {handle, this->vm};
 }
 
 CRD_CODE double Function::getResultNum() {
-    return AS_NUM(AS_FIBER(this->obj->value)->stackTop[0]);
+    return AS_NUM(AS_FIBER(this->obj->value)->getStackTop()[0]);
 }
 
 CRD_CODE bool Function::getResultBool() {
-    return AS_NUM(AS_FIBER(this->obj->value)->stackTop[0]);
+    return AS_NUM(AS_FIBER(this->obj->value)->getStackTop()[0]);
 }
 } // namespace Cardinal

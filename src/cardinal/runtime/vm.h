@@ -178,7 +178,7 @@ public:
     // the other limitations foreign classes have.
     // If successful, returns `null`. Otherwise, returns a string for the runtime
     // error message.
-    Value validateSuperclass(Value name, Value superclassValue, int numFields);
+    std::string validateSuperclass(Value name, Value superclassValue, int numFields);
 
     // Creates a new class.
     // If [numFields] is -1, the class is a foreign class. The name and superclass
@@ -207,10 +207,10 @@ public:
         //     fiber->frameCapacity = max;
         // }
         // Grow the stack if needed.
-        int stackSize = (int)(fiber->stackTop - fiber->stack);
+        int stackSize = (int)(fiber->getStackTop() - fiber->getStack());
         int needed = stackSize + closure->getMaxSlots();
         fiber->ensureStack(this, needed);
-        fiber->appendCallFrame(this, closure, fiber->stackTop - numArgs);
+        fiber->appendCallFrame(this, closure, fiber->getStackTop() - numArgs);
     }
 
     // Returns the class of [value].
@@ -267,13 +267,8 @@ using Environment = Interpreter;
 class PrimitiveInterface {
 public:
     PrimitiveInterface(Interpreter* vm) : vm(vm) {}
-    Value setError(const char* msg) {
-        this->vm->fiber->error = OBJ_VAL(this->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, this->vm, msg, strlen(msg)));
-        this->status = false;
-        return NULL_VAL;
-    }
-    Value setErrorFormat(std::string mes) {
-        this->vm->fiber->error = OBJ_VAL(this->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, this->vm, mes));
+    Value setError(std::string msg) {
+        this->vm->fiber->setError(msg);
         this->status = false;
         return NULL_VAL;
     }

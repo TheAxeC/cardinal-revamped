@@ -11,14 +11,14 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
     // Bail if the host doesn't enable printing errors.
     if (vm->config.errorFn == nullptr) return;
     ObjFiber* fiber = vm->fiber;
-    if (IS_STRING(fiber->error)) {
-        vm->config.errorFn(LangResult::RUNTIME_ERROR, "", -1, AS_CSTRING(fiber->error));
+    if (fiber->hasError()) {
+        vm->config.errorFn(LangResult::RUNTIME_ERROR, "", -1, fiber->getError());
     } else {
         vm->config.errorFn(LangResult::RUNTIME_ERROR, "", -1, "[error object]");
     }
-    for (int i = fiber->frames.size() - 1; i >= 0; i--) {
-        CallFrame* frame = &fiber->frames[i];
-        ObjFn* fn = frame->closure->getFunction();
+    for (int i = fiber->getFrameCount() - 1; i >= 0; i--) {
+        CallFrame& frame = fiber->getFrame(i);
+        ObjFn* fn = frame.closure->getFunction();
         // Skip over stub functions for calling methods from the C API.
         if (fn->getModule() == nullptr) continue;
         // The built-in core module has no name. We explicitly omit it from stack
@@ -26,7 +26,7 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
         // detail of what part of the core module is written in C and what is Custom.
         if (fn->getModuleName() == "") continue;
         // -1 because IP has advanced past the instruction that it just executed.
-        int line = fn->getLine(frame->ip - fn->getCode().data() - 1);
+        int line = fn->getLine(frame.ip - fn->getCode().data() - 1);
         vm->config.errorFn(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->getName());
     }
 }
@@ -45,7 +45,7 @@ CRD_CODE void Debug::dumpObject(Obj* obj) {
         case ObjType::OBJ_MAP: std::cout << "[map " << obj << "]"; break;
         case ObjType::OBJ_MODULE: std::cout << "[module " << obj << "]"; break;
         case ObjType::OBJ_RANGE: std::cout << "[range " << obj << "]"; break;
-        case ObjType::OBJ_STRING: std::cout << ((ObjString*)obj)->value(); break;
+        case ObjType::OBJ_STRING: std::cout << "\"" << ((ObjString*)obj)->value() << "\""; break;
         case ObjType::OBJ_UPVALUE: std::cout << "[upvalue " << obj << "]"; break;
         default: std::cout << "[unknown object " << static_cast<int>(obj->type) << "]"; break;
     }
@@ -292,12 +292,12 @@ CRD_CODE void Debug::dumpStack(ObjFiber* fiber) {
     //     std::cout << " | ";
     // }
     // std::cout << std::endl;
-    for (int i = 0; i < fiber->frames.size(); i++) {
-        CallFrame* frame = &fiber->frames[i];
-        ObjFn* fn = frame->closure->getFunction();
+    for (int i = 0; i < fiber->getFrameCount(); i++) {
+        CallFrame& frame = fiber->getFrame(i);
+        ObjFn* fn = frame.closure->getFunction();
         std::cout << "  (frame " << i << " - " << fn->getName() << ") ";
-        Value* end = (i == fiber->frames.size() - 1) ? fiber->stackTop : fiber->frames[i + 1].stackStart;
-        for (Value* slot = frame->stackStart; slot < end; slot++) {
+        Value* end = (i == fiber->getFrameCount() - 1) ? fiber->getStackTop() : fiber->getFrame(i + 1).stackStart;
+        for (Value* slot = frame.stackStart; slot < end; slot++) {
             Debug::dumpValue(*slot);
             std::cout << " | ";
         }

@@ -216,36 +216,37 @@ CRD_CODE void CoreFunctionality::initialize_core_bool() {
 static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool isCall,
                     bool hasValue, const char* verb) {
     if (fiber->hasError()) {
-        return vm->setErrorFormat(std::string("Cannot ") + verb + " an aborted fiber.");
+        return vm->setError(std::string("Cannot ") + verb + " an aborted fiber.");
     }
     if (isCall) {
         // You can't call a called fiber, but you can transfer directly to it,
         // which is why this check is gated on `isCall`. This way, after resuming a
         // suspended fiber, it will run and then return to the fiber that called it
         // and so on.
-        if (fiber->caller != NULL) return vm->setError("Fiber has already been called.");
-        if (fiber->state == FiberState::FIBER_ROOT) return vm->setError("Cannot call root fiber.");
+        if (fiber->getCaller() != NULL) return vm->setError("Fiber has already been called.");
+        if (fiber->getState() == FiberState::FIBER_ROOT) return vm->setError("Cannot call root fiber.");
         // Remember who ran it.
-        fiber->caller = vm->vm->fiber;
+        fiber->setCaller(vm->vm->fiber);
     }
-    if (fiber->frames.size() == 0) {
-        return vm->setErrorFormat(std::string("Cannot ") + verb + " a finished fiber.");
+    if (fiber->getFrameCount() == 0) {
+        return vm->setError(std::string("Cannot ") + verb + " a finished fiber.");
     }
     // When the calling fiber resumes, we'll store the result of the call in its
     // stack. If the call has two arguments (the fiber and the value), we only
     // need one slot for the result, so discard the other slot now.
-    if (hasValue) vm->vm->fiber->stackTop--;
-    if (fiber->frames.size() == 1 &&
-        fiber->frames[0].ip == fiber->frames[0].closure->getCode().data()) {
+    if (hasValue) vm->vm->fiber->dropStack();
+    if (fiber->getFrameCount() == 1 &&
+        fiber->getFrame(0).ip == fiber->getFrame(0).closure->getCode().data()) {
         // The fiber is being started for the first time. If its function takes a
         // parameter, bind an argument to it.
-        if (fiber->frames[0].closure->getArity() == 1) {
-            fiber->stackTop[0] = hasValue ? args[1] : NULL_VAL;
-            fiber->stackTop++;
+        if (fiber->getFrame(0).closure->getArity() == 1) {
+            // fiber->stackTop[0] = hasValue ? args[1] : NULL_VAL;
+            // fiber->stackTop++;
+            fiber->pushStack(hasValue ? args[1] : NULL_VAL);
         }
     } else {
         // The fiber is being resumed, make yield() or transfer() return the result.
-        fiber->stackTop[-1] = hasValue ? args[1] : NULL_VAL;
+        fiber->returnValue(hasValue ? args[1] : NULL_VAL);
     }
     vm->vm->fiber = fiber;
     vm->status = false;
@@ -259,10 +260,14 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
         if (closure->getArity() > 1) {
             return meth->setError("Function cannot take more than one parameter.");
         }
-        return OBJ_VAL(ObjFiber::create(meth->vm, closure));
+        return OBJ_VAL(meth->vm->mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, meth->vm, closure));
     }},
     {"abort(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        meth->vm->fiber->error = args[1];
+        if IS_NULL(args[1]) {
+            return args[1];
+        }
+        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
+        meth->vm->fiber->setError(AS_CSTRING(args[1]));
         meth->status = IS_NULL(args[1]);
         // If the error is explicitly null, it's not really an abort.
         return args[1];
@@ -278,31 +283,31 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
     }},
     {"yield()", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjFiber* current = meth->vm->fiber;
-        meth->vm->fiber = current->caller;
+        meth->vm->fiber = current->getCaller();
         // Unhook this fiber from the one that called it.
-        current->caller = NULL;
-        current->state = FiberState::FIBER_OTHER;
+        current->resetCaller();
+        current->setState(FiberState::FIBER_OTHER);
         if (meth->vm->fiber != NULL) {
             // Make the caller's run method return null.
-            meth->vm->fiber->stackTop[-1] = NULL_VAL;
+            meth->vm->fiber->returnValue(NULL_VAL);
         }
         meth->status = false;
         return NULL_VAL;
     }},
     {"yield(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjFiber* current = meth->vm->fiber;
-        meth->vm->fiber = current->caller;
+        meth->vm->fiber = current->getCaller();
         // Unhook this fiber from the one that called it.
-        current->caller = NULL;
-        current->state = FiberState::FIBER_OTHER;
+        current->resetCaller();
+        current->setState(FiberState::FIBER_OTHER);
         if (meth->vm->fiber != NULL) {
             // Make the caller's run method return the argument passed to yield.
-            meth->vm->fiber->stackTop[-1] = args[1];
+            meth->vm->fiber->returnValue(args[1]);
             // When the yielding fiber resumes, we'll store the result of the yield
             // call in its stack. Since Fiber.yield(value) has two arguments (the Fiber
             // class and the value) and we only need one slot for the result, discard
             // the other slot now.
-            current->stackTop--;
+            current->dropStack();
         }
         meth->status = false;
         return NULL_VAL;
@@ -316,11 +321,14 @@ CRD_CODE primitiveMap fiberMethods[] = {
         return runFiber(meth, AS_FIBER(args[0]), args, true, true, "call");
     }},
     {"error", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return (AS_FIBER(args[0])->error);
+        if (AS_FIBER(args[0])->hasError()) {
+            return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, AS_FIBER(args[0])->getError()));
+        }
+        return NULL_VAL;
     }},
     {"isDone", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjFiber* runFiber = AS_FIBER(args[0]);
-        return BOOL_VAL(runFiber->frames.size() == 0 || runFiber->hasError());
+        return BOOL_VAL(runFiber->getFrameCount() == 0 || runFiber->hasError());
     }},
     {"transfer()", [](PrimitiveInterface* meth, Value* args) -> Value {
         return runFiber(meth, AS_FIBER(args[0]), args, false, false, "transfer to");
@@ -329,22 +337,23 @@ CRD_CODE primitiveMap fiberMethods[] = {
         return runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
     }},
     {"transferError(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
-        meth->vm->fiber->error = args[1];
+        meth->vm->fiber->setError(AS_CSTRING(args[1]));
         meth->status = false;
         return NULL_VAL;
     }},
     {"try()", [](PrimitiveInterface* meth, Value* args) -> Value {
         runFiber(meth, AS_FIBER(args[0]), args, true, false, "try");
         // If we're switching to a valid fiber to try, remember that we're trying it.
-        if (!meth->vm->fiber->hasError()) meth->vm->fiber->state = FiberState::FIBER_TRY;
+        if (!meth->vm->fiber->hasError()) meth->vm->fiber->setState(FiberState::FIBER_TRY);
         meth->status = false;
         return NULL_VAL;
     }},
     {"try(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         runFiber(meth, AS_FIBER(args[0]), args, true, true, "try");
         // If we're switching to a valid fiber to try, remember that we're trying it.
-        if (!meth->vm->fiber->hasError()) meth->vm->fiber->state = FiberState::FIBER_TRY;
+        if (!meth->vm->fiber->hasError()) meth->vm->fiber->setState(FiberState::FIBER_TRY);
         meth->status = false;
         return NULL_VAL;
     }}};
@@ -787,14 +796,12 @@ CRD_CODE primitiveMap numMethods[] = {
         if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
         double from = AS_NUM(args[0]);
         double to = AS_NUM(args[1]);
-        // return (OBJ_VAL(ObjRange::create(meth->vm, from, to, true)));
         return (OBJ_VAL(meth->vm->mem.create<ObjRange>(MemoryTag::OBJ_RANGE, meth->vm, from, to, true)));
     }},
     {"...(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
         double from = AS_NUM(args[0]);
         double to = AS_NUM(args[1]);
-        // return (OBJ_VAL(ObjRange::create(meth->vm, from, to, false)));
         return (OBJ_VAL(meth->vm->mem.create<ObjRange>(MemoryTag::OBJ_RANGE, meth->vm, from, to, false)));
     }},
     {"min(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -1180,7 +1187,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         // indirection before hitting the user's code. Any change to meta may require
         // this constant to be tweaked.
         ObjFiber* currentFiber = meth->vm->fiber;
-        ObjFn* fn = currentFiber->frames[currentFiber->frames.size() - 2].closure->getFunction();
+        ObjFn* fn = currentFiber->getFrame(currentFiber->getFrameCount() - 2).closure->getFunction();
         std::string& module = fn->getModuleName();
         ObjClosure* closure = meth->vm->compileSource(module.c_str(), AS_CSTRING(args[1]).c_str(), AS_BOOL(args[2]), AS_BOOL(args[3]));
         return (closure == nullptr) ? NULL_VAL : OBJ_VAL(closure);

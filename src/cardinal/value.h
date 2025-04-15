@@ -640,12 +640,68 @@ enum class FiberState {
     FIBER_OTHER,
 };
 
-struct ObjFiber {
-    Obj obj;
+class ObjFiber: public Obj {
+    friend class GarbageCollector;
+public:
+    // Creates a new fiber object that will invoke [closure].
+    ObjFiber(Interpreter* vm, ObjClosure* closure);
+
+    // Adds a new [CallFrame] to [fiber] invoking [closure] whose stack starts at
+    // [stackStart].
+    inline void appendCallFrame(Interpreter* vm, ObjClosure* closure, Value* stackStart) {
+        CallFrame& frame = this->frames.emplace_back();
+        frame.stackStart = stackStart;
+        frame.closure = closure;
+        frame.ip = closure->getCode().data();
+    }
+
+    // Ensures [fiber]'s stack has at least [needed] slots.
+    void ensureStack(Interpreter* vm, int needed);
+    inline Value* getStack() { return this->stack.data(); }
+
+    // Captures the local variable [local] into an [Upvalue]. If that local is
+    // already in an upvalue, the existing one will be used. (This is important to
+    // ensure that multiple closures closing over the same variable actually see
+    // the same variable.) Otherwise, it will create a new open upvalue and add it
+    // the fiber's list of upvalues.
+    ObjUpvalue* captureUpvalue(Interpreter* vm, Value* local);
+
+    // Closes any open upvalues that have been created for stack slots at [last]
+    // and above.
+    void closeUpvalues(Value* last);
+
+    inline void pushStack(Value val) { (*this->stackTop++ = val); }
+    inline Value* getStackTop() { return this->stackTop; }
+    inline void returnValue(Value stackTop) { this->stackTop[-1] = stackTop; }
+    inline Value peekValue(int index) { return *(this->stackTop - index); }
+    inline void dropStack() { this->stackTop--; }
+    inline void dropStack(int count) { this->stackTop -= count; }
+    inline Value popStack() { return *(--this->stackTop); }
+    inline void setStackTop(Value* stackTop) { this->stackTop = stackTop; }
+
+    inline int getFrameCount() const { return this->frames.size(); }
+    inline CallFrame& getFrame(int index) { return this->frames[index]; }
+    inline CallFrame& getTopFrame() { return this->frames.back(); }
+    inline void popFrame() { this->frames.pop_back(); }
+
+    inline std::string& getError() { return this->error; }
+    inline void setError(std::string error) { this->error = error; }
+    inline bool hasError() const { return !this->error.empty(); }
+    inline void clearError() { this->error = ""; }
+    inline void emptyUpvalues() { this->openUpvalues = nullptr; }
+
+    void resetCaller() { this->caller = nullptr; }
+    inline ObjFiber* getCaller() { return this->caller; }
+    inline void setCaller(ObjFiber* caller) { this->caller = caller; }
+    inline void returnArgument(Value value) { this->stackTop[-1] = value; }
+
+    inline void setState(FiberState state) { this->state = state; }
+    inline FiberState getState() const { return this->state; }
+private:
     // The stack of value slots. This is used for holding local variables and
     // temporaries while the fiber is executing. It is heap-allocated and grown
     // as needed.
-    Value* stack;
+    std::vector<Value> stack;
     // A pointer to one past the top-most value on the stack.
     Value* stackTop;
     // The number of allocated slots in the stack array.
@@ -659,45 +715,11 @@ struct ObjFiber {
     ObjUpvalue* openUpvalues;
     // The fiber that ran this one. If this fiber is yielded, control will resume
     // to this one. May be `NULL`.
-    struct ObjFiber* caller;
+    ObjFiber* caller;
     // If the fiber failed because of a runtime error, this will contain the
     // error object. Otherwise, it will be null.
-    Value error;
+    std::string error = "";
     FiberState state;
-
-    // Creates a new fiber object that will invoke [closure].
-    static ObjFiber* create(Interpreter* vm, ObjClosure* closure);
-
-    // Adds a new [CallFrame] to [fiber] invoking [closure] whose stack starts at
-    // [stackStart].
-    inline void appendCallFrame(Interpreter* vm, ObjClosure* closure, Value* stackStart) {
-        CallFrame& frame = this->frames.emplace_back();
-        frame.stackStart = stackStart;
-        frame.closure = closure;
-        frame.ip = closure->getCode().data();
-    }
-
-    // Ensures [fiber]'s stack has at least [needed] slots.
-    void ensureStack(Interpreter* vm, int needed);
-
-    // Captures the local variable [local] into an [Upvalue]. If that local is
-    // already in an upvalue, the existing one will be used. (This is important to
-    // ensure that multiple closures closing over the same variable actually see
-    // the same variable.) Otherwise, it will create a new open upvalue and add it
-    // the fiber's list of upvalues.
-    ObjUpvalue* captureUpvalue(Interpreter* vm, Value* local);
-
-    // Closes any open upvalues that have been created for stack slots at [last]
-    // and above.
-    void closeUpvalues(Value* last);
-
-    inline bool hasError() const {
-        return !IS_NULL(this->error);
-    }
-
-    inline void pushStack(Value val) {
-        (*this->stackTop++ = val);
-    }
 
     // The number of call frames initially allocated when a fiber is created. Making
     // this smaller makes fibers use less memory (at first) but spends more time

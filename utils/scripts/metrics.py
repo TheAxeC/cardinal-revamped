@@ -21,7 +21,7 @@ CUSTOM_FORMAT_LINE = "{0:<15}  {1:>7}  {2:>7}  {3:>7}  {4:>7}  {5:>7}  {6:>7}"
 
 TODO_RECURSIVE_DICT = False
 
-CUSTOM_EXTENSIONS = (".crd", ".wren", ".lua", ".py")
+CUSTOM_EXTENSIONS = (".crd", ".wren", ".lua", ".py", ".cmake")
 CPP_EXTENSIONS = ("c", "cpp", "h") #, "inc")
 
 def c_metrics(label, directories, todos = None, recursive = True):

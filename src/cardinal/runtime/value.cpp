@@ -413,61 +413,55 @@ CRD_CODE ObjClosure::ObjClosure(Interpreter* vm, ObjFn* fn): m_fn(fn) {
  **********************************************************
 */
 
-CRD_CODE ObjFiber* ObjFiber::create(Interpreter* vm, ObjClosure* closure) {
+CRD_CODE ObjFiber::ObjFiber(Interpreter* vm, ObjClosure* closure) {
     // Allocate the arrays before the fiber in case it triggers a GC.
     // CallFrame* frames = vm->allocateArray<CallFrame>(ObjFiber::INITIAL_CALL_FRAMES);
     // Add one slot for the unused implicit receiver slot that the compiler
     // assumes all functions have.
-    int stackCapacity = closure == NULL ? 1
-                            : powerOf2Ceil(closure->getMaxSlots() + 1);
-    Value* stack = vm->allocateArray<Value>(stackCapacity);
-    ObjFiber* fiber = vm->allocate<ObjFiber>();
-    fiber->obj.init(vm, ObjType::OBJ_FIBER, vm->fiberClass);
-    fiber->stack = stack;
-    fiber->stackTop = fiber->stack;
-    fiber->stackCapacity = stackCapacity;
+    int stackCapacity = closure == NULL ? 1 : powerOf2Ceil(closure->getMaxSlots() + 1);
+    this->init(vm, ObjType::OBJ_FIBER, vm->fiberClass);
+    this->stack.resize(stackCapacity, NULL_VAL);
+    this->stackTop = this->stack.data();
+    this->stackCapacity = stackCapacity;
     // fiber->frames = frames;
     // fiber->frameCapacity = ObjFiber::INITIAL_CALL_FRAMES;
     // fiber->numFrames = 0;
-    fiber->openUpvalues = NULL;
-    fiber->caller = NULL;
-    fiber->error = NULL_VAL;
-    fiber->state = FiberState::FIBER_OTHER;
+    this->openUpvalues = NULL;
+    this->caller = NULL;
+    this->error = "";
+    this->state = FiberState::FIBER_OTHER;
     if (closure != NULL) {
         // Initialize the first call frame.
-        fiber->appendCallFrame(vm, closure, fiber->stack);
+        this->appendCallFrame(vm, closure, this->stack.data());
         // The first slot always holds the closure.
-        fiber->stackTop[0] = OBJ_VAL(closure);
-        fiber->stackTop++;
+        this->stackTop[0] = OBJ_VAL(closure);
+        this->stackTop++;
     }
-    return fiber;
 }
 
 CRD_CODE void ObjFiber::ensureStack(Interpreter* vm, int needed) {
     if (this->stackCapacity >= needed) return;
     int capacity = powerOf2Ceil(needed);
-    Value* oldStack = this->stack;
-    this->stack = (Value*)vm->reallocate(this->stack,
-                                        sizeof(Value) * this->stackCapacity,
-                                        sizeof(Value) * capacity);
+    Value* oldStack = this->stack.data();
+    this->stack.resize(capacity, NULL_VAL);
     this->stackCapacity = capacity;
     // If the reallocation moves the stack, then we need to recalculate every
     // pointer that points into the old stack to into the same relative distance
     // in the new stack. We have to be a little careful about how these are
     // calculated because pointer subtraction is only well-defined within a
     // single array, hence the slightly redundant-looking arithmetic below.
-    if (this->stack != oldStack) {
+    if (this->stack.data() != oldStack) {
         // Stack pointer for each call frame.
         for (CallFrame& frame : this->frames) {
-            frame.stackStart = this->stack + (frame.stackStart - oldStack);
+            frame.stackStart = this->stack.data() + (frame.stackStart - oldStack);
         }
         // Open upvalues.
         for (ObjUpvalue* upvalue = this->openUpvalues;
             upvalue != NULL;
             upvalue = upvalue->next()) {
-            upvalue->updateValue(this->stack + (upvalue->value() - oldStack));
+            upvalue->updateValue(this->stack.data() + (upvalue->value() - oldStack));
         }
-        this->stackTop = this->stack + (this->stackTop - oldStack);
+        this->stackTop = this->stack.data() + (this->stackTop - oldStack);
     }
 }
 

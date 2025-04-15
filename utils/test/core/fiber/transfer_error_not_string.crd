@@ -1,5 +1,5 @@
 var A = Fiber.new {
-  B.transferError(123)
+  B.transferError(123) // expect runtime error: Argument must be a string.
 }
 
 var B = Fiber.new {
@@ -7,4 +7,4 @@ var B = Fiber.new {
 }
 
 B.try()
-System.print(B.error) // expect: 123
+System.print(B.error)
