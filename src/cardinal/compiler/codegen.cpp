@@ -9,19 +9,6 @@
 
 namespace Cardinal {
 
-// Returns the number of bytes for the arguments to the instruction 
-// at [ip] in [fn]'s bytecode.
-CRD_CODE extern int getByteCountForArguments(const std::vector<u8>& bytecode, std::vector<Value>& constants, int ip) {
-    int byteCnt = opcodeInfos[bytecode[ip]].argCount;
-    if (byteCnt < 0) {
-        int constant = (bytecode[ip + 1] << 8) | bytecode[ip + 2];
-        ObjFn* loadedFn = AS_FN(constants[constant]);
-        // There are two bytes for the constant, then two for each upvalue.
-        byteCnt = 2 + (loadedFn->getNumUpvalues() * 2);
-    }
-    return byteCnt;
-};
-
 CRD_CODE const int CodeGenerator::s_MAX_LOCALS = 256;
 
 CRD_CODE const int CodeGenerator::s_MAX_VARIABLE_NAME = 64;
@@ -140,7 +127,7 @@ CRD_CODE void CodeGenerator::replacePlaceholderJump(int i) {
         }
         else {
             // Skip this instruction and its arguments.
-            i += 1 + getByteCountForArguments(this->m_fn->getCode(), this->m_fn->getConstants(), i);
+            i += 1 + this->m_fn->getByteCountForArguments(i);
         }
     }
 }

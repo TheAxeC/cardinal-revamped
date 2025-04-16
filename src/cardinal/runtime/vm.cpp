@@ -148,7 +148,7 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
         method.as.closure = AS_CLOSURE(methodValue);
         method.type = MethodType::METHOD_BLOCK;
         // Patch up the bytecode now that we know the superclass.
-        Compiler::bindMethodCode(classObj, method.as.closure->getFunction());
+        method.as.closure->getFunction()->bindMethodCode(classObj);
         
     }
     classObj->bindMethod(*this->env, symbol, method);
@@ -239,42 +239,15 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     Value* stackStart;
     u8* ip;
     ObjFn* fn;
-    // These macros are designed to only be invoked within this function.
-    #define PEEK() (*(fiber->getStackTop() - 1))
-    #define PEEK2() (*(fiber->getStackTop() - 2))
-    #define READ_BYTE() (*ip++)
-    #define READ_SHORT() (ip += 2, (u16)((ip[-2] << 8) | ip[-1]))
-    // Use this before a CallFrame is pushed to store the local variables back
-    // into the current one.
-    #define STORE_FRAME() frame->ip = ip
-    // Use this after a CallFrame has been pushed or popped to refresh the local
-    // variables.
-    #define LOAD_FRAME()                                  \
-        do {                                              \
-            frame = &fiber->getTopFrame(); \
-            stackStart = frame->stackStart;               \
-            ip = frame->ip;                               \
-            fn = frame->closure->getFunction();                      \
-        } while (false)
-    // Terminates the current fiber with error string [error]. If another calling
-    // fiber is willing to catch the error, transfers control to it, otherwise
-    // exits the interpreter.
-    #define RUNTIME_ERROR()                                          \
-        do {                                                         \
-            STORE_FRAME();                                           \
-            this->runtimeError();                                        \
-            if (this->fiber == nullptr) return LangResult::RUNTIME_ERROR; \
-            fiber = this->fiber;                                       \
-            LOAD_FRAME();                                            \
-            DISPATCH();                                              \
-        } while (false)
+    Opcode instruction;
+
     #if DEBUG_TRACE_INSTRUCTIONS
         // Prints the stack and instruction before each instruction is executed.
-        #define DEBUG_TRACE_INSTRUCTIONS_CODE()                            \
-            do {                                                           \
-                if (this->initialised) Debug::dumpStack(fiber);                                   \
-                if (this->initialised) Debug::dumpInstruction(this, fn, (int)(ip - fn->getCode().data())); \
-            } while (false)
+        auto debugTraceInstructions = [&fiber, this, &ip, &fn]() {
+            Debug::dumpStack(fiber);
+            Debug::dumpInstruction(this->env, fn, (int)(ip - fn->getCode().data()));
+        };
+        #define DEBUG_TRACE_INSTRUCTIONS_CODE() debugTraceInstructions();
     #else
         #define DEBUG_TRACE_INSTRUCTIONS_CODE() \
             do {                                \
@@ -361,23 +334,53 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         };
         #define INTERPRET_LOOP DISPATCH();
         #define CASE_CODE(name) GOTO_##name
-        #define DISPATCH()                                            \
-            do {                                                      \
-                DEBUG_TRACE_INSTRUCTIONS_CODE();                      \
-                goto* dispatchTable[(u8)(instruction = (Opcode)READ_BYTE())]; \
-            } while (false)
+        #define DISPATCH() {\
+            DEBUG_TRACE_INSTRUCTIONS_CODE();\
+            goto* dispatchTable[static_cast<u8>(instruction = (Opcode)readByte())];\
+            }
     #else
         #define INTERPRET_LOOP               \
             loop:                            \
             DEBUG_TRACE_INSTRUCTIONS_CODE(); \
-            switch (instruction = (Opcode)READ_BYTE())
-
+            switch (instruction = (Opcode)readByte())
         #define CASE_CODE(name) case Opcode::name
         #define DISPATCH() goto loop
     #endif
-    LOAD_FRAME();
-    Opcode instruction;
+
+    auto readByte = [&ip]() -> u8 { return *ip++; };
+    auto readShort = [&ip]() -> u16 {
+        ip += 2;
+        return (u16)((ip[-2] << 8) | ip[-1]);
+    };
+
+    auto storeFrame = [&frame, &ip]() {
+        frame->ip = ip;
+    };
+
+    auto loadFrame = [&frame, &fiber, &stackStart, &ip, &fn]() {
+        frame = &fiber->getTopFrame();
+        stackStart = frame->stackStart;
+        ip = frame->ip;
+        fn = frame->closure->getFunction();
+    };
+
+    auto runtimeError = [&]() {
+        storeFrame();
+        this->runtimeError();
+        if (this->fiber == nullptr) return false;
+        fiber = this->fiber;
+        loadFrame();
+        return true;
+    };      
+
+    loadFrame();
     INTERPRET_LOOP {
+        CASE_CODE(CONSTANT) : 
+            fiber->pushStack(fn->getConstant(readShort()));
+            DISPATCH();
+        CASE_CODE(NIL) : fiber->pushStack(NULL_VAL); DISPATCH();
+        CASE_CODE(FALSE) : fiber->pushStack(FALSE_VAL); DISPATCH();
+        CASE_CODE(TRUE) : fiber->pushStack(TRUE_VAL); DISPATCH();
         CASE_CODE(LOAD_LOCAL_0): 
         CASE_CODE(LOAD_LOCAL_1) : 
         CASE_CODE(LOAD_LOCAL_2) : 
@@ -390,10 +393,28 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             fiber->pushStack(stackStart[(u8)instruction - (u8)Opcode::LOAD_LOCAL_0]);
             DISPATCH();
         CASE_CODE(LOAD_LOCAL) : 
-            fiber->pushStack(stackStart[READ_BYTE()]);
+            fiber->pushStack(stackStart[readByte()]);
+            DISPATCH();
+        CASE_CODE(STORE_LOCAL) : 
+            stackStart[readByte()] = fiber->peekValue(1);
+            DISPATCH();
+        
+        CASE_CODE(LOAD_UPVALUE) : {
+            fiber->pushStack(*frame->closure->getUpvalue(readByte())->value());
+            DISPATCH();
+        }
+        CASE_CODE(STORE_UPVALUE) : {
+            *frame->closure->getUpvalue(readByte())->value() = fiber->peekValue(1);
+            DISPATCH();
+        }
+        CASE_CODE(LOAD_MODULE_VAR) : 
+            fiber->pushStack(fn->getModule()->getVariable(readShort()));
+            DISPATCH();
+        CASE_CODE(STORE_MODULE_VAR) : 
+            fn->getModule()->getVariable(readShort()) = fiber->peekValue(1);
             DISPATCH();
         CASE_CODE(LOAD_FIELD_THIS) : {
-            u8 field = READ_BYTE();
+            u8 field = readByte();
             Value receiver = stackStart[0];
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
             ObjInstance* instance = AS_INSTANCE(receiver);
@@ -401,16 +422,34 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             fiber->pushStack((*instance)[field]);
             DISPATCH();
         }
+        CASE_CODE(STORE_FIELD_THIS) : {
+            u8 field = readByte();
+            Value receiver = stackStart[0];
+            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
+            ObjInstance* instance = AS_INSTANCE(receiver);
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
+            (*instance)[field] = fiber->peekValue(1);
+            DISPATCH();
+        }
+        CASE_CODE(LOAD_FIELD) : {
+            u8 field = readByte();
+            Value receiver = fiber->popStack();
+            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
+            ObjInstance* instance = AS_INSTANCE(receiver);
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
+            fiber->pushStack((*instance)[field]);
+            DISPATCH();
+        }
+        CASE_CODE(STORE_FIELD) : {
+            u8 field = readByte();
+            Value receiver = fiber->popStack();
+            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
+            ObjInstance* instance = AS_INSTANCE(receiver);
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
+            (*instance)[field] = fiber->peekValue(1);
+            DISPATCH();
+        }
         CASE_CODE(POP) :  fiber->dropStack(); DISPATCH();
-        CASE_CODE(NIL) : fiber->pushStack(NULL_VAL); DISPATCH();
-        CASE_CODE(FALSE) : fiber->pushStack(FALSE_VAL); DISPATCH();
-        CASE_CODE(TRUE) : fiber->pushStack(TRUE_VAL); DISPATCH();
-        CASE_CODE(STORE_LOCAL) : 
-            stackStart[READ_BYTE()] = PEEK();
-            DISPATCH();
-        CASE_CODE(CONSTANT) : 
-            fiber->pushStack(fn->getConstant(READ_SHORT()));
-            DISPATCH();
         {
             // The opcodes for doing method and superclass calls share a lot of code.
             // However, doing an if() test in the middle of the instruction sequence
@@ -442,7 +481,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             CASE_CODE(CALL_15) : 
             CASE_CODE(CALL_16) :  // Add one for the implicit receiver argument.
                 numArgs = (u8)instruction - (u8)Opcode::CALL_0 + 1;
-                symbol = READ_SHORT();
+                symbol = readShort();
                 // The receiver is the first argument.
                 args = fiber->getStackTop() - numArgs;
                 classObj = this->env->getClass(args[0]);
@@ -465,18 +504,19 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             CASE_CODE(SUPER_15) : 
             CASE_CODE(SUPER_16) :  // Add one for the implicit receiver argument.
                 numArgs = (u8) instruction - (u8)Opcode::SUPER_0 + 1;
-                symbol = READ_SHORT();
+                symbol = readShort();
                 // The receiver is the first argument.
                 args = fiber->getStackTop() - numArgs;
                 // The superclass is stored in a constant.
-                classObj = AS_CLASS(fn->getConstant(READ_SHORT()));
+                classObj = AS_CLASS(fn->getConstant(readShort()));
                 goto completeCall;
             completeCall:
                 // If the class's method table doesn't include the symbol, bail.
                 if (symbol >= classObj->getMethodCount() ||
                     (method = &classObj->getMethod(symbol))->type == MethodType::METHOD_NONE) {
                     this->fiber->setError(std::format("{} does not implement '{}'.", classObj->getName(), this->env->getMethodName(symbol)));
-                    RUNTIME_ERROR();
+                    if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                    DISPATCH();
                 }
                 switch (method->type) {
                     case MethodType::METHOD_PRIMITIVE: {
@@ -489,13 +529,16 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                             fiber->dropStack(numArgs - 1);
                         } else {
                             // An error, fiber switch, or call frame change occurred.
-                            STORE_FRAME();
+                            storeFrame();
                             // If we don't have a fiber to switch to, stop interpreting.
                             fiber = res.fiber;
                             this->fiber = fiber;
                             if (fiber == NULL) return LangResult::SUCCESS;
-                            if (fiber->hasError()) RUNTIME_ERROR();
-                            LOAD_FRAME();
+                            if (fiber->hasError()) {
+                                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                                DISPATCH();
+                            }
+                            loadFrame();
                         }
                         break;
                     }
@@ -506,14 +549,14 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         // count.
                         if (numArgs - 1 < AS_CLOSURE(args[0])->getArity()) {
                             this->fiber->setError("Function expects more arguments.");
-                            RUNTIME_ERROR();
+                            if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                             break;
                         }
-                        STORE_FRAME();
+                        storeFrame();
                         PrimitiveInterface res(this->env, this->fiber);
                         res.writeFn = this->env->getWriteFn();
                         method->as.primitive(&res, args);
-                        LOAD_FRAME();
+                        loadFrame();
                         break;
                     }
                     case MethodType::METHOD_FOREIGN: {
@@ -522,13 +565,13 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         // Discard the stack slots for the arguments and temporaries but leave one
                         // for the result.
                         fiber->dropStack(numArgs - 1);
-                        if (fiber->hasError()) RUNTIME_ERROR();
+                        if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
                         break;
                     }
                     case MethodType::METHOD_BLOCK:
-                        STORE_FRAME();
+                        storeFrame();
                         fiber->callFunction((ObjClosure*)method->as.closure, numArgs);
-                        LOAD_FRAME();
+                        loadFrame();
                         break;
                     case MethodType::METHOD_NONE:
                         UNREACHABLE();
@@ -536,67 +579,26 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             }
             DISPATCH();
         }
-        CASE_CODE(LOAD_UPVALUE) : {
-            fiber->pushStack(*frame->closure->getUpvalue(READ_BYTE())->value());
-            DISPATCH();
-        }
-        CASE_CODE(STORE_UPVALUE) : {
-            *frame->closure->getUpvalue(READ_BYTE())->value() = PEEK();
-            DISPATCH();
-        }
-        CASE_CODE(LOAD_MODULE_VAR) : 
-            fiber->pushStack(fn->getModule()->getVariable(READ_SHORT()));
-            DISPATCH();
-        CASE_CODE(STORE_MODULE_VAR) : 
-            fn->getModule()->getVariable(READ_SHORT()) = PEEK();
-            DISPATCH();
-        CASE_CODE(STORE_FIELD_THIS) : {
-            u8 field = READ_BYTE();
-            Value receiver = stackStart[0];
-            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
-            (*instance)[field] = PEEK();
-            DISPATCH();
-        }
-        CASE_CODE(LOAD_FIELD) : {
-            u8 field = READ_BYTE();
-            Value receiver = fiber->popStack();
-            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
-            fiber->pushStack((*instance)[field]);
-            DISPATCH();
-        }
-        CASE_CODE(STORE_FIELD) : {
-            u8 field = READ_BYTE();
-            Value receiver = fiber->popStack();
-            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = AS_INSTANCE(receiver);
-            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
-            (*instance)[field] = PEEK();
-            DISPATCH();
-        }
         CASE_CODE(JUMP) : {
-            u16 offset = READ_SHORT();
+            u16 offset = readShort();
             ip += offset;
             DISPATCH();
         }
         CASE_CODE(LOOP) : {
             // Jump back to the top of the loop.
-            u16 offset = READ_SHORT();
+            u16 offset = readShort();
             ip -= offset;
             DISPATCH();
         }
         CASE_CODE(JUMP_IF) : {
-            u16 offset = READ_SHORT();
+            u16 offset = readShort();
             Value condition = fiber->popStack();
             if (ValueUtils::isFalsyValue(condition)) ip += offset;
             DISPATCH();
         }
         CASE_CODE(AND) : {
-            u16 offset = READ_SHORT();
-            Value condition = PEEK();
+            u16 offset = readShort();
+            Value condition = fiber->peekValue(1);
             if (ValueUtils::isFalsyValue(condition)) {
                 // Short-circuit the right hand side.
                 ip += offset;
@@ -607,8 +609,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         }
         CASE_CODE(OR) : {
-            u16 offset = READ_SHORT();
-            Value condition = PEEK();
+            u16 offset = readShort();
+            Value condition = fiber->peekValue(1);
             if (ValueUtils::isFalsyValue(condition)) {
                 // Discard the condition and evaluate the right hand side.
                 fiber->dropStack();
@@ -652,28 +654,19 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 // result).
                 fiber->setStackTop(frame->stackStart + 1);
             }
-            LOAD_FRAME();
+            loadFrame();
             DISPATCH();
         }
-        CASE_CODE(CONSTRUCT) : 
-            ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
-            stackStart[0] = OBJ_VAL(this->env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->env, AS_CLASS(stackStart[0])));
-            DISPATCH();
-        CASE_CODE(FOREIGN_CONSTRUCT) : 
-            ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
-            this->createForeign(stackStart);
-            if (fiber->hasError()) RUNTIME_ERROR();
-            DISPATCH();
         CASE_CODE(CLOSURE) : {
             // Create the closure and push it on the stack before creating upvalues
             // so that it doesn't get collected.
-            ObjFn* function = AS_FN(fn->getConstant(READ_SHORT()));
+            ObjFn* function = AS_FN(fn->getConstant(readShort()));
             ObjClosure* closure = this->env->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this->env, function);
             fiber->pushStack(OBJ_VAL(closure));
             // Capture upvalues, if any.
             for (int i = 0; i < function->getNumUpvalues(); i++) {
-                u8 isLocal = READ_BYTE();
-                u8 index = READ_BYTE();
+                u8 isLocal = readByte();
+                u8 index = readByte();
                 if (isLocal) {
                     // Make an new upvalue to close over the parent's local variable.
                     closure->setUpvalue(i, fiber->captureUpvalue(*this->env, frame->stackStart + index));
@@ -684,25 +677,36 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             }
             DISPATCH();
         }
+        CASE_CODE(CONSTRUCT) : 
+            ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
+            stackStart[0] = OBJ_VAL(this->env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->env, AS_CLASS(stackStart[0])));
+            DISPATCH();
+        CASE_CODE(FOREIGN_CONSTRUCT) : 
+            ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
+            this->createForeign(stackStart);
+            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
+            DISPATCH();
         CASE_CODE(CLASS) : {
-            this->createClass(READ_BYTE(), NULL);
-            if (fiber->hasError()) RUNTIME_ERROR();
+            this->createClass(readByte(), NULL);
+            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
             DISPATCH();
         }
         CASE_CODE(FOREIGN_CLASS) : {
             this->createClass(-1, fn->getModule());
-            if (fiber->hasError()) RUNTIME_ERROR();
+            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
             DISPATCH();
         }
         CASE_CODE(METHOD_INSTANCE) : 
         CASE_CODE(METHOD_STATIC) : {
-            u16 symbol = READ_SHORT();
-            ObjClass* classObj = AS_CLASS(PEEK());
-            Value method = PEEK2();
+            u16 symbol = readShort();
+            ObjClass* classObj = AS_CLASS(fiber->peekValue(1));
+            Value method = fiber->peekValue(2);
             this->bindMethod((u8)instruction, symbol, fn->getModule(), classObj, method);
-            if (fiber->hasError()) RUNTIME_ERROR();
-            fiber->dropStack();
-            fiber->dropStack();
+            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
+            if (!fiber->hasError()) {
+                fiber->dropStack();
+                fiber->dropStack();
+            }
             DISPATCH();
         }
         CASE_CODE(END_MODULE) : {
@@ -715,23 +719,26 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             // value. It will be popped after this fiber is resumed. Store the
             // imported module's closure in the slot in case a GC happens when
             // invoking the closure.
-            fiber->pushStack(this->importModule(fn->getConstant(READ_SHORT())));
-            if (fiber->hasError()) RUNTIME_ERROR();
+            fiber->pushStack(this->importModule(fn->getConstant(readShort())));
+            if (fiber->hasError()) {
+                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                DISPATCH();
+            }
             // If we get a closure, call it to execute the module body.
-            if (IS_CLOSURE(PEEK())) {
-                STORE_FRAME();
-                ObjClosure* closure = AS_CLOSURE(PEEK());
+            if (IS_CLOSURE(fiber->peekValue(1))) {
+                storeFrame();
+                ObjClosure* closure = AS_CLOSURE(fiber->peekValue(1));
                 fiber->callFunction(closure, 1);
-                LOAD_FRAME();
+                loadFrame();
             } else {
                 // The module has already been loaded. Remember it so we can import
                 // variables from it if needed.
-                this->lastModule = AS_MODULE(PEEK());
+                this->lastModule = AS_MODULE(fiber->peekValue(1));
             }
             DISPATCH();
         }
         CASE_CODE(IMPORT_VARIABLE) : {
-            Value variable = fn->getConstant(READ_SHORT());
+            Value variable = fn->getConstant(readShort());
             ASSERT(this->lastModule != NULL, "Should have already imported module.");
             ObjString* variableStr = AS_STRING(variable);
             u32 variableEntry = this->lastModule->getVariableSymbol(variableStr->value());
@@ -740,8 +747,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 fiber->pushStack(this->lastModule->getVariable(variableEntry));
             } else {
                 this->fiber->setError("Could not find a variable named '" + variableStr->value() + "' in module '" + this->lastModule->getName() + "'.");
-                RUNTIME_ERROR();
-                fiber->pushStack(NULL_VAL);
+                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                DISPATCH();
             }
             DISPATCH();
         }
@@ -754,7 +761,5 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     // or a runtime error.
     UNREACHABLE();
     return LangResult::RUNTIME_ERROR;
-    #undef READ_BYTE
-    #undef READ_SHORT
 }
 }  // namespace Cardinal

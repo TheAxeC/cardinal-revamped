@@ -402,6 +402,70 @@ CRD_CODE ObjFn::ObjFn(Environment& env, ObjModule* module, int maxSlots): m_modu
     this->init(env, ObjType::OBJ_FN, env.getBaseClass(ObjType::OBJ_FN));
 }
 
+// Returns the number of bytes for the arguments to the instruction 
+// at [ip] in [fn]'s bytecode.
+CRD_CODE int ObjFn::getByteCountForArguments(int ip) {
+    int byteCnt = opcodeInfos[this->m_code[ip]].argCount;
+    if (byteCnt < 0) {
+        int constant = (this->m_code[ip + 1] << 8) | this->m_code[ip + 2];
+        ObjFn* loadedFn = AS_FN(this->m_constants[constant]);
+        // There are two bytes for the constant, then two for each upvalue.
+        byteCnt = 2 + (loadedFn->getNumUpvalues() * 2);
+    }
+    return byteCnt;
+};
+
+CRD_CODE void ObjFn::bindMethodCode(ObjClass* classObj) {
+    int ip = 0;
+    int constant = 0;
+    for (;;) {
+        Opcode instruction = (Opcode)this->getByte(ip);
+        switch (instruction) {
+            case Opcode::LOAD_FIELD:
+            case Opcode::STORE_FIELD:
+            case Opcode::LOAD_FIELD_THIS:
+            case Opcode::STORE_FIELD_THIS:
+                // Shift this class's fields down past the inherited ones. We don't
+                // check for overflow here because we'll see if the number of fields
+                // overflows when the subclass is created.
+                this->addByte(ip + 1, classObj->getSuperclass()->getNumFields());
+                break;
+            case Opcode::SUPER_0:
+            case Opcode::SUPER_1:
+            case Opcode::SUPER_2:
+            case Opcode::SUPER_3:
+            case Opcode::SUPER_4:
+            case Opcode::SUPER_5:
+            case Opcode::SUPER_6:
+            case Opcode::SUPER_7:
+            case Opcode::SUPER_8:
+            case Opcode::SUPER_9:
+            case Opcode::SUPER_10:
+            case Opcode::SUPER_11:
+            case Opcode::SUPER_12:
+            case Opcode::SUPER_13:
+            case Opcode::SUPER_14:
+            case Opcode::SUPER_15:
+            case Opcode::SUPER_16:
+                // Fill in the constant slot with a reference to the superclass.
+                constant = (this->getByte(ip + 3) << 8) | this->getByte(ip + 4);
+                this->getConstant(constant) = OBJ_VAL(classObj->getSuperclass());
+                break;
+            case Opcode::CLOSURE:
+                // Bind the nested closure too.
+                constant = (this->getByte(ip + 1) << 8) | this->getByte(ip + 2);
+                AS_FN(this->getConstant(constant))->bindMethodCode(classObj);
+                break;
+            case Opcode::END:
+                return;
+            default:
+                // Other instructions are unaffected, so just skip over them.
+                break;
+        }
+        ip += 1 + this->getByteCountForArguments(ip);
+    }
+}
+
 /**********************************************************
  * OBJCLOSURE
  **********************************************************
