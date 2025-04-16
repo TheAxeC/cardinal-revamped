@@ -93,7 +93,7 @@ u32 hashValue(Value value) {
 #if NAN_TAGGING
     if (IS_OBJ(value)) return hashObject(AS_OBJ(value));
     // Hash the raw bits of the unboxed value.
-    return hashBits(value);
+    return hashBits(value.asBits());
 #else
     switch (value.type) {
         case VAL_FALSE: return 0;

@@ -593,13 +593,13 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(JUMP_IF) : {
             u16 offset = readShort();
             Value condition = fiber->popStack();
-            if (ValueUtils::isFalsyValue(condition)) ip += offset;
+            if (condition.isFalsy()) ip += offset;
             DISPATCH();
         }
         CASE_CODE(AND) : {
             u16 offset = readShort();
             Value condition = fiber->peekValue(1);
-            if (ValueUtils::isFalsyValue(condition)) {
+            if (condition.isFalsy()) {
                 // Short-circuit the right hand side.
                 ip += offset;
             } else {
@@ -611,7 +611,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(OR) : {
             u16 offset = readShort();
             Value condition = fiber->peekValue(1);
-            if (ValueUtils::isFalsyValue(condition)) {
+            if (condition.isFalsy()) {
                 // Discard the condition and evaluate the right hand side.
                 fiber->dropStack();
             } else {

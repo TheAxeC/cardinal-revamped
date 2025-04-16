@@ -105,9 +105,112 @@ namespace Cardinal {
 
 struct Obj;
 
-#if NAN_TAGGING
+enum class ValueType {
+    TAG_NAN = 0,
+    TAG_NIL = 1,
+    TAG_FALSE = 2,
+    TAG_TRUE = 3,
+    TAG_UNDEFINED = 4,
+    TAG_NUM = 5,
+    TAG_OBJ = 6,
+    TAG_MASK = 7
+};
 
-typedef u64 Value;
+// A Value is a tagged 64-bit value that can hold any value in the language.
+class Value {
+private:
+#if NAN_TAGGING
+    u64 m_value;
+#else
+    ValueType type;
+    union {
+        double num;
+        Obj* obj;
+    } as;
+#endif
+public:
+#if NAN_TAGGING
+    // A mask that selects the sign bit.
+    #define SIGN_BIT ((u64)1 << 63)
+    // The bits that must be set to indicate a quiet NaN.
+    #define QNAN ((u64)0x7ffc000000000000)
+
+    // Singleton values.
+    #define NIL_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_NIL)))
+    #define FALSE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_FALSE)))
+    #define TRUE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_TRUE)))
+    #define UNDEFINED_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_UNDEFINED)))
+
+    // static const Value Nil;
+    // static const Value False;
+    // static const Value True;
+
+    // Value(Obj* obj) : m_value((u64)obj | QNAN | SIGN_BIT) {}
+    // Value(double num) : m_value(*(u64*)&num) {}
+    Value(u64 value) : m_value(value) {}
+    Value() : m_value(NIL_VAL) {}
+    // Value(const Value& other) : m_value(other.m_value) {}
+    Value(bool boolean) : m_value(boolean ? TRUE_VAL : FALSE_VAL) {}
+
+    static Value Nil() { return Value(); }
+    static Value False() { return Value(false); }
+    static Value True() { return Value(true); }
+    static Value Undefined() { return Value(UNDEFINED_VAL); }
+
+    // double asNum() const { return *(double*)&m_value; }
+    inline Obj* asObj() const { return reinterpret_cast<Obj*>(m_value & ~(SIGN_BIT | QNAN)); }
+    inline bool asBool() const { return m_value == TRUE_VAL; }
+    inline bool isObj() const { return (m_value & (QNAN | SIGN_BIT)) == (QNAN | SIGN_BIT); }
+    inline bool isFalse() const { return m_value == FALSE_VAL; }
+    // bool isTrue() const { return m_value == TRUE_VAL; }
+    // bool isBool() const { return m_value == TRUE_VAL || m_value == FALSE_VAL; }
+    inline bool isNil() const { return m_value == NIL_VAL; }
+    inline bool isNum() const { return (m_value & QNAN) != QNAN; }
+    inline bool isUndefined() const { return m_value == UNDEFINED_VAL; }
+    inline ValueType getType() const { 
+        if (isNum()) return ValueType::TAG_NUM;
+        if (isObj()) return ValueType::TAG_OBJ;
+        return static_cast<ValueType>(m_value & static_cast<u64>(ValueType::TAG_MASK)); 
+    }
+
+    inline u64 asBits() const { return m_value; }
+
+    #undef SIGN_BIT
+    #undef QNAN
+    #undef NIL_VAL
+    #undef FALSE_VAL
+    #undef TRUE_VAL
+    #undef UNDEFINED_VAL
+#else
+    Value(Obj* obj) : type(ValueType::TAG_OBJ), as{.obj = obj} {}
+    Value(double num) : type(ValueType::TAG_NUM), as{.num = num} {}
+    Value() : type(ValueType::TAG_NIL), as{.num = 0} {}
+    Value(const Value& other) : type(other.type), as(other.as) {}
+    Value(bool boolean) : type(boolean ? ValueType::TAG_TRUE : ValueType::TAG_FALSE), as{.num = 0} {}
+
+    double asNum() const { return as.num; }
+    Obj* asObj() const { return as.obj; }
+    bool asBool() const { return type == ValueType::TAG_TRUE; }
+    bool isObj() const { return type == ValueType::TAG_OBJ; }
+    bool isFalse() const { return type == ValueType::TAG_FALSE; }
+    bool isTrue() const { return type == ValueType::TAG_TRUE; }
+    bool isBool() const { return type == ValueType::TAG_TRUE || type == ValueType::TAG_FALSE; }
+    bool isNull() const { return type == ValueType::TAG_NIL; }
+    bool isNum() const { return type == ValueType::TAG_NUM; }
+    bool isUndefined() const { return type == ValueType::TAG_UNDEFINED; }
+    ValueType getType() const { return type; }
+#endif
+    inline bool isFalsy() { return this->isFalse() || this->isNil(); }
+    bool operator==(const Value&) const = default;
+};
+
+#if NAN_TAGGING
+    // The idea of this is to ensure that the Value type is 8 bytes. This is
+    // necessary for the NaN tagging to work.
+    static_assert(sizeof(Value) == 8, "Value must be 8 bytes");
+#endif
+
+#if NAN_TAGGING
 
 // A mask that selects the sign bit.
 #define SIGN_BIT ((u64)1 << 63)
@@ -116,14 +219,14 @@ typedef u64 Value;
 #define QNAN ((u64)0x7ffc000000000000)
 
 // If the NaN bits are set, it's not a number.
-#define IS_NUM(value) (((value) & QNAN) != QNAN)
+#define IS_NUM(value) (value.isNum())
 
 // An object pointer is a NaN with a set sign bit.
-#define IS_OBJ(value) (((value) & (QNAN | SIGN_BIT)) == (QNAN | SIGN_BIT))
+#define IS_OBJ(value) (value.isObj())
 
-#define IS_FALSE(value) ((value) == FALSE_VAL)
-#define IS_NULL(value) ((value) == NULL_VAL)
-#define IS_UNDEFINED(value) ((value) == UNDEFINED_VAL)
+#define IS_FALSE(value) (value.isFalse())
+#define IS_NULL(value) (value.isNil())
+#define IS_UNDEFINED(value) (value.isUndefined())
 
 // Masks out the tag bits used to identify the singleton value.
 #define MASK_TAG (7)
@@ -139,19 +242,19 @@ typedef u64 Value;
 #define TAG_UNUSED4 (7)
 
 // Value -> 0 or 1.
-#define AS_BOOL(value) ((value) == TRUE_VAL)
+#define AS_BOOL(value) (value.asBool())
 
 // Value -> Obj*.
-#define AS_OBJ(value) ((Obj*)(uptr)((value) & ~(SIGN_BIT | QNAN)))
+#define AS_OBJ(value) (value.asObj())
 
 // Singleton values.
-#define NULL_VAL ((Value)(u64)(QNAN | TAG_NULL))
-#define FALSE_VAL ((Value)(u64)(QNAN | TAG_FALSE))
-#define TRUE_VAL ((Value)(u64)(QNAN | TAG_TRUE))
-#define UNDEFINED_VAL ((Value)(u64)(QNAN | TAG_UNDEFINED))
+#define NULL_VAL (Value::Nil())
+#define FALSE_VAL (Value::False())
+#define TRUE_VAL (Value::True())
+#define UNDEFINED_VAL (Value::Undefined())
 
 // Gets the singleton type tag for a Value (which must be a singleton).
-#define GET_TAG(value) ((int)((value) & MASK_TAG))
+#define GET_TAG(value) (static_cast<u64>(value.getType()))
 
 #else
 
@@ -264,7 +367,7 @@ public:
     // Interprets [value] as a [double].
     static inline double valueToNum(Value value) {
     #if NAN_TAGGING
-        return ValueUtils::doubleFromBits(value);
+        return ValueUtils::doubleFromBits(value.asBits());
     #else
         return value.as.num;
     #endif
