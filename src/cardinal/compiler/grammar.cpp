@@ -805,7 +805,7 @@ CRD_CODE void ClassDefinition::compile() {
     this->m_emit.pushScope();
     ClassInfo classInfo;
     classInfo.isForeign = m_isForeign;
-    classInfo.name = AS_CSTRING(obj);
+    classInfo.name = obj.as<ObjString>()->value();
     // Set up a symbol table for the class's fields. We'll initially compile
     // them to slots starting at zero. When the method is bound to the class, the
     // bytecode will be adjusted by [bindMethod] to take inherited fields

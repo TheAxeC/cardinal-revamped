@@ -45,6 +45,5 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 ## Refactoring
 
-* encapsulate value
 * Debug within Obj / Default (memory)
 * algebraic effect handler with multishot continuations (Ocaml or lisp like with type)

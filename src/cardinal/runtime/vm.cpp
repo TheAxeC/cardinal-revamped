@@ -82,23 +82,23 @@ CRD_CODE ForeignInterface VirtualMachine::getForeignInterface() {
 CRD_CODE std::string Interpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
     // Make sure the superclass is a class.
     if (!superclassValue.is<ObjType::CLASS>()) {
-        return std::format("Class '{}' cannot inherit from a non-class object.", AS_STRING(name)->value());
+        return std::format("Class '{}' cannot inherit from a non-class object.", name.as<ObjString>()->value());
     }
     // Make sure it doesn't inherit from a sealed built-in type. Primitive methods
     // on these classes assume the instance is one of the other Obj___ types and
     // will fail horribly if it's actually an ObjInstance.
-    ObjClass* superclass = AS_CLASS(superclassValue);
+    ObjClass* superclass = superclassValue.as<ObjClass>();
     if (this->m_env->isBuiltin(superclass)) {
-        return std::format("Class '{}' cannot inherit from built-in class '{}'.", AS_STRING(name)->value(), superclass->getName());
+        return std::format("Class '{}' cannot inherit from built-in class '{}'.", name.as<ObjString>()->value(), superclass->getName());
     }
     if (superclass->getNumFields() == -1) {
-        return std::format("Class '{}' cannot inherit from foreign class '{}'.", AS_STRING(name)->value(), superclass->getName());
+        return std::format("Class '{}' cannot inherit from foreign class '{}'.", name.as<ObjString>()->value(), superclass->getName());
     }
     if (numFields == -1 && superclass->getNumFields() > 0) {
-        return std::format("Foreign class '{}' may not inherit from a class with fields.", AS_STRING(name)->value());
+        return std::format("Foreign class '{}' may not inherit from a class with fields.", name.as<ObjString>()->value());
     }
     if (superclass->getNumFields() + numFields > ObjClass::MAX_FIELDS) {
-        return std::format("Class '{}' may not have more than 255 fields, including inherited ones.", AS_STRING(name)->value());
+        return std::format("Class '{}' may not have more than 255 fields, including inherited ones.", name.as<ObjString>()->value());
     }
     return "";
 }
@@ -141,11 +141,11 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
             method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
         if (method.type != MethodType::FOREIGN || method.as.foreign == nullptr) {
-            this->m_fiber->setError("Could not find foreign method '" + AS_CSTRING(methodValue) + "' for class "+classObj->getName()+" in module '"+module->getName()+"'.");
+            this->m_fiber->setError("Could not find foreign method '" + methodValue.as<ObjString>()->value() + "' for class "+classObj->getName()+" in module '"+module->getName()+"'.");
             return;
         }
     } else {
-        method.as.closure = AS_CLOSURE(methodValue);
+        method.as.closure = methodValue.as<ObjClosure>();
         method.type = MethodType::BLOCK;
         // Patch up the bytecode now that we know the superclass.
         method.as.closure->getFunction()->bindMethodCode(classObj);
@@ -163,8 +163,8 @@ CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
     this->m_fiber->dropStack();
     this->m_fiber->setError(this->validateSuperclass(name, superclass, numFields));
     if (this->m_fiber->hasError()) return;
-    std::string nameStr = AS_STRING(name)->value();
-    ObjClass* classObj = ObjClass::create(*this->m_env, AS_CLASS(superclass), numFields, nameStr);
+    std::string nameStr = name.as<ObjString>()->value();
+    ObjClass* classObj = ObjClass::create(*this->m_env, superclass.as<ObjClass>(), numFields, nameStr);
     this->m_fiber->returnValue(Value(classObj));
     if (numFields == -1) {
         ForeignClassData* cls = module->getForeignClass(*this->m_env, classObj->getName());
@@ -174,7 +174,7 @@ CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
 }
 
 CRD_CODE void Interpreter::createForeign(Value* stack) {
-    ObjClass* classObj = AS_CLASS(stack[0]);
+    ObjClass* classObj = stack[0].as<ObjClass>();
     ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
     int symbol = this->m_env->findMethodName("<allocate>");
     ASSERT(symbol != -1, "Should have defined <allocate> symbol.");
@@ -192,9 +192,9 @@ CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->m_fiber;
     ObjFn* fn = fiber->getTopFrame().closure->getFunction();
     std::string& importer = fn->getModuleName();
-    std::string resolved = this->m_env->resolveModule(importer.c_str(), AS_CSTRING(name).c_str());
+    std::string resolved = this->m_env->resolveModule(importer.c_str(), name.as<ObjString>()->value().c_str());
     // If they resolved to the exact same string, we don't need to copy it.
-    if (resolved == AS_CSTRING(name)) return name;
+    if (resolved == name.as<ObjString>()->value()) return name;
     // Copy the string into a String object.
     return Value(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, resolved));
 }
@@ -206,16 +206,15 @@ CRD_CODE Value Interpreter::importModule(Value name) {
     if (existingMod != nullptr) return Value(existingMod);
     this->m_env->pushRoot(name.asObj());
     bool error = false;
-    std::string source = this->m_env->loadModule(AS_CSTRING(name).c_str(), error);
+    std::string source = this->m_env->loadModule(name.as<ObjString>()->value().c_str(), error);
     if (error) {
-        this->m_fiber->setError(std::format("Could not load module '{}'.", AS_CSTRING(name)));
+        this->m_fiber->setError(std::format("Could not load module '{}'.", name.as<ObjString>()->value()));
         this->m_env->popRoot();  // name.
         return Value::Nil();
     }
     ObjClosure* moduleClosure = this->m_env->compileInModule(name, source.c_str(), false, true);
-    // this->config.moduleLoader->onComplete(AS_CSTRING(name));
     if (moduleClosure == nullptr) {
-        this->m_fiber->setError(std::format("Could not compile module '{}'.", AS_CSTRING(name)));
+        this->m_fiber->setError(std::format("Could not compile module '{}'.", name.as<ObjString>()->value()));
         this->m_env->popRoot();  // name.
         return Value::Nil();
     }
@@ -417,7 +416,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             u8 field = readByte();
             Value receiver = stackStart[0];
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = AS_INSTANCE(receiver);
+            ObjInstance* instance = receiver.as<ObjInstance>();
             ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
             fiber->pushStack((*instance)[field]);
             DISPATCH();
@@ -426,7 +425,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             u8 field = readByte();
             Value receiver = stackStart[0];
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = AS_INSTANCE(receiver);
+            ObjInstance* instance = receiver.as<ObjInstance>();
             ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
             (*instance)[field] = fiber->peekValue(1);
             DISPATCH();
@@ -435,7 +434,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             u8 field = readByte();
             Value receiver = fiber->popStack();
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = AS_INSTANCE(receiver);
+            ObjInstance* instance = receiver.as<ObjInstance>();
             ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
             fiber->pushStack((*instance)[field]);
             DISPATCH();
@@ -444,7 +443,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             u8 field = readByte();
             Value receiver = fiber->popStack();
             ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = AS_INSTANCE(receiver);
+            ObjInstance* instance = receiver.as<ObjInstance>();
             ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
             (*instance)[field] = fiber->peekValue(1);
             DISPATCH();
@@ -508,7 +507,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 // The receiver is the first argument.
                 args = fiber->getStackTop() - numArgs;
                 // The superclass is stored in a constant.
-                classObj = AS_CLASS(fn->getConstant(readShort()));
+                classObj = fn->getConstant(readShort()).as<ObjClass>();
                 goto completeCall;
             completeCall:
                 // If the class's method table doesn't include the symbol, bail.
@@ -543,11 +542,11 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         break;
                     }
                     case MethodType::FUNCTION_CALL: {
-                        ASSERT(IS_CLOSURE(args[0]), "Receiver must be a closure.");
+                        ASSERT(args[0].is<ObjType::CLOSURE>(), "Receiver must be a closure.");
                         // We only care about missing arguments, not extras. The "- 1" is because
                         // numArgs includes the receiver, the function itself, which we don't want to
                         // count.
-                        if (numArgs - 1 < AS_CLOSURE(args[0])->getArity()) {
+                        if (numArgs - 1 < args[0].as<ObjClosure>()->getArity()) {
                             this->m_fiber->setError("Function expects more arguments.");
                             if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                             break;
@@ -660,7 +659,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(CLOSURE) : {
             // Create the closure and push it on the stack before creating upvalues
             // so that it doesn't get collected.
-            ObjFn* function = AS_FN(fn->getConstant(readShort()));
+            ObjFn* function = fn->getConstant(readShort()).as<ObjFn>();
             ObjClosure* closure = this->m_env->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this->m_env, function);
             fiber->pushStack(Value(closure));
             // Capture upvalues, if any.
@@ -679,7 +678,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         }
         CASE_CODE(CONSTRUCT) : 
             ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
-            stackStart[0] = Value(this->m_env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->m_env, AS_CLASS(stackStart[0])));
+            stackStart[0] = Value(this->m_env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->m_env, stackStart[0].as<ObjClass>()));
             DISPATCH();
         CASE_CODE(FOREIGN_CONSTRUCT) : 
             ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
@@ -699,7 +698,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(METHOD_INSTANCE) : 
         CASE_CODE(METHOD_STATIC) : {
             u16 symbol = readShort();
-            ObjClass* classObj = AS_CLASS(fiber->peekValue(1));
+            ObjClass* classObj = fiber->peekValue(1).as<ObjClass>();
             Value method = fiber->peekValue(2);
             this->bindMethod((u8)instruction, symbol, fn->getModule(), classObj, method);
             if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
@@ -727,20 +726,20 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             // If we get a closure, call it to execute the module body.
             if (fiber->peekValue(1).is<ObjType::CLOSURE>()) {
                 storeFrame();
-                ObjClosure* closure = AS_CLOSURE(fiber->peekValue(1));
+                ObjClosure* closure = fiber->peekValue(1).as<ObjClosure>();
                 fiber->callFunction(closure, 1);
                 loadFrame();
             } else {
                 // The module has already been loaded. Remember it so we can import
                 // variables from it if needed.
-                this->m_lastModule = AS_MODULE(fiber->peekValue(1));
+                this->m_lastModule = fiber->peekValue(1).as<ObjModule>();
             }
             DISPATCH();
         }
         CASE_CODE(IMPORT_VARIABLE) : {
             Value variable = fn->getConstant(readShort());
             ASSERT(this->m_lastModule != NULL, "Should have already imported module.");
-            ObjString* variableStr = AS_STRING(variable);
+            ObjString* variableStr = variable.as<ObjString>();
             u32 variableEntry = this->m_lastModule->getVariableSymbol(variableStr->value());
             // It's a runtime error if the imported variable does not exist.
             if (variableEntry != u32_max) {

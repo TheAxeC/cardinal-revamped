@@ -266,23 +266,6 @@ public:
     static_assert(sizeof(Value) == 8, "Value must be 8 bytes");
 #endif
 
-// These macros cast a Value to one of the specific object types. These do *not*
-// perform any validation, so must only be used after the Value has been
-// ensured to be the right type.
-#define AS_CLASS(value) ((ObjClass*)value.asObj())        // ObjClass*
-#define AS_CLOSURE(value) ((ObjClosure*)value.asObj())    // ObjClosure*
-#define AS_FIBER(v) ((ObjFiber*)v.asObj())                // ObjFiber*
-#define AS_FN(value) ((ObjFn*)value.asObj())              // ObjFn*
-#define AS_FOREIGN(v) ((ObjForeign*)v.asObj())            // ObjForeign*
-#define AS_INSTANCE(value) ((ObjInstance*)value.asObj())  // ObjInstance*
-#define AS_LIST(value) ((ObjList*)value.asObj())          // ObjList*
-#define AS_MAP(value) ((ObjMap*)value.asObj())            // ObjMap*
-#define AS_MODULE(value) ((ObjModule*)value.asObj())      // ObjModule*
-#define AS_NUM(value) (value.asNum())             // double
-#define AS_RANGE(v) ((ObjRange*)v.asObj())                // ObjRange*
-#define AS_STRING(v) ((ObjString*)v.asObj())              // ObjString*
-#define AS_CSTRING(v) (AS_STRING(v)->value())               // const char*
-
 /**********************************************************
  * OBJSTRING
  **********************************************************

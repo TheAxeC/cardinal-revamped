@@ -48,7 +48,7 @@ CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool is
             this->m_parser->seePrevious().type = TokenType::NAME;
             this->m_parser->seePrevious().start = this->m_emit.getModule()->getVariableName(i).c_str();
             this->m_parser->seePrevious().length = this->m_emit.getModule()->getVariableName(i).length();
-            this->m_parser->seePrevious().line = (int) AS_NUM(this->m_emit.getModule()->getVariable(i));
+            this->m_parser->seePrevious().line = (int) this->m_emit.getModule()->getVariable(i).asNum();
             this->m_parser->parseError("Variable is used but not defined.");
         }
     }

@@ -350,7 +350,7 @@ CRD_CODE int ObjModule::defineVariable(Environment& env, const char* name, size_
     } else if (this->m_variables[symbol].isNum()) {
         // An implicitly declared variable's value will always be a number.
         // Now we have a real definition.
-        if (line) *line = (int)AS_NUM(this->m_variables[symbol]);
+        if (line) *line = (int) this->m_variables[symbol].asNum();
         this->m_variables[symbol] = value;
         // If this was a localname we want to error if it was
         // referenced before this definition.
@@ -400,7 +400,7 @@ CRD_CODE int ObjFn::getByteCountForArguments(int ip) {
     int byteCnt = opcodeInfos[this->m_code[ip]].argCount;
     if (byteCnt < 0) {
         int constant = (this->m_code[ip + 1] << 8) | this->m_code[ip + 2];
-        ObjFn* loadedFn = AS_FN(this->m_constants[constant]);
+        ObjFn* loadedFn = this->m_constants[constant].as<ObjFn>();
         // There are two bytes for the constant, then two for each upvalue.
         byteCnt = 2 + (loadedFn->getNumUpvalues() * 2);
     }
@@ -446,7 +446,7 @@ CRD_CODE void ObjFn::bindMethodCode(ObjClass* classObj) {
             case Opcode::CLOSURE:
                 // Bind the nested closure too.
                 constant = (this->getByte(ip + 1) << 8) | this->getByte(ip + 2);
-                AS_FN(this->getConstant(constant))->bindMethodCode(classObj);
+                this->getConstant(constant).as<ObjFn>()->bindMethodCode(classObj);
                 break;
             case Opcode::END:
                 return;
@@ -869,7 +869,7 @@ CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source
 CRD_CODE ObjModule* Environment::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
-        module = this->m_mem.create<ObjModule>(MemoryTag::OBJ_MODULE, *this, AS_STRING(name)->value());
+        module = this->m_mem.create<ObjModule>(MemoryTag::OBJ_MODULE, *this, name.as<ObjString>()->value());
         // It's possible for the set below to resize the modules map,
         // and trigger a GC while doing so. When this happens it will collect
         // the module we've just created. Once in the map it is safe.

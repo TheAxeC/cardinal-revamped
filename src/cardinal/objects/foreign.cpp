@@ -60,7 +60,7 @@ CRD_CODE ExternalValue MethodHandler::getVariable(const char* module, const char
 }
 
 CRD_CODE double MethodHandler::getSlotNum(int slot) {
-    return AS_NUM(this->args->args[slot]);
+    return this->args->args[slot].asNum();
 }
 
 CRD_CODE bool MethodHandler::getSlotBool(int slot) {
@@ -92,7 +92,7 @@ CRD_CODE void MethodHandler::setReturn(ExternalValue* param) {
 }
 
 CRD_CODE ExternalValue MethodHandler::initForeign(int size) {
-    ObjClass* classObj = AS_CLASS(this->args->args[0]);
+    ObjClass* classObj = this->args->args[0].as<ObjClass>();
     ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
     ObjForeign* foreign = this->env->create<ObjForeign>(MemoryTag::OBJ_FOREIGN, *this->env, classObj, size);
     return {this->env->makeHandle(Value(foreign)), this->env};
@@ -118,16 +118,16 @@ CRD_CODE bool ExternalValue::getBool() {
 }
 
 CRD_CODE const char* ExternalValue::getBytes(int* length) {
-    *length = AS_STRING(this->obj->value)->length();
-    return AS_CSTRING(this->obj->value).c_str();
+    *length = this->obj->value.as<ObjString>()->length();
+    return this->obj->value.as<ObjString>()->value().c_str();
 }
 
 CRD_CODE double ExternalValue::getNum() {
-    return AS_NUM(this->obj->value);
+    return this->obj->value.asNum();
 }
 
 CRD_CODE void* ExternalValue::getForeign() {
-    return AS_FOREIGN(this->obj->value)->getData();
+    return this->obj->value.as<ObjForeign>()->getData();
 }
 
 CRD_CODE void ExternalValue::makeList(int size) {
@@ -149,7 +149,7 @@ CRD_CODE Function::Function(Environment* env, Handle* val) {
 }
 
 CRD_CODE LangResult Function::call() {
-    ObjFiber* handle = AS_FIBER(this->obj->value);
+    ObjFiber* handle = this->obj->value.as<ObjFiber>();
     LangResult result = this->env->runFiber(handle);
     if (handle->hasError()) {
         handle->returnArgument(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, handle->getError())));
@@ -160,42 +160,42 @@ CRD_CODE LangResult Function::call() {
     }
     // handle->numFrames = 1;
     // CallFrame& frame = handle->frames.emplace_back();
-    handle->getFrame(0).ip = AS_CLOSURE(handle->getStack()[0])->getCode().data();
+    handle->getFrame(0).ip = handle->getStack()[0].as<ObjClosure>()->getCode().data();
     // The first slot always holds the closure.
     handle->setStackTop(handle->getStack()+1);
     return result;
 }
 
 CRD_CODE void Function::pushSlot(double param) {
-    AS_FIBER(this->obj->value)->pushStack(Value(param));
+    this->obj->value.as<ObjFiber>()->pushStack(Value(param));
 }
 
 CRD_CODE void Function::pushSlot(bool param) {
-    AS_FIBER(this->obj->value)->pushStack(Value(param));
+    this->obj->value.as<ObjFiber>()->pushStack(Value(param));
 }
 
 CRD_CODE void Function::pushSlot() {
-    AS_FIBER(this->obj->value)->pushStack(Value::Nil());
+    this->obj->value.as<ObjFiber>()->pushStack(Value::Nil());
 }
 
 CRD_CODE void Function::pushSlot(const char* bytes, int length) {
-    AS_FIBER(this->obj->value)->pushStack(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, bytes, length)));
+    this->obj->value.as<ObjFiber>()->pushStack(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, bytes, length)));
 }
 
 CRD_CODE void Function::pushSlot(ExternalValue* param) {
-    AS_FIBER(this->obj->value)->pushStack(param->obj->value);
+    this->obj->value.as<ObjFiber>()->pushStack(param->obj->value);
 }
 
 CRD_CODE ExternalValue Function::getResult() {
-    Handle* handle = this->env->makeHandle(AS_FIBER(this->obj->value)->getStackTop()[0]);
+    Handle* handle = this->env->makeHandle(this->obj->value.as<ObjFiber>()->getStackTop()[0]);
     return {handle, this->env};
 }
 
 CRD_CODE double Function::getResultNum() {
-    return AS_NUM(AS_FIBER(this->obj->value)->getStackTop()[0]);
+    return this->obj->value.as<ObjFiber>()->getStackTop()[0].asNum();
 }
 
 CRD_CODE bool Function::getResultBool() {
-    return AS_NUM(AS_FIBER(this->obj->value)->getStackTop()[0]);
+    return this->obj->value.as<ObjFiber>()->getStackTop()[0].asBool();
 }
 } // namespace Cardinal

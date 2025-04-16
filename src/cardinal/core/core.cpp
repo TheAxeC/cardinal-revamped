@@ -56,7 +56,7 @@ CRD_CODE void CoreFunctionality::registerPrimitiveFunc(ObjClass* cls, const char
 }
 
 CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
-    ObjClass* newcls = AS_CLASS(this->m_coreModule->findVariable(*m_env, name)); 
+    ObjClass* newcls = this->m_coreModule->findVariable(*m_env, name).as<ObjClass>(); 
     for (int i=0;i<metaFuncs.length;i++) 
         this->registerPrimitiveFunc(newcls->classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
     for (int i=0;i<funcs.length;i++) 
@@ -87,10 +87,10 @@ CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, const char*
 
 CRD_CODE primitiveMap classMethods[] = {
     {"name", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, AS_CLASS(args[0])->getName()));
+         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, args[0].as<ObjClass>()->getName()));
      }},
     {"supertype", [](PrimitiveInterface* meth, Value* args) -> Value {
-         ObjClass* classObj = AS_CLASS(args[0]);
+         ObjClass* classObj = args[0].as<ObjClass>();
 
          // Object has no superclass.
          if (classObj->getSuperclass() == NULL) return Value::Nil();
@@ -98,7 +98,7 @@ CRD_CODE primitiveMap classMethods[] = {
          return Value(classObj->getSuperclass());
      }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, AS_CLASS(args[0])->getName()));
+         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, args[0].as<ObjClass>()->getName()));
      }}
 };
 
@@ -130,7 +130,7 @@ CRD_CODE primitiveMap objectMethods[] = {
              return meth->setError("Right operand must be a class.");
          }
          ObjClass* classObj = meth->env->getClass(args[0]);
-         ObjClass* baseClassObj = AS_CLASS(args[1]);
+         ObjClass* baseClassObj = args[1].as<ObjClass>();
          // Walk the superclass chain looking for the class.
          do {
              if (baseClassObj == classObj) return Value(true);
@@ -259,7 +259,7 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
 CRD_CODE primitiveMap fiberMetaMethods[] = {
     {"new(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Argument")) return Value::Nil();
-        ObjClosure* closure = AS_CLOSURE(args[1]);
+        ObjClosure* closure = args[1].as<ObjClosure>();
         if (closure->getArity() > 1) {
             return meth->setError("Function cannot take more than one parameter.");
         }
@@ -268,7 +268,7 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
     {"abort(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (args[1].isNil()) return args[1];
         if (!Validation::validateString(meth, args[1], "Argument")) return Value::Nil();
-        meth->fiber->setError(AS_CSTRING(args[1]));
+        meth->fiber->setError(args[1].as<ObjString>()->value());
         meth->status = args[1].isNil();
         // If the error is explicitly null, it's not really an abort.
         return args[1];
@@ -316,43 +316,43 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
 
 CRD_CODE primitiveMap fiberMethods[] = {
     {"call()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return runFiber(meth, AS_FIBER(args[0]), args, true, false, "call");
+        return runFiber(meth, args[0].as<ObjFiber>(), args, true, false, "call");
     }},
     {"call(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return runFiber(meth, AS_FIBER(args[0]), args, true, true, "call");
+        return runFiber(meth, args[0].as<ObjFiber>(), args, true, true, "call");
     }},
     {"error", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (AS_FIBER(args[0])->hasError()) {
-            return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, AS_FIBER(args[0])->getError()));
+        if (args[0].as<ObjFiber>()->hasError()) {
+            return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, args[0].as<ObjFiber>()->getError()));
         }
         return Value::Nil();
     }},
     {"isDone", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjFiber* runFiber = AS_FIBER(args[0]);
+        ObjFiber* runFiber = args[0].as<ObjFiber>();
         return Value(runFiber->getFrameCount() == 0 || runFiber->hasError());
     }},
     {"transfer()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return runFiber(meth, AS_FIBER(args[0]), args, false, false, "transfer to");
+        return runFiber(meth, args[0].as<ObjFiber>(), args, false, false, "transfer to");
     }},
     {"transfer(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
+        return runFiber(meth, args[0].as<ObjFiber>(), args, false, true, "transfer to");
     }},
     {"transferError(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return Value::Nil();
-        runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
-        meth->fiber->setError(AS_CSTRING(args[1]));
+        runFiber(meth, args[0].as<ObjFiber>(), args, false, true, "transfer to");
+        meth->fiber->setError(args[1].as<ObjString>()->value());
         meth->status = false;
         return Value::Nil();
     }},
     {"try()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        runFiber(meth, AS_FIBER(args[0]), args, true, false, "try");
+        runFiber(meth, args[0].as<ObjFiber>(), args, true, false, "try");
         // If we're switching to a valid fiber to try, remember that we're trying it.
         if (!meth->fiber->hasError()) meth->fiber->setState(FiberState::TRY);
         meth->status = false;
         return Value::Nil();
     }},
     {"try(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        runFiber(meth, AS_FIBER(args[0]), args, true, true, "try");
+        runFiber(meth, args[0].as<ObjFiber>(), args, true, true, "try");
         // If we're switching to a valid fiber to try, remember that we're trying it.
         if (!meth->fiber->hasError()) meth->fiber->setState(FiberState::TRY);
         meth->status = false;
@@ -378,7 +378,7 @@ CRD_CODE void CoreFunctionality::initialize_core_fiber() {
 
 static Value call_fn(PrimitiveInterface* meth, Value* args, int numArgs) {
     // +1 to include the function itself.
-    meth->fiber->callFunction(AS_CLOSURE(args[0]), numArgs + 1);
+    meth->fiber->callFunction(args[0].as<ObjClosure>(), numArgs + 1);
     meth->status = false;
     return Value::Nil();
 }
@@ -411,7 +411,7 @@ CRD_CODE primitiveMap fnMetaMethods[] = {
 
 CRD_CODE primitiveMap fnMethods[] = {
     {"arity", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)AS_CLOSURE(args[0])->getArity());
+        return Value((double)args[0].as<ObjClosure>()->getArity());
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "<fn>"));
@@ -442,8 +442,8 @@ CRD_CODE primitiveMap listMetaMethods[] = {
     // Creates a new list of size args[1], with all elements initialized to args[2].
     {"filled(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateInt(meth, args[1], "Size")) return Value::Nil();
-        if (AS_NUM(args[1]) < 0) return meth->setError("Size cannot be negative.");
-        u32 size = (u32)AS_NUM(args[1]);
+        if (args[1].asNum() < 0) return meth->setError("Size cannot be negative.");
+        u32 size = (u32)args[1].asNum();
         ObjList* list = meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, size);
         for (u32 i = 0; i < size; i++) {
             list->append(args[2]);
@@ -456,36 +456,33 @@ CRD_CODE primitiveMap listMetaMethods[] = {
 
 CRD_CODE primitiveMap listMethods[] = {
     {"add(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        AS_LIST(args[0])->append(args[1]);
+        args[0].as<ObjList>()->append(args[1]);
         return (args[1]);
     }},
     // Adds an element to the list and then returns the list itself. This is called
     // by the compiler when compiling list literals instead of using add() to
     // minimize stack churn.
     {"addCore_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        // AS_LIST(args[0])->elements.write(*meth->env, args[1]);
-        AS_LIST(args[0])->append(args[1]);
-        // Return the list.
+        args[0].as<ObjList>()->append(args[1]);
         return (args[0]);
     }},
     {"clear()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        AS_LIST(args[0])->clear();
+        args[0].as<ObjList>()->clear();
         return Value::Nil();
     }},
     {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)AS_LIST(args[0])->count());
+        return Value((double)args[0].as<ObjList>()->count());
     }},
     {"insert(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
+        ObjList* list = args[0].as<ObjList>();
         // count + 1 here so you can "insert" at the very end.
-        u32 index = Validation::validateIndex(meth, args[1], list->count() + 1,
-                                            "Index");
+        u32 index = Validation::validateIndex(meth, args[1], list->count() + 1, "Index");
         if (index == u32_max) return Value::Nil();
         list->insert(args[2], index);
         return (args[2]);
     }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
+        ObjList* list = args[0].as<ObjList>();
         // If we're starting the iteration, return the first index.
         if (args[1].isNil()) {
             if (list->count() == 0) return Value::False();
@@ -493,35 +490,35 @@ CRD_CODE primitiveMap listMethods[] = {
         }
         if (!Validation::validateInt(meth, args[1], "Iterator")) return Value::Nil();
         // Stop if we're out of bounds.
-        double index = AS_NUM(args[1]);
+        double index = args[1].asNum();
         if (index < 0 || index >= list->count() - 1) return Value::False();
         // Otherwise, move to the next index.
         return Value((double)index + 1);
     }},
     {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
+        ObjList* list = args[0].as<ObjList>();
         u32 index = Validation::validateIndex(meth, args[1], list->count(), "Iterator");
         if (index == u32_max) return Value::Nil();
         return (list->get(index));
     }},
     {"removeAt(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
+        ObjList* list = args[0].as<ObjList>();
         u32 index = Validation::validateIndex(meth, args[1], list->count(), "Index");
         if (index == u32_max) return Value::Nil();
         return (list->removeAt(index));
     }},
     {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
+        ObjList* list = args[0].as<ObjList>();
         int index = list->indexOf(args[1]);
         if (index == -1) return Value::Nil();
         return (list->removeAt(index));
     }},
     {"indexOf(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
+        ObjList* list = args[0].as<ObjList>();
         return Value((double)list->indexOf(args[1]));
     }},
     {"swap(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
+        ObjList* list = args[0].as<ObjList>();
         u32 indexA = Validation::validateIndex(meth, args[1], list->count(), "Index 0");
         if (indexA == u32_max) return Value::Nil();
         u32 indexB = Validation::validateIndex(meth, args[2], list->count(), "Index 1");
@@ -532,10 +529,9 @@ CRD_CODE primitiveMap listMethods[] = {
         return Value::Nil();
     }},
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
+        ObjList* list = args[0].as<ObjList>();
         if (args[1].isNum()) {
-            u32 index = Validation::validateIndex(meth, args[1], list->count(),
-                                                "Subscript");
+            u32 index = Validation::validateIndex(meth, args[1], list->count(), "Subscript");
             if (index == u32_max) return Value::Nil();
             return (list->get(index));
         }
@@ -544,7 +540,7 @@ CRD_CODE primitiveMap listMethods[] = {
         }
         int step;
         u32 count = list->count();
-        u32 start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
+        u32 start = Validation::calculateRange(meth, args[1].as<ObjRange>(), &count, &step);
         if (start == u32_max) return Value::Nil();
         ObjList* result = meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, count);
         for (u32 i = 0; i < count; i++) {
@@ -553,9 +549,8 @@ CRD_CODE primitiveMap listMethods[] = {
         return Value(result);
     }},
     {"[_]=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjList* list = AS_LIST(args[0]);
-        u32 index = Validation::validateIndex(meth, args[1], list->count(),
-                                            "Subscript");
+        ObjList* list = args[0].as<ObjList>();
+        u32 index = Validation::validateIndex(meth, args[1], list->count(), "Subscript");
         if (index == u32_max) return Value::Nil();
         list->set(index, args[2]);
         return (args[2]);
@@ -586,14 +581,14 @@ CRD_CODE primitiveMap mapMetaMethods[] = {
 CRD_CODE primitiveMap mapMethods[] = {
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return Value::Nil();
-        ObjMap* map = AS_MAP(args[0]);
+        ObjMap* map = args[0].as<ObjMap>();
         Value value = map->get(args[1]);
         if (value.isUndefined()) return Value::Nil();
         return (value);
     }},
     {"[_]=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return Value::Nil();
-        AS_MAP(args[0])->set(args[1], args[2]);
+        args[0].as<ObjMap>()->set(args[1], args[2]);
         return (args[2]);
     }},
     // Adds an entry to the map and then returns the map itself. This is called by
@@ -601,31 +596,31 @@ CRD_CODE primitiveMap mapMethods[] = {
     // minimize stack churn.
     {"addCore_(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return Value::Nil();
-        AS_MAP(args[0])->set(args[1], args[2]);
+        args[0].as<ObjMap>()->set(args[1], args[2]);
         // Return the map itself.
         return (args[0]);
     }},
     {"clear()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        AS_MAP(args[0])->clear();
+        args[0].as<ObjMap>()->clear();
         return Value::Nil();
     }},
     {"containsKey(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return Value::Nil();
-        return Value(!AS_MAP(args[0])->get(args[1]).isUndefined());
+        return Value(!args[0].as<ObjMap>()->get(args[1]).isUndefined());
     }},
     {"count", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)AS_MAP(args[0])->count());
+        return Value((double)args[0].as<ObjMap>()->count());
     }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjMap* map = AS_MAP(args[0]);
+        ObjMap* map = args[0].as<ObjMap>();
         if (map->count() == 0) return Value::False();
         // If we're starting the iteration, start at the first used entry.
         u32 index = 0;
         // Otherwise, start one past the last entry we stopped at.
         if (!args[1].isNil()) {
             if (!Validation::validateInt(meth, args[1], "Iterator")) return Value::Nil();
-            if (AS_NUM(args[1]) < 0) return Value::False();
-            index = (u32)AS_NUM(args[1]);
+            if (args[1].asNum() < 0) return Value::False();
+            index = (u32)args[1].asNum();
             if (index >= map->count()-1) return Value::False();
             // Advance the iterator.
             index++;
@@ -634,10 +629,10 @@ CRD_CODE primitiveMap mapMethods[] = {
     }},
     {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return Value::Nil();
-        return (AS_MAP(args[0])->removeKey(args[1]));
+        return (args[0].as<ObjMap>()->removeKey(args[1]));
     }},
     {"keyIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjMap* map = AS_MAP(args[0]);
+        ObjMap* map = args[0].as<ObjMap>();
         u32 index = Validation::validateIndex(meth, args[1], map->count(), "Iterator");
         if (index == u32_max) return Value::Nil();
         Value res = map->getElementKey(index);
@@ -645,7 +640,7 @@ CRD_CODE primitiveMap mapMethods[] = {
         return res;
     }},
     {"valueIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjMap* map = AS_MAP(args[0]);
+        ObjMap* map = args[0].as<ObjMap>();
         u32 index = Validation::validateIndex(meth, args[1], map->count(), "Iterator");
         if (index == u32_max) return Value::Nil();
         Value res = map->getElementValue(index);
@@ -694,7 +689,7 @@ CRD_CODE void CoreFunctionality::initialize_core_null() {
 CRD_CODE primitiveMap numMetaMethods[] = {
     {"fromString(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return Value::Nil();
-        ObjString* string = AS_STRING(args[1]);
+        ObjString* string = args[1].as<ObjString>();
         // Corner case: Can't parse an empty string.
         if (string->length() == 0) return Value::Nil();
         errno = 0;
@@ -721,22 +716,22 @@ CRD_CODE primitiveMap numMetaMethods[] = {
 #define DEF_NUM_INFIX(name, op)                                 \
     {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                       \
         if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil(); \
-        return Value(AS_NUM(args[0]) op AS_NUM(args[1]));            \
+        return Value(args[0].asNum() op args[1].asNum());            \
     }},
 
 // Defines a primitive on Num that call infix bitwise [op].
 #define DEF_NUM_BITWISE(name, op)                                     \
     {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                \
         if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil(); \
-        u32 left = (u32)AS_NUM(args[0]);                              \
-        u32 right = (u32)AS_NUM(args[1]);                             \
+        u32 left = (u32)args[0].asNum();                              \
+        u32 right = (u32)args[1].asNum();                             \
         return Value((double) (left op right));                                    \
     }},
 
 // Defines a primitive method on Num that returns the result of [fn].
 #define DEF_NUM_FN(name, fn)             \
     {name, [](PrimitiveInterface* meth, Value* args) -> Value {          \
-        return Value((double)fn(AS_NUM(args[0]))); \
+        return Value((double)fn(args[0].asNum())); \
     }},
 
 CRD_CODE primitiveMap numMethods[] = {
@@ -775,78 +770,78 @@ CRD_CODE primitiveMap numMethods[] = {
 
     {"%(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
-        return Value((double)fmod(AS_NUM(args[0]), AS_NUM(args[1])));
+        return Value((double)fmod(args[0].asNum(), args[1].asNum()));
     }},
     {"atan(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "x value")) return Value::Nil();
-        return Value((double)atan2(AS_NUM(args[0]), AS_NUM(args[1])));
+        return Value((double)atan2(args[0].asNum(), args[1].asNum()));
     }},
     {"==(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!args[1].isNum()) return Value::False();
-        return Value(AS_NUM(args[0]) == AS_NUM(args[1]));
+        return Value(args[0].asNum() == args[1].asNum());
     }},
     {"!=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!args[1].isNum()) return Value::True();
-        return Value(AS_NUM(args[0]) != AS_NUM(args[1]));
+        return Value(args[0].asNum() != args[1].asNum());
     }},
     {"~", [](PrimitiveInterface* meth, Value* args) -> Value {
         // Bitwise operators always work on 32-bit unsigned ints.
-        return Value((double)~(u32)AS_NUM(args[0]));
+        return Value((double)~(u32)args[0].asNum());
     }},
     {"..(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return Value::Nil();
-        double from = AS_NUM(args[0]);
-        double to = AS_NUM(args[1]);
+        double from = args[0].asNum();
+        double to = args[1].asNum();
         return (Value(meth->env->create<ObjRange>(MemoryTag::OBJ_RANGE, *meth->env, from, to, true)));
     }},
     {"...(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return Value::Nil();
-        double from = AS_NUM(args[0]);
-        double to = AS_NUM(args[1]);
+        double from = args[0].asNum();
+        double to = args[1].asNum();
         return (Value(meth->env->create<ObjRange>(MemoryTag::OBJ_RANGE, *meth->env, from, to, false)));
     }},
     {"min(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Other value")) return Value::Nil();
-        double value = AS_NUM(args[0]);
-        double other = AS_NUM(args[1]);
+        double value = args[0].asNum();
+        double other = args[1].asNum();
         return Value((double)value <= other ? value : other);
     }},
     {"max(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Other value")) return Value::Nil();
-        double value = AS_NUM(args[0]);
-        double other = AS_NUM(args[1]);
+        double value = args[0].asNum();
+        double other = args[1].asNum();
         return Value((double)value > other ? value : other);
     }},
     {"clamp(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Min value")) return Value::Nil();
         if (!Validation::validateNum(meth, args[2], "Max value")) return Value::Nil();
-        double value = AS_NUM(args[0]);
-        double min = AS_NUM(args[1]);
-        double max = AS_NUM(args[2]);
+        double value = args[0].asNum();
+        double min = args[1].asNum();
+        double max = args[2].asNum();
         double result = (value < min) ? min : ((value > max) ? max : value);
         return Value((double)result);
     }},
     {"pow(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Power value")) return Value::Nil();
-        return Value((double)pow(AS_NUM(args[0]), AS_NUM(args[1])));
+        return Value((double)pow(args[0].asNum(), args[1].asNum()));
     }},
     {"fraction", [](PrimitiveInterface* meth, Value* args) -> Value {
         double unused;
-        return Value((double)modf(AS_NUM(args[0]), &unused));
+        return Value((double)modf(args[0].asNum(), &unused));
     }},
     {"isInfinity", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value(std::isinf(AS_NUM(args[0])));
+        return Value(std::isinf(args[0].asNum()));
     }},
     {"isInteger", [](PrimitiveInterface* meth, Value* args) -> Value {
-        double value = AS_NUM(args[0]);
+        double value = args[0].asNum();
         if (std::isnan(value) || std::isinf(value)) return Value::False();
         return Value(trunc(value) == value);
     }},
     {"isNan", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value(std::isnan(AS_NUM(args[0])));
+        return Value(std::isnan(args[0].asNum()));
     }},
     {"sign", [](PrimitiveInterface* meth, Value* args) -> Value {
-        double value = AS_NUM(args[0]);
+        double value = args[0].asNum();
         if (value > 0) {
             return Value((double)1);
         } else if (value < 0) {
@@ -859,16 +854,16 @@ CRD_CODE primitiveMap numMethods[] = {
         // Edge case: If the value is NaN or infinity, different versions of libc
         // produce different outputs (some will format it signed and some won't). To
         // get reliable output, handle it ourselves.
-        if (std::isnan(AS_NUM(args[0]))) return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "nan"));
-        if (std::isinf(AS_NUM(args[0]))) {
-            if (AS_NUM(args[0]) > 0.0) return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "infinity"));
+        if (std::isnan(args[0].asNum())) return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "nan"));
+        if (std::isinf(args[0].asNum())) {
+            if (args[0].asNum() > 0.0) return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "infinity"));
             else return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "-infinity"));
         }
-        return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, std::format("{:.14g}", AS_NUM(args[0]))));
+        return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, std::format("{:.14g}", args[0].asNum())));
     }},
     {"truncate", [](PrimitiveInterface* meth, Value* args) -> Value {
         double integer;
-        modf(AS_NUM(args[0]), &integer);
+        modf(args[0].asNum(), &integer);
         return Value((double)integer);
     }}
 };
@@ -892,30 +887,30 @@ CRD_CODE void CoreFunctionality::initialize_core_num() {
 
 CRD_CODE primitiveMap rangeMethods[] = {
     {"from", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)AS_RANGE(args[0])->getFrom());
+        return Value((double)args[0].as<ObjRange>()->getFrom());
     }},
     {"to", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)AS_RANGE(args[0])->getTo());
+        return Value((double)args[0].as<ObjRange>()->getTo());
     }},
     {"min", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjRange* range = AS_RANGE(args[0]);
+        ObjRange* range = args[0].as<ObjRange>();
         return Value((double)fmin(range->getFrom(), range->getTo()));
     }},
     {"max", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjRange* range = AS_RANGE(args[0]);
+        ObjRange* range = args[0].as<ObjRange>();
         return Value((double)fmax(range->getFrom(), range->getTo()));
     }},
     {"isInclusive", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value(AS_RANGE(args[0])->isInclusive());
+        return Value(args[0].as<ObjRange>()->isInclusive());
     }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjRange* range = AS_RANGE(args[0]);
+        ObjRange* range = args[0].as<ObjRange>();
         // Special case: empty range.
         if (range->getFrom() == range->getTo() && !range->isInclusive()) return Value::False();
         // Start the iteration.
         if (args[1].isNil()) return Value((double)range->getFrom());
         if (!Validation::validateNum(meth, args[1], "Iterator")) return Value::Nil();
-        double iterator = AS_NUM(args[1]);
+        double iterator = args[1].asNum();
         // Iterate towards [to] from [from].
         if (range->getFrom() < range->getTo()) {
             iterator++;
@@ -932,7 +927,7 @@ CRD_CODE primitiveMap rangeMethods[] = {
         return (args[1]);
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjRange* range = AS_RANGE(args[0]);
+        ObjRange* range = args[0].as<ObjRange>();
         std::string res = std::format("{}{}{}", range->getFrom(), range->isInclusive() ? ".." : "...", range->getTo());
         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, res));
     }}};
@@ -953,7 +948,7 @@ CRD_CODE void CoreFunctionality::initialize_core_range() {
 CRD_CODE primitiveMap stringMetaMethods[] = {
     {"fromCodePoint(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateInt(meth, args[1], "Code point")) return Value::Nil();
-        int codePoint = (int)AS_NUM(args[1]);
+        int codePoint = (int)args[1].asNum();
         if (codePoint < 0) {
             return meth->setError("Code point cannot be negative.");
         } else if (codePoint > 0x10ffff) {
@@ -966,7 +961,7 @@ CRD_CODE primitiveMap stringMetaMethods[] = {
     }},
     {"fromByte(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateInt(meth, args[1], "Byte")) return Value::Nil();
-        int byte = (int)AS_NUM(args[1]);
+        int byte = (int)args[1].asNum();
         if (byte < 0) {
             return meth->setError("Byte cannot be negative.");
         } else if (byte > 0xff) {
@@ -982,16 +977,16 @@ CRD_CODE primitiveFuncList stringMetaFuncs = {
 
 CRD_CODE primitiveMap stringMethods[] = {
     {"byteAt_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjString* string = AS_STRING(args[0]);
+        ObjString* string = args[0].as<ObjString>();
         u32 index = Validation::validateIndex(meth, args[1], string->length(), "Index");
         if (index == u32_max) return Value::Nil();
         return Value((double)(u8)string->value()[index]);
     }},
     {"byteCount_", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)AS_STRING(args[0])->length());
+        return Value((double)args[0].as<ObjString>()->length());
     }},
     {"codePointAt_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjString* string = AS_STRING(args[0]);
+        ObjString* string = args[0].as<ObjString>();
         u32 index = Validation::validateIndex(meth, args[1], string->length(), "Index");
         if (index == u32_max) return Value::Nil();
         // If we are in the middle of a UTF-8 sequence, indicate that.
@@ -1002,49 +997,49 @@ CRD_CODE primitiveMap stringMethods[] = {
     }},
     {"contains(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return Value::Nil();
-        ObjString* string = AS_STRING(args[0]);
-        ObjString* search = AS_STRING(args[1]);
+        ObjString* string = args[0].as<ObjString>();
+        ObjString* search = args[1].as<ObjString>();
         return Value(string->value().find(search->value()) != std::string::npos);
     }},
     {"endsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return Value::Nil();
-        ObjString* string = AS_STRING(args[0]);
-        ObjString* search = AS_STRING(args[1]);
+        ObjString* string = args[0].as<ObjString>();
+        ObjString* search = args[1].as<ObjString>();
         // Edge case: If the search string is longer then return false right away.
         if (search->length() > string->length()) return Value::False();
         return Value(string->value().ends_with(search->value()));
     }},
     {"indexOf(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return Value::Nil();
-        ObjString* string = AS_STRING(args[0]);
-        ObjString* search = AS_STRING(args[1]);
+        ObjString* string = args[0].as<ObjString>();
+        ObjString* search = args[1].as<ObjString>();
         size_t index = string->value().find(search->value());
         return Value((double) (index == std::string::npos ? -1 : (int)index));
     }},
     {"indexOf(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return Value::Nil();
-        ObjString* string = AS_STRING(args[0]);
-        ObjString* search = AS_STRING(args[1]);
+        ObjString* string = args[0].as<ObjString>();
+        ObjString* search = args[1].as<ObjString>();
         u32 start = Validation::validateIndex(meth, args[2], string->length(), "Start");
         if (start == u32_max) return Value::Nil();
         size_t index = string->value().find(search->value(), start);
         return Value((double)(index == std::string::npos ? -1 : (int)index));
     }},
     {"hash", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjString* string = AS_STRING(args[0]);
+        ObjString* string = args[0].as<ObjString>();
         return Value((double)ObjString::hashString(string->value()));
 
     }},
     {"iterate(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjString* string = AS_STRING(args[0]);
+        ObjString* string = args[0].as<ObjString>();
         // If we're starting the iteration, return the first index.
         if (args[1].isNil()) {
             if (string->length() == 0) return Value::False();
             return Value((double)0);
         }
         if (!Validation::validateInt(meth, args[1], "Iterator")) return Value::Nil();
-        if (AS_NUM(args[1]) < 0) return Value::False();
-        u32 index = (u32)AS_NUM(args[1]);
+        if (args[1].asNum() < 0) return Value::False();
+        u32 index = (u32)args[1].asNum();
         // Advance to the beginning of the next UTF-8 sequence.
         do {
             index++;
@@ -1053,22 +1048,22 @@ CRD_CODE primitiveMap stringMethods[] = {
         return Value((double)index);
     }},
     {"iterateByte_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjString* string = AS_STRING(args[0]);
+        ObjString* string = args[0].as<ObjString>();
         // If we're starting the iteration, return the first index.
         if (args[1].isNil()) {
             if (string->length() == 0) return Value::False();
             return Value((double)0);
         }
         if (!Validation::validateInt(meth, args[1], "Iterator")) return Value::Nil();
-        if (AS_NUM(args[1]) < 0) return Value::False();
-        u32 index = (u32)AS_NUM(args[1]);
+        if (args[1].asNum() < 0) return Value::False();
+        u32 index = (u32)args[1].asNum();
         // Advance to the next byte.
         index++;
         if (index >= string->length()) return Value::False();
         return Value((double)index);
     }},
     {"iteratorValue(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjString* string = AS_STRING(args[0]);
+        ObjString* string = args[0].as<ObjString>();
         u32 index = Validation::validateIndex(meth, args[1], string->length(), "Iterator");
         if (index == u32_max) return Value::Nil();
         int codePoint = UTF8Coder::decode((u8*)string->value().c_str() + index, string->length() - index);
@@ -1086,20 +1081,20 @@ CRD_CODE primitiveMap stringMethods[] = {
     }},
     {"startsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return Value::Nil();
-        ObjString* string = AS_STRING(args[0]);
-        ObjString* search = AS_STRING(args[1]);
+        ObjString* string = args[0].as<ObjString>();
+        ObjString* search = args[1].as<ObjString>();
         // Edge case: If the search string is longer then return false right away.
         if (search->length() > string->length()) return Value::False();
         return Value(string->value().starts_with(search->value()));
     }},
     {"+(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Right operand")) return Value::Nil();
-        ObjString* string = AS_STRING(args[0]);
-        ObjString* other = AS_STRING(args[1]);
+        ObjString* string = args[0].as<ObjString>();
+        ObjString* other = args[1].as<ObjString>();
         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, string->value() + other->value()));
     }},
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjString* string = AS_STRING(args[0]);
+        ObjString* string = args[0].as<ObjString>();
         if (args[1].isNum()) {
             int index = Validation::validateIndex(meth, args[1], string->length(), "Subscript");
             if (index == -1) return Value::Nil();
@@ -1121,7 +1116,7 @@ CRD_CODE primitiveMap stringMethods[] = {
         }
         int step;
         u32 count = string->length();
-        int start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
+        int start = Validation::calculateRange(meth, args[1].as<ObjRange>(), &count, &step);
         if (start == -1) return Value::Nil();
         u8* from = (u8*)string->value().c_str();
         int length = 0;
@@ -1168,7 +1163,7 @@ CRD_CODE primitiveMap systemMeta[] = {
         return Value::Nil();
     }},
     {"writeString_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (meth->writeFn != NULL) meth->writeFn(AS_CSTRING(args[1]));
+        if (meth->writeFn != NULL) meth->writeFn(args[1].as<ObjString>()->value());
         return (args[1]);
     }}};
 
@@ -1192,7 +1187,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         ObjFiber* currentFiber = meth->fiber;
         ObjFn* fn = currentFiber->getFrame(currentFiber->getFrameCount() - 2).closure->getFunction();
         std::string& module = fn->getModuleName();
-        ObjClosure* closure = meth->env->compileSource(module.c_str(), AS_CSTRING(args[1]).c_str(), args[2].asBool(), args[3].asBool());
+        ObjClosure* closure = meth->env->compileSource(module.c_str(), args[1].as<ObjString>()->value().c_str(), args[2].asBool(), args[3].asBool());
         return (closure == nullptr) ? Value::Nil() : Value(closure);
     }},
     {"getModuleVariables_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {

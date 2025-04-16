@@ -54,7 +54,7 @@ CRD_CODE void Debug::dumpValue(Value value) {
     switch (value.getType()) {
         case ValueType::TAG_FALSE:     std::cout << "false"; break;
         case ValueType::TAG_NIL:      std::cout << "null"; break;
-        case ValueType::TAG_NUM:       std::cout << std::format("{:.14g}", AS_NUM(value)); break;
+        case ValueType::TAG_NUM:       std::cout << std::format("{:.14g}", value.asNum()); break;
         case ValueType::TAG_TRUE:      std::cout << "true"; break;
         case ValueType::TAG_NAN:       std::cout << "NaN"; break;
         case ValueType::TAG_OBJ:       Debug::dumpObject(value.asObj()); break;
@@ -197,7 +197,7 @@ CRD_CODE int Debug::dumpInstruction(Environment* env, ObjFn* fn, int i, int* las
             std::cout << std::format("{:<16} {:5d} ", "CLOSURE", constant);
             Debug::dumpValue(fn->getConstant(constant));
             std::cout << " ";
-            ObjFn* loadedFn = AS_FN(fn->getConstant(constant));
+            ObjFn* loadedFn = fn->getConstant(constant).as<ObjFn>();
             for (int j = 0; j < loadedFn->getNumUpvalues(); j++) {
                 int isLocal = READ_BYTE();
                 int index = READ_BYTE();

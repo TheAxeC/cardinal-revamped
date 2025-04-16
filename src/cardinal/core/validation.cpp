@@ -44,7 +44,7 @@ CRD_CODE bool Validation::validateIntValue(PrimitiveInterface* vm, double value,
 CRD_CODE bool Validation::validateInt(PrimitiveInterface* meth, Value arg, const char* argName) {
     // Make sure it's a number first.
     if (!Validation::Validation::validateNum(meth, arg, argName)) return false;
-    return Validation::validateIntValue(meth, AS_NUM(arg), argName);
+    return Validation::validateIntValue(meth, arg.asNum(), argName);
 }
 
 CRD_CODE bool Validation::validateKey(PrimitiveInterface* vm, Value arg) {
@@ -56,7 +56,7 @@ CRD_CODE bool Validation::validateKey(PrimitiveInterface* vm, Value arg) {
 CRD_CODE u32 Validation::validateIndex(PrimitiveInterface* meth, Value arg, u32 count,
                   const char* argName) {
     if (!Validation::Validation::validateNum(meth, arg, argName)) return u32_max;
-    return Validation::validateIndexValue(meth, count, AS_NUM(arg), argName);
+    return Validation::validateIndexValue(meth, count, arg.asNum(), argName);
 }
 
 CRD_CODE bool Validation::validateString(PrimitiveInterface* vm, Value arg, const char* argName) {
