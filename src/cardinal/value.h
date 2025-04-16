@@ -122,18 +122,18 @@ enum class ValueType {
 
 // Identifies which specific type a heap-allocated object is.
 enum class ObjType {
-    OBJ_CLASS,
-    OBJ_CLOSURE,
-    OBJ_FIBER,
-    OBJ_FN,
-    OBJ_FOREIGN,
-    OBJ_INSTANCE,
-    OBJ_LIST,
-    OBJ_MAP,
-    OBJ_MODULE,
-    OBJ_RANGE,
-    OBJ_STRING,
-    OBJ_UPVALUE,
+    CLASS,
+    CLOSURE,
+    FIBER,
+    FN,
+    FOREIGN,
+    INSTANCE,
+    LIST,
+    MAP,
+    MODULE,
+    RANGE,
+    STRING,
+    UPVALUE,
 
     VAL_BOOL,
     VAL_NULL,
@@ -253,18 +253,6 @@ public:
         return this->isObj() && this->asObj()->type == type;
     }
 
-    inline bool isClass() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_CLASS; }
-    inline bool isClosure() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_CLOSURE; }
-    inline bool isFiber() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_FIBER; }
-    inline bool isFn() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_FN; }
-    inline bool isForeign() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_FOREIGN; }
-    inline bool isInstance() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_INSTANCE; }
-    inline bool isList() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_LIST; }
-    inline bool isMap() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_MAP; }
-    inline bool isModule() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_MODULE; }
-    inline bool isRange() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_RANGE; }
-    inline bool isString() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_STRING; }
-
     template <ObjType TYPE>
     inline bool is() const { return this->isObj() && this->asObj()->type == TYPE; }
 
@@ -294,20 +282,6 @@ public:
 #define AS_RANGE(v) ((ObjRange*)v.asObj())                // ObjRange*
 #define AS_STRING(v) ((ObjString*)v.asObj())              // ObjString*
 #define AS_CSTRING(v) (AS_STRING(v)->value())               // const char*
-
-// These perform type tests on a Value, returning `true` if the Value is of the
-// given type.
-#define IS_BOOL(value) (value.isBool())                       // Bool
-#define IS_CLASS(value) (value.isObjType(ObjType::OBJ_CLASS))          // ObjClass
-#define IS_CLOSURE(value) (value.isObjType(ObjType::OBJ_CLOSURE))      // ObjClosure
-#define IS_FIBER(value) (value.isObjType(ObjType::OBJ_FIBER))          // ObjFiber
-#define IS_FN(value) (value.isObjType(ObjType::OBJ_FN))                // ObjFn
-#define IS_FOREIGN(value) (value.isObjType(ObjType::OBJ_FOREIGN))      // ObjForeign
-#define IS_INSTANCE(value) (value.isObjType(ObjType::OBJ_INSTANCE))    // ObjInstance
-#define IS_LIST(value) (value.isObjType(ObjType::OBJ_LIST))            // ObjList
-#define IS_MAP(value) (value.isObjType(ObjType::OBJ_MAP))              // ObjMap
-#define IS_RANGE(value) (value.isObjType(ObjType::OBJ_RANGE))          // ObjRange
-#define IS_STRING(value) (value.isObjType(ObjType::OBJ_STRING))        // ObjString
 
 /**********************************************************
  * OBJSTRING
@@ -864,7 +838,7 @@ public:
     // it is and returns false otherwise. Use validateKey usually, for a runtime error.
     // This separation exists to aid the API in surfacing errors to the developer as well.
     static inline bool isValidKey(Value arg) {
-        return arg.isBool() || arg.isClass() || arg.isNil() || arg.isNum() || arg.isRange() || arg.isString();
+        return arg.isBool() || arg.is<ObjType::CLASS>() || arg.isNil() || arg.isNum() || arg.is<ObjType::RANGE>() || arg.is<ObjType::STRING>();
     }
     // Looks up [key] in [map]. If found, returns the value. Otherwise, returns `UNDEFINED_VAL`.
     Value get(Value key);
@@ -1023,13 +997,13 @@ public:
 
     inline ObjClass* getBaseClass(ObjType type) {
         switch (type) {
-            case ObjType::OBJ_CLASS: return this->m_classClass;
-            case ObjType::OBJ_FIBER: return this->m_fiberClass;
-            case ObjType::OBJ_FN: return this->m_fnClass;
-            case ObjType::OBJ_LIST: return this->m_listClass;
-            case ObjType::OBJ_MAP: return this->m_mapClass;
-            case ObjType::OBJ_RANGE: return this->m_rangeClass;
-            case ObjType::OBJ_STRING: return this->m_stringClass;
+            case ObjType::CLASS: return this->m_classClass;
+            case ObjType::FIBER: return this->m_fiberClass;
+            case ObjType::FN: return this->m_fnClass;
+            case ObjType::LIST: return this->m_listClass;
+            case ObjType::MAP: return this->m_mapClass;
+            case ObjType::RANGE: return this->m_rangeClass;
+            case ObjType::STRING: return this->m_stringClass;
             default: UNREACHABLE();
         }
         return nullptr;

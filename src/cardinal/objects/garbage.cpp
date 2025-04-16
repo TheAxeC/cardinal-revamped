@@ -231,18 +231,18 @@ CRD_CODE void GarbageCollector::blackenUpvalue(Environment& env, ObjUpvalue* upv
 
 CRD_CODE void GarbageCollector::blackenObject(Environment& env, Obj* obj) {
     switch (obj->type) {
-        case ObjType::OBJ_CLASS: this->blackenClass(env, (ObjClass*)obj); break;
-        case ObjType::OBJ_CLOSURE: this->blackenClosure(env, (ObjClosure*)obj); break;
-        case ObjType::OBJ_FIBER: this->blackenFiber(env, (ObjFiber*)obj); break;
-        case ObjType::OBJ_FN: this->blackenFn(env, (ObjFn*)obj); break;
-        case ObjType::OBJ_FOREIGN: this->blackenForeign(env, (ObjForeign*)obj); break;
-        case ObjType::OBJ_INSTANCE: this->blackenInstance(env, (ObjInstance*)obj); break;
-        case ObjType::OBJ_LIST: this->blackenList(env, (ObjList*)obj); break;
-        case ObjType::OBJ_MAP: this->blackenMap(env, (ObjMap*)obj); break;
-        case ObjType::OBJ_MODULE: this->blackenModule(env, (ObjModule*)obj); break;
-        case ObjType::OBJ_RANGE: this->blackenRange(env, (ObjRange*)obj); break;
-        case ObjType::OBJ_STRING: this->blackenString(env, (ObjString*)obj); break;
-        case ObjType::OBJ_UPVALUE: this->blackenUpvalue(env, (ObjUpvalue*)obj); break;
+        case ObjType::CLASS: this->blackenClass(env, (ObjClass*)obj); break;
+        case ObjType::CLOSURE: this->blackenClosure(env, (ObjClosure*)obj); break;
+        case ObjType::FIBER: this->blackenFiber(env, (ObjFiber*)obj); break;
+        case ObjType::FN: this->blackenFn(env, (ObjFn*)obj); break;
+        case ObjType::FOREIGN: this->blackenForeign(env, (ObjForeign*)obj); break;
+        case ObjType::INSTANCE: this->blackenInstance(env, (ObjInstance*)obj); break;
+        case ObjType::LIST: this->blackenList(env, (ObjList*)obj); break;
+        case ObjType::MAP: this->blackenMap(env, (ObjMap*)obj); break;
+        case ObjType::MODULE: this->blackenModule(env, (ObjModule*)obj); break;
+        case ObjType::RANGE: this->blackenRange(env, (ObjRange*)obj); break;
+        case ObjType::STRING: this->blackenString(env, (ObjString*)obj); break;
+        case ObjType::UPVALUE: this->blackenUpvalue(env, (ObjUpvalue*)obj); break;
         case ObjType::VAL_BOOL:
         case ObjType::VAL_NULL:
         case ObjType::VAL_NUM:
@@ -269,18 +269,18 @@ CRD_CODE void GarbageCollector::freeObj(Environment& env, Obj* obj) {
     std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
 #endif
     switch (obj->type) {
-        case ObjType::OBJ_CLASS: env.destroy<ObjClass>((ObjClass*)obj, MemoryTag::OBJ_CLASS); break;
-        case ObjType::OBJ_FIBER: env.destroy<ObjFiber>((ObjFiber*)obj, MemoryTag::OBJ_FIBER); break;
-        case ObjType::OBJ_FN: env.destroy<ObjFn>((ObjFn*)obj, MemoryTag::OBJ_FN); break;
-        case ObjType::OBJ_FOREIGN: env.destroy<ObjForeign>((ObjForeign*)obj, MemoryTag::OBJ_FOREIGN); break;
-        case ObjType::OBJ_LIST: env.destroy<ObjList>((ObjList*)obj, MemoryTag::OBJ_LIST); break;
-        case ObjType::OBJ_MAP: env.destroy<ObjMap>((ObjMap*)obj, MemoryTag::OBJ_MAP); break;
-        case ObjType::OBJ_MODULE: env.destroy<ObjModule>((ObjModule*)obj, MemoryTag::OBJ_MODULE); break;
-        case ObjType::OBJ_CLOSURE: env.destroy<ObjClosure>((ObjClosure*)obj, MemoryTag::OBJ_CLOSURE); break;
-        case ObjType::OBJ_INSTANCE: env.destroy<ObjInstance>((ObjInstance*)obj, MemoryTag::OBJ_INSTANCE); break;
-        case ObjType::OBJ_RANGE: env.destroy<ObjRange>((ObjRange*)obj, MemoryTag::OBJ_RANGE); break;
-        case ObjType::OBJ_STRING: env.destroy<ObjString>((ObjString*)obj, MemoryTag::OBJ_STRING); break;
-        case ObjType::OBJ_UPVALUE: env.destroy<ObjUpvalue>((ObjUpvalue*)obj, MemoryTag::OBJ_UPVALUE); break;
+        case ObjType::CLASS: env.destroy<ObjClass>((ObjClass*)obj, MemoryTag::OBJ_CLASS); break;
+        case ObjType::FIBER: env.destroy<ObjFiber>((ObjFiber*)obj, MemoryTag::OBJ_FIBER); break;
+        case ObjType::FN: env.destroy<ObjFn>((ObjFn*)obj, MemoryTag::OBJ_FN); break;
+        case ObjType::FOREIGN: env.destroy<ObjForeign>((ObjForeign*)obj, MemoryTag::OBJ_FOREIGN); break;
+        case ObjType::LIST: env.destroy<ObjList>((ObjList*)obj, MemoryTag::OBJ_LIST); break;
+        case ObjType::MAP: env.destroy<ObjMap>((ObjMap*)obj, MemoryTag::OBJ_MAP); break;
+        case ObjType::MODULE: env.destroy<ObjModule>((ObjModule*)obj, MemoryTag::OBJ_MODULE); break;
+        case ObjType::CLOSURE: env.destroy<ObjClosure>((ObjClosure*)obj, MemoryTag::OBJ_CLOSURE); break;
+        case ObjType::INSTANCE: env.destroy<ObjInstance>((ObjInstance*)obj, MemoryTag::OBJ_INSTANCE); break;
+        case ObjType::RANGE: env.destroy<ObjRange>((ObjRange*)obj, MemoryTag::OBJ_RANGE); break;
+        case ObjType::STRING: env.destroy<ObjString>((ObjString*)obj, MemoryTag::OBJ_STRING); break;
+        case ObjType::UPVALUE: env.destroy<ObjUpvalue>((ObjUpvalue*)obj, MemoryTag::OBJ_UPVALUE); break;
         case ObjType::VAL_BOOL:
         case ObjType::VAL_NULL:
         case ObjType::VAL_NUM:

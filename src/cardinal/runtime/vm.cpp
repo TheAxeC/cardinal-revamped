@@ -81,7 +81,7 @@ CRD_CODE ForeignInterface VirtualMachine::getForeignInterface() {
 
 CRD_CODE std::string Interpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
     // Make sure the superclass is a class.
-    if (!IS_CLASS(superclassValue)) {
+    if (!superclassValue.is<ObjType::CLASS>()) {
         return std::format("Class '{}' cannot inherit from a non-class object.", AS_STRING(name)->value());
     }
     // Make sure it doesn't inherit from a sealed built-in type. Primitive methods
@@ -133,7 +133,7 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
     std::string name(classObj->getName());
     if (methodType == (u8)Opcode::METHOD_STATIC) classObj = classObj->classObj;
     Method method;
-    if (IS_STRING(methodValue)) {
+    if (methodValue.is<ObjType::STRING>()) {
         method.type = MethodType::FOREIGN;
         method.as.foreign = nullptr;
         ForeignClassData* cls = module->getForeignClass(*this->m_env, name);
@@ -725,7 +725,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 DISPATCH();
             }
             // If we get a closure, call it to execute the module body.
-            if (IS_CLOSURE(fiber->peekValue(1))) {
+            if (fiber->peekValue(1).is<ObjType::CLOSURE>()) {
                 storeFrame();
                 ObjClosure* closure = AS_CLOSURE(fiber->peekValue(1));
                 fiber->callFunction(closure, 1);

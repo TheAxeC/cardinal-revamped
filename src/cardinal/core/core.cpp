@@ -43,7 +43,7 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Environment* env): m_env(env) {
     // them now that the string class is known.
 
     for (Obj* obj = this->m_env->getFirstObject(); obj != nullptr; obj = obj->next) {
-        if (obj->type == ObjType::OBJ_STRING) obj->classObj = stringCls;
+        if (obj->type == ObjType::STRING) obj->classObj = stringCls;
     }
 }
 
@@ -126,7 +126,7 @@ CRD_CODE primitiveMap objectMethods[] = {
          return Value(args[0] != args[1]);
      }},
     {"is(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!IS_CLASS(args[1])) {
+         if (!args[1].is<ObjType::CLASS>()) {
              return meth->setError("Right operand must be a class.");
          }
          ObjClass* classObj = meth->env->getClass(args[0]);
@@ -162,7 +162,7 @@ CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     
     // Now we can define Class, which is a subclass of Object.
     ObjClass* clscls = this->defineClass("Class");
-    this->m_env->setClass(clscls, ObjType::OBJ_CLASS);
+    this->m_env->setClass(clscls, ObjType::CLASS);
     clscls->bindSuperclass(*this->m_env, cls);
     for (int i=0;i<classMethodList.length;i++) 
         this->registerPrimitiveFunc(clscls, classMethodList.list[i].name, classMethodList.list[i].prim);
@@ -368,7 +368,7 @@ CRD_CODE primitiveFuncList fiberMetaFuncs = {
     fiberMetaMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_fiber() {
-    this->m_env->setClass(this->setupBaseClass("Fiber", fiberFuncs, fiberMetaFuncs, this->m_empty), ObjType::OBJ_FIBER);
+    this->m_env->setClass(this->setupBaseClass("Fiber", fiberFuncs, fiberMetaFuncs, this->m_empty), ObjType::FIBER);
 }
 
 /**********************************************************
@@ -430,7 +430,7 @@ CRD_CODE primitiveFuncList fnFuncFuncs = {
     fnFuncMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_fn() {
-    this->m_env->setClass(this->setupBaseClass("Fn", fnFuncs, fnMetaFuncs, fnFuncFuncs), ObjType::OBJ_FN);
+    this->m_env->setClass(this->setupBaseClass("Fn", fnFuncs, fnMetaFuncs, fnFuncFuncs), ObjType::FN);
 }
 
 /**********************************************************
@@ -539,7 +539,7 @@ CRD_CODE primitiveMap listMethods[] = {
             if (index == u32_max) return Value::Nil();
             return (list->get(index));
         }
-        if (!IS_RANGE(args[1])) {
+        if (!args[1].is<ObjType::RANGE>()) {
             return meth->setError("Subscript must be a number or a range.");
         }
         int step;
@@ -570,7 +570,7 @@ CRD_CODE primitiveFuncList listMetaFuncs = {
     listMetaMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_list() {
-    this->m_env->setClass(this->setupBaseClass("List", listFuncs, listMetaFuncs, this->m_empty), ObjType::OBJ_LIST);
+    this->m_env->setClass(this->setupBaseClass("List", listFuncs, listMetaFuncs, this->m_empty), ObjType::LIST);
 }
 
 /**********************************************************
@@ -662,7 +662,7 @@ CRD_CODE primitiveFuncList mapMetaFuncs = {
     mapMetaMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_map() {
-    this->m_env->setClass(this->setupBaseClass("Map", mapFuncs, mapMetaFuncs, this->m_empty), ObjType::OBJ_MAP);
+    this->m_env->setClass(this->setupBaseClass("Map", mapFuncs, mapMetaFuncs, this->m_empty), ObjType::MAP);
 }
 
 /**********************************************************
@@ -942,7 +942,7 @@ CRD_CODE primitiveFuncList rangeFuncs = {
     rangeMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_range() {
-    this->m_env->setClass(this->setupBaseClass("Range", rangeFuncs, this->m_empty, this->m_empty), ObjType::OBJ_RANGE);
+    this->m_env->setClass(this->setupBaseClass("Range", rangeFuncs, this->m_empty, this->m_empty), ObjType::RANGE);
 }
 
 /**********************************************************
@@ -1116,7 +1116,7 @@ CRD_CODE primitiveMap stringMethods[] = {
             UTF8Coder::encode(codePoint, (u8*)string->value().c_str());
             return Value(string);
         }
-        if (!IS_RANGE(args[1])) {
+        if (!args[1].is<ObjType::RANGE>()) {
             return meth->setError("Subscript must be a number or a range.");
         }
         int step;
@@ -1150,7 +1150,7 @@ CRD_CODE primitiveFuncList stringFuncs = {
 
 CRD_CODE ObjClass* CoreFunctionality::initialize_core_string() {
     ObjClass* cls = this->setupBaseClass("String", stringFuncs, stringMetaFuncs, this->m_empty);
-    this->m_env->setClass(cls, ObjType::OBJ_STRING);
+    this->m_env->setClass(cls, ObjType::STRING);
     return cls;
 }
 

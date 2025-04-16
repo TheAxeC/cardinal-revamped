@@ -45,8 +45,8 @@ CRD_CODE bool Value::operator==(const Value& other) const {
     // Must be the same type.
     if (aObj->type != bObj->type) return false;
     switch (aObj->type) {
-        case ObjType::OBJ_RANGE: return *(ObjRange*)aObj == *(ObjRange*)bObj;
-        case ObjType::OBJ_STRING: {
+        case ObjType::RANGE: return *(ObjRange*)aObj == *(ObjRange*)bObj;
+        case ObjType::STRING: {
             ObjString* aString = (ObjString*)aObj;
             ObjString* bString = (ObjString*)bObj;
             return aString->value() == bString->value();
@@ -77,22 +77,22 @@ static inline u32 hashNumber(double num) {
 // Generates a hash code for [object].
 static u32 hashObject(Obj* object) {
     switch (object->type) {
-        case ObjType::OBJ_CLASS:
+        case ObjType::CLASS:
             // Classes just use their name.
             return ObjString::hashString(((ObjClass*)object)->getName());
             // Allow bare (non-closure) functions so that we can use a map to find
             // existing constants in a function's constant table. This is only used
             // internally. Since user code never sees a non-closure function, they
             // cannot use them as map keys.
-        case ObjType::OBJ_FN: {
+        case ObjType::FN: {
             ObjFn* fn = (ObjFn*)object;
             return hashNumber(fn->getArity()) ^ hashNumber(fn->getCodeCount());
         }
-        case ObjType::OBJ_RANGE: {
+        case ObjType::RANGE: {
             ObjRange* range = (ObjRange*)object;
             return hashNumber(range->getFrom()) ^ hashNumber(range->getTo());
         }
-        case ObjType::OBJ_STRING: return ObjString::hashString(((ObjString*)object)->value());
+        case ObjType::STRING: return ObjString::hashString(((ObjString*)object)->value());
         default:
             ASSERT(false, "Only immutable objects can be hashed.");
             return 0;
@@ -225,11 +225,11 @@ CRD_CODE int UTF8Coder::decodeNumBytes(u8 byte) {
     return 1;
 }
 
-ObjString::ObjString(Environment& env, const char* text, size_t length) : m_value(text, length) { this->init(env, ObjType::OBJ_STRING, env.getBaseClass(ObjType::OBJ_STRING)); }
+ObjString::ObjString(Environment& env, const char* text, size_t length) : m_value(text, length) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
-ObjString::ObjString(Environment& env, std::string text) : m_value(text) { this->init(env, ObjType::OBJ_STRING, env.getBaseClass(ObjType::OBJ_STRING)); }
+ObjString::ObjString(Environment& env, std::string text) : m_value(text) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
-ObjString::ObjString(Environment& env, size_t length) : m_value(length, ' ') { this->init(env, ObjType::OBJ_STRING, env.getBaseClass(ObjType::OBJ_STRING)); }
+ObjString::ObjString(Environment& env, size_t length) : m_value(length, ' ') { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
 u32 ObjString::hashString(std::string_view val) {
     // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
@@ -250,7 +250,7 @@ u32 ObjString::hashString(std::string_view val) {
 */
 
 CRD_CODE ObjUpvalue::ObjUpvalue(Environment& env, Value* value): m_value(value), m_closed(Value::Nil()), m_next(nullptr) {
-    this->init(env, ObjType::OBJ_UPVALUE, nullptr);
+    this->init(env, ObjType::UPVALUE, nullptr);
 }
 
 /**********************************************************
@@ -321,7 +321,7 @@ CRD_CODE void ForeignClassData::bindForeignClass(Environment& env, ObjClass* cla
 }
 
 CRD_CODE ObjModule::ObjModule(Environment& env, std::string name) {
-    this->init(env, ObjType::OBJ_MODULE, nullptr);
+    this->init(env, ObjType::MODULE, nullptr);
     this->m_name = name;
 }
 
@@ -391,7 +391,7 @@ CRD_CODE ForeignClassData* ObjModule::getForeignClass(Environment& env, std::str
 */
 
 CRD_CODE ObjFn::ObjFn(Environment& env, ObjModule* module, int maxSlots): m_module(module), m_maxSlots(maxSlots) {
-    this->init(env, ObjType::OBJ_FN, env.getBaseClass(ObjType::OBJ_FN));
+    this->init(env, ObjType::FN, env.getBaseClass(ObjType::FN));
 }
 
 // Returns the number of bytes for the arguments to the instruction 
@@ -464,7 +464,7 @@ CRD_CODE void ObjFn::bindMethodCode(ObjClass* classObj) {
 */
 
 CRD_CODE ObjClosure::ObjClosure(Environment& env, ObjFn* fn): m_fn(fn) {
-    this->init(env, ObjType::OBJ_CLOSURE, env.getBaseClass(ObjType::OBJ_FN));
+    this->init(env, ObjType::CLOSURE, env.getBaseClass(ObjType::FN));
     // Clear the upvalue array. We need to do this in case a GC is triggered
     // after the closure is created but before the upvalue array is populated.
     this->m_upvalues.resize(fn->getNumUpvalues(), nullptr);
@@ -481,7 +481,7 @@ CRD_CODE ObjFiber::ObjFiber(Environment& env, ObjClosure* closure) {
     // Add one slot for the unused implicit receiver slot that the compiler
     // assumes all functions have.
     int stackCapacity = closure == NULL ? 1 : powerOf2Ceil(closure->getMaxSlots() + 1);
-    this->init(env, ObjType::OBJ_FIBER, env.getBaseClass(ObjType::OBJ_FIBER));
+    this->init(env, ObjType::FIBER, env.getBaseClass(ObjType::FIBER));
     this->m_stack.resize(stackCapacity, Value::Nil());
     this->m_stackTop = this->m_stack.data();
     this->m_stackCapacity = stackCapacity;
@@ -570,7 +570,7 @@ CRD_CODE void ObjFiber::closeUpvalues(Value* last) {
 
 CRD_CODE ObjClass* ObjClass::createSingleClass(Environment& env, int numFields, std::string& name) {
     ObjClass* classObj = env.create<ObjClass>(MemoryTag::OBJ_CLASS);
-    classObj->init(env, ObjType::OBJ_CLASS, NULL);
+    classObj->init(env, ObjType::CLASS, NULL);
     classObj->m_superclass = NULL;
     classObj->m_numFields = numFields;
     classObj->m_name = name;
@@ -597,12 +597,12 @@ CRD_CODE ObjClass* ObjClass::create(Environment& env, ObjClass* superclass, int 
     // Create the metaclass.
     std::string metaclassName = name + " metaclass";
     ObjClass* metaclass = ObjClass::createSingleClass(env, 0, metaclassName);
-    metaclass->classObj = env.getBaseClass(ObjType::OBJ_CLASS);
+    metaclass->classObj = env.getBaseClass(ObjType::CLASS);
     // Make sure the metaclass isn't collected when we allocate the class.
     env.pushRoot((Obj*)metaclass);
     // Metaclasses always inherit Class and do not parallel the non-metaclass
     // hierarchy.
-    metaclass->bindSuperclass(env, env.getBaseClass(ObjType::OBJ_CLASS));
+    metaclass->bindSuperclass(env, env.getBaseClass(ObjType::CLASS));
     ObjClass* classObj = ObjClass::createSingleClass(env, numFields, name);
     // Make sure the class isn't collected while the inherited methods are being
     // bound.
@@ -630,7 +630,7 @@ const int ObjClass::MAX_FIELDS = 255;
 */
 
 CRD_CODE ObjForeign::ObjForeign(Environment& env, ObjClass* classObj, size_t size) {
-    this->init(env, ObjType::OBJ_FOREIGN, classObj);
+    this->init(env, ObjType::FOREIGN, classObj);
     this->m_data.resize(size, 0);
     this->m_destructor = env.findMethodName("<finalize>");
     ASSERT(m_destructor != -1, "Should have defined <finalize> symbol.");
@@ -652,7 +652,7 @@ CRD_CODE ObjForeign::~ObjForeign() {
 */
 
 CRD_CODE ObjInstance::ObjInstance(Environment& env, ObjClass* classObj) {
-    this->init(env, ObjType::OBJ_INSTANCE, classObj);
+    this->init(env, ObjType::INSTANCE, classObj);
     this->m_fields.resize(classObj->getNumFields(), Value::Nil());
 }
 
@@ -662,7 +662,7 @@ CRD_CODE ObjInstance::ObjInstance(Environment& env, ObjClass* classObj) {
 */
 
 CRD_CODE ObjList::ObjList(Environment& env, u32 numElements) {
-    this->init(env, ObjType::OBJ_LIST, env.getBaseClass(ObjType::OBJ_LIST));
+    this->init(env, ObjType::LIST, env.getBaseClass(ObjType::LIST));
     this->m_elements.reserve(numElements);
 }
 
@@ -688,7 +688,7 @@ CRD_CODE Value ObjList::removeAt(u32 index) {
 */
 
 CRD_CODE ObjMap::ObjMap(Environment& env) {
-    this->init(env, ObjType::OBJ_MAP, env.getBaseClass(ObjType::OBJ_MAP));
+    this->init(env, ObjType::MAP, env.getBaseClass(ObjType::MAP));
 }
 
 CRD_CODE Value ObjMap::get(Value key) {
@@ -730,7 +730,7 @@ CRD_CODE Value ObjMap::removeKey(Value key) {
 */
 
 CRD_CODE ObjRange::ObjRange(Environment& env, double from, double to, bool isInclusive): m_from(from), m_to(to), m_isInclusive(isInclusive) {
-    this->init(env, ObjType::OBJ_RANGE, env.getBaseClass(ObjType::OBJ_RANGE));
+    this->init(env, ObjType::RANGE, env.getBaseClass(ObjType::RANGE));
 }
 
 /**********************************************************
@@ -931,16 +931,16 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
 CRD_CODE void Environment::setClass(ObjClass* classObj, ObjType type) {
     switch (type) {
         case ObjType::VAL_BOOL: this->m_boolClass = classObj; break;
-        case ObjType::OBJ_CLASS: this->m_classClass = classObj; break;
-        case ObjType::OBJ_FIBER: this->m_fiberClass = classObj; break;
-        case ObjType::OBJ_FN: this->m_fnClass = classObj; break;
-        case ObjType::OBJ_LIST: this->m_listClass = classObj; break;
-        case ObjType::OBJ_MAP: this->m_mapClass = classObj; break;
+        case ObjType::CLASS: this->m_classClass = classObj; break;
+        case ObjType::FIBER: this->m_fiberClass = classObj; break;
+        case ObjType::FN: this->m_fnClass = classObj; break;
+        case ObjType::LIST: this->m_listClass = classObj; break;
+        case ObjType::MAP: this->m_mapClass = classObj; break;
         case ObjType::VAL_NULL: this->m_nullClass = classObj; break;
         case ObjType::VAL_NUM: this->m_numClass = classObj; break;
         case ObjType::VAL_OBJ: this->m_objectClass = classObj; break;
-        case ObjType::OBJ_RANGE: this->m_rangeClass = classObj; break;
-        case ObjType::OBJ_STRING: this->m_stringClass = classObj; break;
+        case ObjType::RANGE: this->m_rangeClass = classObj; break;
+        case ObjType::STRING: this->m_stringClass = classObj; break;
         default: UNREACHABLE();
     }
 }

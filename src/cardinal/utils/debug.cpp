@@ -32,20 +32,20 @@ CRD_CODE void Debug::debugPrintStackTrace(ObjFiber* fiber, ErrorFn errorFn) {
 
 CRD_CODE void Debug::dumpObject(Obj* obj) {
     switch (obj->type) {
-        case ObjType::OBJ_CLASS:
+        case ObjType::CLASS:
             std::cout << "[class " << ((ObjClass*)obj)->getName() << " " << obj << "]";
             break;
-        case ObjType::OBJ_CLOSURE: std::cout << "[closure " << obj << "]"; break;
-        case ObjType::OBJ_FIBER: std::cout << "[fiber " << obj << "]"; break;
-        case ObjType::OBJ_FN: std::cout << "[fn " << obj << "]"; break;
-        case ObjType::OBJ_FOREIGN: std::cout << "[foreign " << obj << "]"; break;
-        case ObjType::OBJ_INSTANCE: std::cout << "[instance " << obj << "]"; break;
-        case ObjType::OBJ_LIST: std::cout << "[list " << obj << "]"; break;
-        case ObjType::OBJ_MAP: std::cout << "[map " << obj << "]"; break;
-        case ObjType::OBJ_MODULE: std::cout << "[module " << obj << "]"; break;
-        case ObjType::OBJ_RANGE: std::cout << "[range " << obj << "]"; break;
-        case ObjType::OBJ_STRING: std::cout << "\"" << ((ObjString*)obj)->value() << "\""; break;
-        case ObjType::OBJ_UPVALUE: std::cout << "[upvalue " << obj << "]"; break;
+        case ObjType::CLOSURE: std::cout << "[closure " << obj << "]"; break;
+        case ObjType::FIBER: std::cout << "[fiber " << obj << "]"; break;
+        case ObjType::FN: std::cout << "[fn " << obj << "]"; break;
+        case ObjType::FOREIGN: std::cout << "[foreign " << obj << "]"; break;
+        case ObjType::INSTANCE: std::cout << "[instance " << obj << "]"; break;
+        case ObjType::LIST: std::cout << "[list " << obj << "]"; break;
+        case ObjType::MAP: std::cout << "[map " << obj << "]"; break;
+        case ObjType::MODULE: std::cout << "[module " << obj << "]"; break;
+        case ObjType::RANGE: std::cout << "[range " << obj << "]"; break;
+        case ObjType::STRING: std::cout << "\"" << ((ObjString*)obj)->value() << "\""; break;
+        case ObjType::UPVALUE: std::cout << "[upvalue " << obj << "]"; break;
         default: std::cout << "[unknown object " << static_cast<int>(obj->type) << "]"; break;
     }
 }

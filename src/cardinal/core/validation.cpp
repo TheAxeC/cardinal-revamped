@@ -18,7 +18,7 @@ CRD_CODE u32 Validation::validateIndexValue(PrimitiveInterface* vm, u32 count,
 }
 
 CRD_CODE bool Validation::validateFn(PrimitiveInterface* vm, Value arg, const char* argName) {
-    if (IS_CLOSURE(arg)) return true;
+    if (arg.is<ObjType::CLOSURE>()) return true;
     vm->setError(std::string(argName) + " must be a function.");
     return false;
 }
@@ -30,7 +30,7 @@ CRD_CODE bool Validation::validateNum(PrimitiveInterface* vm, Value arg, const c
 }
 
 CRD_CODE bool Validation::validateBool(PrimitiveInterface* vm, Value arg, const char* argName) {
-    if (IS_BOOL(arg)) return true;
+    if (arg.isBool()) return true;
     vm->setError(std::string(argName) + " must be a bool.");
     return false;
 }
@@ -60,7 +60,7 @@ CRD_CODE u32 Validation::validateIndex(PrimitiveInterface* meth, Value arg, u32 
 }
 
 CRD_CODE bool Validation::validateString(PrimitiveInterface* vm, Value arg, const char* argName) {
-    if (IS_STRING(arg)) return true;
+    if (arg.is<ObjType::STRING>()) return true;
     vm->setError(std::string(argName) + " must be a string.");
     return false;
 }
