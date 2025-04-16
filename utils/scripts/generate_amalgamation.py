@@ -16,7 +16,7 @@ def find_file(filename):
     names = [
         join(CRD_DIR, '..', 'src', 'include', filename),
         join(CRD_DIR, '..', 'src', 'cardinal', filename),
-        join(CRD_DIR, '..', 'src', 'cardinal', 'vm', filename),
+        join(CRD_DIR, '..', 'src', 'cardinal', 'runtime', filename),
         join(CRD_DIR, '..', 'src', 'cardinal', 'utils', filename),
         join(CRD_DIR, '..', 'src', 'cardinal', 'objects', filename),
         join(CRD_DIR, '..', 'src', 'cardinal', 'core', filename),
