@@ -103,8 +103,6 @@ namespace Cardinal {
 // do any masking or work to extract number values: they are unmodified. This
 // means math on numbers is fast.
 
-struct Obj;
-
 enum class ValueType {
     TAG_NAN = 0,
     TAG_NIL = 1,
@@ -116,7 +114,50 @@ enum class ValueType {
     TAG_MASK = 7
 };
 
+
+/**********************************************************
+ * OBJ
+ **********************************************************
+*/
+
+// Identifies which specific type a heap-allocated object is.
+enum class ObjType {
+    OBJ_CLASS,
+    OBJ_CLOSURE,
+    OBJ_FIBER,
+    OBJ_FN,
+    OBJ_FOREIGN,
+    OBJ_INSTANCE,
+    OBJ_LIST,
+    OBJ_MAP,
+    OBJ_MODULE,
+    OBJ_RANGE,
+    OBJ_STRING,
+    OBJ_UPVALUE,
+
+    VAL_BOOL,
+    VAL_NULL,
+    VAL_NUM,
+    VAL_OBJ
+};
+
+class ObjClass;
+
+// Base struct for all heap-allocated objects.
+struct Obj {
+    ObjType type;
+    bool isDark;
+    // The object's class.
+    ObjClass* classObj;
+    // The next object in the linked list of all currently allocated objects.
+    Obj* next;
+
+    void init(Environment& env, ObjType type, ObjClass* classObj);
+};
+
 // A Value is a tagged 64-bit value that can hold any value in the language.
+// Immutable values (null, bools, numbers, ranges, and strings) are equal 
+// if they have the same data. All other values are equal if they are identical objects.
 class Value {
 private:
 #if NAN_TAGGING
@@ -141,15 +182,16 @@ public:
     #define TRUE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_TRUE)))
     #define UNDEFINED_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_UNDEFINED)))
 
-    // static const Value Nil;
-    // static const Value False;
-    // static const Value True;
-
-    // Value(Obj* obj) : m_value((u64)obj | QNAN | SIGN_BIT) {}
-    // Value(double num) : m_value(*(u64*)&num) {}
+    // The triple casting is necessary here to satisfy some compilers:
+    // 1. (uptr) Convert the pointer to a number of the right size.
+    // 2. (u64)  Pad it up to 64 bits in 32-bit builds.
+    // 3. Or in the bits to make a tagged Nan.
+    // 4. Cast to a typedef'd value.
+    // return (Value)(SIGN_BIT | QNAN | (u64)(uptr)(obj));
+    Value(Obj* obj) : m_value((u64)obj | QNAN | SIGN_BIT) {}
+    Value(double num) : m_value(*(u64*)&num) {}
     Value(u64 value) : m_value(value) {}
     Value() : m_value(NIL_VAL) {}
-    // Value(const Value& other) : m_value(other.m_value) {}
     Value(bool boolean) : m_value(boolean ? TRUE_VAL : FALSE_VAL) {}
 
     static Value Nil() { return Value(); }
@@ -157,24 +199,24 @@ public:
     static Value True() { return Value(true); }
     static Value Undefined() { return Value(UNDEFINED_VAL); }
 
-    // double asNum() const { return *(double*)&m_value; }
+    double asNum() const { return *(double*)&m_value; }
     inline Obj* asObj() const { return reinterpret_cast<Obj*>(m_value & ~(SIGN_BIT | QNAN)); }
     inline bool asBool() const { return m_value == TRUE_VAL; }
     inline bool isObj() const { return (m_value & (QNAN | SIGN_BIT)) == (QNAN | SIGN_BIT); }
     inline bool isFalse() const { return m_value == FALSE_VAL; }
     // bool isTrue() const { return m_value == TRUE_VAL; }
-    // bool isBool() const { return m_value == TRUE_VAL || m_value == FALSE_VAL; }
+    bool isBool() const { return m_value == TRUE_VAL || m_value == FALSE_VAL; }
     inline bool isNil() const { return m_value == NIL_VAL; }
     inline bool isNum() const { return (m_value & QNAN) != QNAN; }
     inline bool isUndefined() const { return m_value == UNDEFINED_VAL; }
+    inline bool same(const Value& other) const { return m_value == other.m_value; }
     inline ValueType getType() const { 
         if (isNum()) return ValueType::TAG_NUM;
         if (isObj()) return ValueType::TAG_OBJ;
         return static_cast<ValueType>(m_value & static_cast<u64>(ValueType::TAG_MASK)); 
     }
-
     inline u64 asBits() const { return m_value; }
-
+    
     #undef SIGN_BIT
     #undef QNAN
     #undef NIL_VAL
@@ -199,9 +241,17 @@ public:
     bool isNum() const { return type == ValueType::TAG_NUM; }
     bool isUndefined() const { return type == ValueType::TAG_UNDEFINED; }
     ValueType getType() const { return type; }
+    inline bool same(const Value& other) const { 
+        if (this->type != other.type) return false;
+        if (this->type == ValueType::TAG_NUM) return this->asNum() == other.asNum();
+        return this->asObj() == other.asObj();
+    }
 #endif
     inline bool isFalsy() { return this->isFalse() || this->isNil(); }
-    bool operator==(const Value&) const = default;
+    bool operator==(const Value&) const;  
+    inline bool isObjType(ObjType type) const {
+        return this->isObj() && this->asObj()->type == type;
+    }
 };
 
 #if NAN_TAGGING
@@ -212,12 +262,6 @@ public:
 
 #if NAN_TAGGING
 
-// A mask that selects the sign bit.
-#define SIGN_BIT ((u64)1 << 63)
-
-// The bits that must be set to indicate a quiet NaN.
-#define QNAN ((u64)0x7ffc000000000000)
-
 // If the NaN bits are set, it's not a number.
 #define IS_NUM(value) (value.isNum())
 
@@ -227,19 +271,6 @@ public:
 #define IS_FALSE(value) (value.isFalse())
 #define IS_NULL(value) (value.isNil())
 #define IS_UNDEFINED(value) (value.isUndefined())
-
-// Masks out the tag bits used to identify the singleton value.
-#define MASK_TAG (7)
-
-// Tag values for the different singleton values.
-#define TAG_NAN (0)
-#define TAG_NULL (1)
-#define TAG_FALSE (2)
-#define TAG_TRUE (3)
-#define TAG_UNDEFINED (4)
-#define TAG_UNUSED2 (5)
-#define TAG_UNUSED3 (6)
-#define TAG_UNUSED4 (7)
 
 // Value -> 0 or 1.
 #define AS_BOOL(value) (value.asBool())
@@ -252,9 +283,6 @@ public:
 #define FALSE_VAL (Value::False())
 #define TRUE_VAL (Value::True())
 #define UNDEFINED_VAL (Value::Undefined())
-
-// Gets the singleton type tag for a Value (which must be a singleton).
-#define GET_TAG(value) (static_cast<u64>(value.getType()))
 
 #else
 
@@ -299,145 +327,6 @@ struct Value {
 
 #endif
 
-/**********************************************************
- * OBJ
- **********************************************************
-*/
-
-// Identifies which specific type a heap-allocated object is.
-enum class ObjType {
-    OBJ_CLASS,
-    OBJ_CLOSURE,
-    OBJ_FIBER,
-    OBJ_FN,
-    OBJ_FOREIGN,
-    OBJ_INSTANCE,
-    OBJ_LIST,
-    OBJ_MAP,
-    OBJ_MODULE,
-    OBJ_RANGE,
-    OBJ_STRING,
-    OBJ_UPVALUE,
-
-    VAL_BOOL,
-    VAL_NULL,
-    VAL_NUM,
-    VAL_OBJ
-};
-
-class ObjClass;
-
-// Base struct for all heap-allocated objects.
-struct Obj {
-    ObjType type;
-    bool isDark;
-    // The object's class.
-    ObjClass* classObj;
-    // The next object in the linked list of all currently allocated objects.
-    Obj* next;
-
-    void init(Environment& env, ObjType type, ObjClass* classObj);
-};
-
-// A union to let us reinterpret a double as raw bits and back.
-typedef union {
-    u64 bits64;
-    u32 bits32[2];
-    double num;
-} DoubleBits;
-
-class ValueUtils {
-public:
-    static inline double doubleFromBits(u64 bits) {
-        DoubleBits data;
-        data.bits64 = bits;
-        return data.num;
-    }
-
-    static inline u64 doubleToBits(double num) {
-        DoubleBits data;
-        data.num = num;
-        return data.bits64;
-    }
-
-    static inline bool isFalsyValue(Value value) {
-        return IS_FALSE(value) || IS_NULL(value);
-    }
-
-    // Interprets [value] as a [double].
-    static inline double valueToNum(Value value) {
-    #if NAN_TAGGING
-        return ValueUtils::doubleFromBits(value.asBits());
-    #else
-        return value.as.num;
-    #endif
-    }
-
-    // Converts [num] to a [Value].
-    static inline Value numToValue(double num) {
-    #if NAN_TAGGING
-        return ValueUtils::doubleToBits(num);
-    #else
-        Value value;
-        value.type = VAL_NUM;
-        value.as.num = num;
-        return value;
-    #endif
-    }
-
-    // Returns true if [a] and [b] are strictly the same value. This is identity
-    // for object values, and value equality for unboxed values.
-    static inline bool valuesSame(Value a, Value b) {
-    #if NAN_TAGGING
-        // Value types have unique bit representations and we compare object types
-        // by identity (i.e. pointer), so all we need to do is compare the bits.
-        return a == b;
-    #else
-        if (a.type != b.type) return false;
-        if (a.type == VAL_NUM) return a.as.num == b.as.num;
-        return a.as.obj == b.as.obj;
-    #endif
-    }
-
-    // Returns true if [a] and [b] are equivalent. Immutable values (null, bools,
-    // numbers, ranges, and strings) are equal if they have the same data. All
-    // other values are equal if they are identical objects.
-    static bool valuesEqual(Value a, Value b);
-
-    // Returns true if [value] is a bool. Do not call this directly, instead use
-    // [IS_BOOL].
-    static inline bool isBool(Value value) {
-    #if NAN_TAGGING
-        return value == TRUE_VAL || value == FALSE_VAL;
-    #else
-        return value.type == VAL_FALSE || value.type == VAL_TRUE;
-    #endif
-    }
-
-    // Returns true if [value] is an object of type [type]. Do not call this
-    // directly, instead use the [IS___] macro for the type in question.
-    static inline bool isObjType(Value value, ObjType type) {
-        return IS_OBJ(value) && AS_OBJ(value)->type == type;
-    }
-
-    // Converts the raw object pointer [obj] to a [Value].
-    static inline Value objectToValue(Obj* obj) {
-    #if NAN_TAGGING
-        // The triple casting is necessary here to satisfy some compilers:
-        // 1. (uptr) Convert the pointer to a number of the right size.
-        // 2. (u64)  Pad it up to 64 bits in 32-bit builds.
-        // 3. Or in the bits to make a tagged Nan.
-        // 4. Cast to a typedef'd value.
-        return (Value)(SIGN_BIT | QNAN | (u64)(uptr)(obj));
-    #else
-        Value value;
-        value.type = VAL_OBJ;
-        value.as.obj = obj;
-        return value;
-    #endif
-    }
-};
-
 // These macros cast a Value to one of the specific object types. These do *not*
 // perform any validation, so must only be used after the Value has been
 // ensured to be the right type.
@@ -451,7 +340,7 @@ public:
 #define AS_LIST(value) ((ObjList*)AS_OBJ(value))          // ObjList*
 #define AS_MAP(value) ((ObjMap*)AS_OBJ(value))            // ObjMap*
 #define AS_MODULE(value) ((ObjModule*)AS_OBJ(value))      // ObjModule*
-#define AS_NUM(value) (ValueUtils::valueToNum(value))             // double
+#define AS_NUM(value) (value.asNum())             // double
 #define AS_RANGE(v) ((ObjRange*)AS_OBJ(v))                // ObjRange*
 #define AS_STRING(v) ((ObjString*)AS_OBJ(v))              // ObjString*
 #define AS_CSTRING(v) (AS_STRING(v)->value())               // const char*
@@ -459,24 +348,24 @@ public:
 // These macros promote a primitive C value to a full Value. There are
 // more defined below that are specific to the Nan tagged or other
 // representation.
-#define BOOL_VAL(boolean) ((boolean) ? TRUE_VAL : FALSE_VAL)  // boolean
-#define NUM_VAL(num) (ValueUtils::numToValue(num))                    // double
-#define OBJ_VAL(obj) (ValueUtils::objectToValue((Obj*)(obj)))         // Any Obj___*
+#define BOOL_VAL(boolean) (Value(boolean))  // boolean
+#define NUM_VAL(num) (Value((double) (num)))                    // double
+#define OBJ_VAL(obj) (Value((Obj*)(obj)))         // Any Obj___*
 
 // These perform type tests on a Value, returning `true` if the Value is of the
 // given type.
-#define IS_BOOL(value) (ValueUtils::isBool(value))                       // Bool
-#define IS_CLASS(value) (ValueUtils::isObjType(value, ObjType::OBJ_CLASS))          // ObjClass
-#define IS_CLOSURE(value) (ValueUtils::isObjType(value, ObjType::OBJ_CLOSURE))      // ObjClosure
-#define IS_FIBER(value) (ValueUtils::isObjType(value, ObjType::OBJ_FIBER))          // ObjFiber
-#define IS_FN(value) (ValueUtils::isObjType(value, ObjType::OBJ_FN))                // ObjFn
-#define IS_FOREIGN(value) (ValueUtils::isObjType(value, ObjType::OBJ_FOREIGN))      // ObjForeign
-#define IS_FOREIGNCLASS(value) (ValueUtils::isObjType(value, ObjType::OBJ_FOREIGNCLASS)) // ObjForeign
-#define IS_INSTANCE(value) (ValueUtils::isObjType(value, ObjType::OBJ_INSTANCE))    // ObjInstance
-#define IS_LIST(value) (ValueUtils::isObjType(value, ObjType::OBJ_LIST))            // ObjList
-#define IS_MAP(value) (ValueUtils::isObjType(value, ObjType::OBJ_MAP))              // ObjMap
-#define IS_RANGE(value) (ValueUtils::isObjType(value, ObjType::OBJ_RANGE))          // ObjRange
-#define IS_STRING(value) (ValueUtils::isObjType(value, ObjType::OBJ_STRING))        // ObjString
+#define IS_BOOL(value) (value.isBool())                       // Bool
+#define IS_CLASS(value) (value.isObjType(ObjType::OBJ_CLASS))          // ObjClass
+#define IS_CLOSURE(value) (value.isObjType(ObjType::OBJ_CLOSURE))      // ObjClosure
+#define IS_FIBER(value) (value.isObjType(ObjType::OBJ_FIBER))          // ObjFiber
+#define IS_FN(value) (value.isObjType(ObjType::OBJ_FN))                // ObjFn
+#define IS_FOREIGN(value) (value.isObjType(ObjType::OBJ_FOREIGN))      // ObjForeign
+#define IS_FOREIGNCLASS(value) (value.isObjType(ObjType::OBJ_FOREIGNCLASS)) // ObjForeign
+#define IS_INSTANCE(value) (value.isObjType(ObjType::OBJ_INSTANCE))    // ObjInstance
+#define IS_LIST(value) (value.isObjType(ObjType::OBJ_LIST))            // ObjList
+#define IS_MAP(value) (value.isObjType(ObjType::OBJ_MAP))              // ObjMap
+#define IS_RANGE(value) (value.isObjType(ObjType::OBJ_RANGE))          // ObjRange
+#define IS_STRING(value) (value.isObjType(ObjType::OBJ_STRING))        // ObjString
 
 /**********************************************************
  * OBJSTRING
@@ -1025,7 +914,7 @@ u32 hashValue(Value value);
 class ObjMap: public Obj {
     friend class GarbageCollector;
     struct HashClass { std::size_t operator()(const Value& s) const /*noexcept*/ { return hashValue(s); } };
-    struct KeyEqual { bool operator()(const Value& lhs, const Value& rhs) const { return ValueUtils::valuesEqual(lhs, rhs); } };
+    struct KeyEqual { bool operator()(const Value& lhs, const Value& rhs) const { return lhs == rhs; } };
 public:
     // Creates a new empty map.
     ObjMap(Environment& env);
@@ -1227,39 +1116,17 @@ public:
     inline ObjClass* getClass(Value value) {
         if (IS_NUM(value)) return this->m_numClass;
         if (IS_OBJ(value)) return AS_OBJ(value)->classObj;
-    #if NAN_TAGGING
-        switch (GET_TAG(value)) {
-            case TAG_FALSE:
-                return this->m_boolClass;
-                break;
-            case TAG_NAN:
-                return this->m_numClass;
-                break;
-            case TAG_NULL:
-                return this->m_nullClass;
-                break;
-            case TAG_TRUE:
-                return this->m_boolClass;
-                break;
-            case TAG_UNDEFINED:
+        switch (value.getType()) {
+            case ValueType::TAG_FALSE: return this->m_boolClass;
+            case ValueType::TAG_NIL: return this->m_nullClass;
+            case ValueType::TAG_NUM: return this->m_numClass;
+            case ValueType::TAG_TRUE: return this->m_boolClass;
+            case ValueType::TAG_OBJ: return AS_OBJ(value)->classObj;
+            case ValueType::TAG_UNDEFINED:
+            case ValueType::TAG_MASK:
+            case ValueType::TAG_NAN:
                 UNREACHABLE();
         }
-    #else
-        switch (value.type) {
-            case VAL_FALSE:
-                return this->boolClass;
-            case VAL_NULL:
-                return this->nullClass;
-            case VAL_NUM:
-                return this->numClass;
-            case VAL_TRUE:
-                return this->boolClass;
-            case VAL_OBJ:
-                return AS_OBJ(value)->classObj;
-            case VAL_UNDEFINED:
-                UNREACHABLE();
-        }
-    #endif
         UNREACHABLE();
         return NULL;
     }

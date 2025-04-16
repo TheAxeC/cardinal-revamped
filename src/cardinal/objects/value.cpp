@@ -35,13 +35,25 @@ static inline int powerOf2Ceil(int n) {
  **********************************************************
 */
 
-#if not NAN_TAGGING
-
-bool Value::operator==(const Value& other) const {
-    return ValueUtils::valuesEqual(*this, other);
+CRD_CODE bool Value::operator==(const Value& other) const {
+    if (this->same(other)) return true;
+    // If we get here, it's only possible for two heap-allocated immutable objects
+    // to be equal.
+    if (!this->isObj() || !other.isObj()) return false;
+    Obj* aObj = this->asObj();
+    Obj* bObj = other.asObj();
+    // Must be the same type.
+    if (aObj->type != bObj->type) return false;
+    switch (aObj->type) {
+        case ObjType::OBJ_RANGE: return *(ObjRange*)aObj == *(ObjRange*)bObj;
+        case ObjType::OBJ_STRING: {
+            ObjString* aString = (ObjString*)aObj;
+            ObjString* bString = (ObjString*)bObj;
+            return aString->value() == bString->value();
+        }
+        default: return false;
+    }
 }
-
-#endif
 
 static inline u32 hashBits(u64 hash) {
     // From v8's ComputeLongHash() which in turn cites:
@@ -59,7 +71,7 @@ static inline u32 hashBits(u64 hash) {
 // Generates a hash code for [num].
 static inline u32 hashNumber(double num) {
     // Hash the raw bits of the value.
-    return hashBits(ValueUtils::doubleToBits(num));
+    return hashBits(*(u64*)&num);
 }
 
 // Generates a hash code for [object].
@@ -105,26 +117,6 @@ u32 hashValue(Value value) {
     }
     return 0;
 #endif
-}
-
-CRD_CODE bool ValueUtils::valuesEqual(Value a, Value b) {
-    if (ValueUtils::valuesSame(a, b)) return true;
-    // If we get here, it's only possible for two heap-allocated immutable objects
-    // to be equal.
-    if (!IS_OBJ(a) || !IS_OBJ(b)) return false;
-    Obj* aObj = AS_OBJ(a);
-    Obj* bObj = AS_OBJ(b);
-    // Must be the same type.
-    if (aObj->type != bObj->type) return false;
-    switch (aObj->type) {
-        case ObjType::OBJ_RANGE: return *(ObjRange*)aObj == *(ObjRange*)bObj;
-        case ObjType::OBJ_STRING: {
-            ObjString* aString = (ObjString*)aObj;
-            ObjString* bString = (ObjString*)bObj;
-            return aString->value() == bString->value();
-        }
-        default: return false;
-    }
 }
 
 /**********************************************************

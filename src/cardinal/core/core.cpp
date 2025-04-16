@@ -108,7 +108,7 @@ CRD_CODE primitiveFuncList classMethodList = {
 
 CRD_CODE primitiveMap classMetaMethods[] = {
     {"same(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return BOOL_VAL(ValueUtils::valuesEqual(args[1], args[2]));
+         return BOOL_VAL(args[1] == args[2]);
      }}};
 
 CRD_CODE primitiveFuncList classMetaMethodList = {
@@ -120,10 +120,10 @@ CRD_CODE primitiveMap objectMethods[] = {
          return FALSE_VAL;
      }},
     {"==(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return BOOL_VAL(ValueUtils::valuesEqual(args[0], args[1]));
+         return BOOL_VAL(args[0] == args[1]);
      }},
     {"!=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return BOOL_VAL(!ValueUtils::valuesEqual(args[0], args[1]));
+         return BOOL_VAL(args[0] != args[1]);
      }},
     {"is(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
          if (!IS_CLASS(args[1])) {
@@ -709,7 +709,7 @@ CRD_CODE primitiveMap numMetaMethods[] = {
         return NUM_VAL(number);
     }},
     {"infinity", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(INFINITY); }},
-    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(ValueUtils::doubleFromBits((u64)0x7FF8000000000000)); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
+    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((u64)0x7FF8000000000000); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
     {"pi", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(3.14159265358979323846264338327950288); }},
     {"tau", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(6.28318530717958647692528676655900577); }},
     {"largest", [](PrimitiveInterface* meth, Value* args) -> Value { return NUM_VAL(DBL_MAX); }},

@@ -51,30 +51,16 @@ CRD_CODE void Debug::dumpObject(Obj* obj) {
 }
 
 CRD_CODE void Debug::dumpValue(Value value) {
-#if NAN_TAGGING
-    if (IS_NUM(value)) {
-        std::cout << std::format("{:.14g}", AS_NUM(value));
-    } else if (IS_OBJ(value)) {
-        Debug::dumpObject(AS_OBJ(value));
-    } else {
-        switch (GET_TAG(value)) {
-            case TAG_FALSE:     std::cout << "false"; break;
-            case TAG_NAN:       std::cout << "NaN"; break;
-            case TAG_NULL:      std::cout << "null"; break;
-            case TAG_TRUE:      std::cout << "true"; break;
-            case TAG_UNDEFINED: UNREACHABLE();
-        }
+    switch (value.getType()) {
+        case ValueType::TAG_FALSE:     std::cout << "false"; break;
+        case ValueType::TAG_NIL:      std::cout << "null"; break;
+        case ValueType::TAG_NUM:       std::cout << std::format("{:.14g}", AS_NUM(value)); break;
+        case ValueType::TAG_TRUE:      std::cout << "true"; break;
+        case ValueType::TAG_NAN:       std::cout << "NaN"; break;
+        case ValueType::TAG_OBJ:       Debug::dumpObject(AS_OBJ(value)); break;
+        case ValueType::TAG_UNDEFINED: UNREACHABLE();
+        case ValueType::TAG_MASK:      UNREACHABLE();
     }
-#else
-  switch (value.type) {
-    case VAL_FALSE:     std::cout << "false"; break;
-    case VAL_NULL:      std::cout << "null"; break;
-    case VAL_NUM:       std::cout << std::format("{:.14g}", AS_NUM(value)); break;
-    case VAL_TRUE:      std::cout << "true"; break;
-    case VAL_OBJ:       Debug::dumpObject(AS_OBJ(value)); break;
-    case VAL_UNDEFINED: UNREACHABLE();
-  }
-#endif
 }
 
 CRD_CODE int Debug::dumpInstruction(Environment* env, ObjFn* fn, int i, int* lastLine) {
