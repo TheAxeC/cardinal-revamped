@@ -111,7 +111,7 @@ CRD_CODE void Interpreter::runtimeError() {
         // Every fiber along the call chain gets aborted with the same error.
         current->setError(error);
         // If the caller ran this fiber using "try", give it the error and stop.
-        if (current->getState() == FiberState::FIBER_TRY) {
+        if (current->getState() == FiberState::TRY) {
             // Make the caller's try method return the error message.
             current->getCaller()->returnValue(OBJ_VAL(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, this->m_fiber->getError())));
             this->m_fiber = current->getCaller();
@@ -134,19 +134,19 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
     if (methodType == (u8)Opcode::METHOD_STATIC) classObj = classObj->classObj;
     Method method;
     if (IS_STRING(methodValue)) {
-        method.type = MethodType::METHOD_FOREIGN;
+        method.type = MethodType::FOREIGN;
         method.as.foreign = nullptr;
         ForeignClassData* cls = module->getForeignClass(*this->m_env, name);
         if (cls != nullptr) {
             method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
-        if (method.type != MethodType::METHOD_FOREIGN || method.as.foreign == nullptr) {
+        if (method.type != MethodType::FOREIGN || method.as.foreign == nullptr) {
             this->m_fiber->setError("Could not find foreign method '" + AS_CSTRING(methodValue) + "' for class "+classObj->getName()+" in module '"+module->getName()+"'.");
             return;
         }
     } else {
         method.as.closure = AS_CLOSURE(methodValue);
-        method.type = MethodType::METHOD_BLOCK;
+        method.type = MethodType::BLOCK;
         // Patch up the bytecode now that we know the superclass.
         method.as.closure->getFunction()->bindMethodCode(classObj);
         
@@ -180,7 +180,7 @@ CRD_CODE void Interpreter::createForeign(Value* stack) {
     ASSERT(symbol != -1, "Should have defined <allocate> symbol.");
     ASSERT(classObj->getMethodCount() > symbol, "Class should have allocator.");
     Method* method = &classObj->getMethod(symbol);
-    ASSERT(method->type == MethodType::METHOD_FOREIGN, "Allocator should be foreign.");
+    ASSERT(method->type == MethodType::FOREIGN, "Allocator should be foreign.");
     // Wrap arguments into a foreign-friendly buffer
     int numArgs = m_fiber->getStackTop() - stack;
     Arguments args = {stack, numArgs};
@@ -229,7 +229,7 @@ CRD_CODE Value Interpreter::importModule(Value name) {
 CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     // Remember the current fiber so we can find it if a GC happens.
     this->m_fiber = fiber;
-    fiber->setState(FiberState::FIBER_ROOT);
+    fiber->setState(FiberState::ROOT);
     // Hoist these into local variables. They are accessed frequently in the loop
     // but assigned less frequently. Keeping them in locals and updating them when
     // a call frame has been pushed or popped gives a large speed boost.
@@ -513,13 +513,13 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             completeCall:
                 // If the class's method table doesn't include the symbol, bail.
                 if (symbol >= classObj->getMethodCount() ||
-                    (method = &classObj->getMethod(symbol))->type == MethodType::METHOD_NONE) {
+                    (method = &classObj->getMethod(symbol))->type == MethodType::NONE) {
                     this->m_fiber->setError(std::format("{} does not implement '{}'.", classObj->getName(), this->m_env->getMethodName(symbol)));
                     if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                     DISPATCH();
                 }
                 switch (method->type) {
-                    case MethodType::METHOD_PRIMITIVE: {
+                    case MethodType::PRIMITIVE: {
                         PrimitiveInterface res(this->m_env, this->m_fiber);
                         res.writeFn = this->m_env->getWriteFn();
                         args[0] = method->as.primitive(&res, args);
@@ -542,7 +542,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         }
                         break;
                     }
-                    case MethodType::METHOD_FUNCTION_CALL: {
+                    case MethodType::FUNCTION_CALL: {
                         ASSERT(IS_CLOSURE(args[0]), "Receiver must be a closure.");
                         // We only care about missing arguments, not extras. The "- 1" is because
                         // numArgs includes the receiver, the function itself, which we don't want to
@@ -559,7 +559,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         loadFrame();
                         break;
                     }
-                    case MethodType::METHOD_FOREIGN: {
+                    case MethodType::FOREIGN: {
                         handle.args->args = fiber->getStackTop() - numArgs;
                         method->as.foreign(&handle);
                         // Discard the stack slots for the arguments and temporaries but leave one
@@ -568,12 +568,12 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
                         break;
                     }
-                    case MethodType::METHOD_BLOCK:
+                    case MethodType::BLOCK:
                         storeFrame();
                         fiber->callFunction((ObjClosure*)method->as.closure, numArgs);
                         loadFrame();
                         break;
-                    case MethodType::METHOD_NONE:
+                    case MethodType::NONE:
                         UNREACHABLE();
                         break;
             }

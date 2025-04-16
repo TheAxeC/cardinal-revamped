@@ -148,7 +148,7 @@ CRD_CODE void GarbageCollector::blackenClass(Environment& env, ObjClass* classOb
     this->grayObj(env, (Obj*)classObj->m_superclass);
     // Method function objects.
     for (auto& method : classObj->m_methods) {
-        if (method.type == MethodType::METHOD_BLOCK) {
+        if (method.type == MethodType::BLOCK) {
             this->grayObj(env, (Obj*)method.as.closure);
         }
     }

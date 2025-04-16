@@ -46,8 +46,6 @@ namespace Cardinal {
 // The representation is controlled by the `NAN_TAGGING` define. If that's
 // defined, Nan tagging is used.
 
-struct Obj;
-
 // An IEEE 754 double-precision float is a 64-bit value with bits laid out like:
 //
 // 1 Sign bit
@@ -104,6 +102,9 @@ struct Obj;
 // all stuffed into a single 64-bit sequence. Even better, we don't have to
 // do any masking or work to extract number values: they are unmodified. This
 // means math on numbers is fast.
+
+struct Obj;
+
 #if NAN_TAGGING
 
 typedef u64 Value;
@@ -655,15 +656,15 @@ struct CallFrame {
 // detected from the state of other fields in the fiber.
 enum class FiberState {
     // The fiber is being run from another fiber using a call to `try()`.
-    FIBER_TRY,
+    TRY,
     // The fiber was directly invoked by `runInterpreter()`. This means it's the
     // initial fiber used by a call to running the VM.
-    FIBER_ROOT,
+    ROOT,
     // The fiber is invoked some other way. If [caller] is `NULL` then the fiber
     // was invoked using `call()`. If [numFrames] is zero, then the fiber has
     // finished running and is done. If [numFrames] is one and that frame's `ip`
     // points to the first byte of code, the fiber has not been started yet.
-    FIBER_OTHER,
+    OTHER,
 };
 
 class ObjFiber: public Obj {
@@ -772,15 +773,15 @@ class PrimitiveInterface;
 enum class MethodType {
     // A primitive method implemented in C in the VM. Unlike foreign methods,
     // this can directly manipulate the fiber's stack.
-    METHOD_PRIMITIVE,
+    PRIMITIVE,
     // A primitive that handles .call on Fn.
-    METHOD_FUNCTION_CALL,
+    FUNCTION_CALL,
     // A externally-defined C method.
-    METHOD_FOREIGN,
+    FOREIGN,
     // A normal user-defined method.
-    METHOD_BLOCK,
+    BLOCK,
     // No method for the given symbol.
-    METHOD_NONE
+    NONE
 };
 
 // The type of a primitive function.
@@ -792,7 +793,7 @@ enum class MethodType {
 typedef Value (*Primitive)(PrimitiveInterface* vm, Value* args);
 
 struct Method {
-    MethodType type = MethodType::METHOD_NONE;
+    MethodType type = MethodType::NONE;
     union {
         Primitive primitive;
         ForeignMethodFn foreign;

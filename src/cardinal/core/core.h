@@ -73,7 +73,7 @@ private:
     void initialize_core_meta();
 
     ObjClass* setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
-    void registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type = MethodType::METHOD_PRIMITIVE);  
+    void registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type = MethodType::PRIMITIVE);  
     ObjClass* defineClass(const char* name);
     ObjClass* defineFullClass(ObjClass* cls, const char* name);
 

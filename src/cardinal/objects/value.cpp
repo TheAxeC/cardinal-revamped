@@ -311,7 +311,7 @@ CRD_CODE void ForeignClassData::addMethod(bool isStatic, int symbol, ForeignMeth
 
 CRD_CODE void ForeignClassData::bindForeignClass(Environment& env, ObjClass* classObj) {
     Method method;
-    method.type = MethodType::METHOD_FOREIGN;
+    method.type = MethodType::FOREIGN;
     // Add the symbol even if there is no allocator so we can ensure that the
     // symbol itself is always in the symbol table.
     int symbol = env.ensureMethodName("<allocate>");
@@ -499,7 +499,7 @@ CRD_CODE ObjFiber::ObjFiber(Environment& env, ObjClosure* closure) {
     this->m_openUpvalues = NULL;
     this->m_caller = NULL;
     this->m_error = "";
-    this->m_state = FiberState::FIBER_OTHER;
+    this->m_state = FiberState::OTHER;
     if (closure != NULL) {
         // Initialize the first call frame.
         this->appendCallFrame(closure, this->m_stack.data());
@@ -648,8 +648,8 @@ CRD_CODE ObjForeign::~ObjForeign() {
     if (m_destructor == -1) return;
     if (m_destructor >= this->classObj->getMethodCount()) return;
     Method& method = this->classObj->getMethod(m_destructor);
-    if (method.type == MethodType::METHOD_NONE) return;
-    ASSERT(method.type == MethodType::METHOD_FOREIGN, "Finalizer should be foreign.");
+    if (method.type == MethodType::NONE) return;
+    ASSERT(method.type == MethodType::FOREIGN, "Finalizer should be foreign.");
     FinalizerFn finalizer = (FinalizerFn)method.as.foreign;
     finalizer(this->m_data.data());
 }

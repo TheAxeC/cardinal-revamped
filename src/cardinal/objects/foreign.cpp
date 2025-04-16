@@ -156,7 +156,7 @@ CRD_CODE LangResult Function::call() {
         handle->emptyUpvalues();
         handle->resetCaller();
         handle->clearError();
-        handle->setState(FiberState::FIBER_OTHER);
+        handle->setState(FiberState::OTHER);
     }
     // handle->numFrames = 1;
     // CallFrame& frame = handle->frames.emplace_back();

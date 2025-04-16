@@ -62,7 +62,7 @@ CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(const char* name, primitive
     for (int i=0;i<funcs.length;i++) 
         this->registerPrimitiveFunc(newcls, funcs.list[i].name, funcs.list[i].prim);
     for (int i=0;i<funcFuncs.length;i++) 
-        this->registerPrimitiveFunc(newcls, funcFuncs.list[i].name, funcFuncs.list[i].prim, MethodType::METHOD_FUNCTION_CALL);
+        this->registerPrimitiveFunc(newcls, funcFuncs.list[i].name, funcFuncs.list[i].prim, MethodType::FUNCTION_CALL);
     return newcls;
 }
 
@@ -227,7 +227,7 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
         // suspended fiber, it will run and then return to the fiber that called it
         // and so on.
         if (fiber->getCaller() != NULL) return vm->setError("Fiber has already been called.");
-        if (fiber->getState() == FiberState::FIBER_ROOT) return vm->setError("Cannot call root fiber.");
+        if (fiber->getState() == FiberState::ROOT) return vm->setError("Cannot call root fiber.");
         // Remember who ran it.
         fiber->setCaller(vm->fiber);
     }
@@ -287,7 +287,7 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
         meth->fiber = current->getCaller();
         // Unhook this fiber from the one that called it.
         current->resetCaller();
-        current->setState(FiberState::FIBER_OTHER);
+        current->setState(FiberState::OTHER);
         if (meth->fiber != NULL) {
             // Make the caller's run method return null.
             meth->fiber->returnValue(NULL_VAL);
@@ -300,7 +300,7 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
         meth->fiber = current->getCaller();
         // Unhook this fiber from the one that called it.
         current->resetCaller();
-        current->setState(FiberState::FIBER_OTHER);
+        current->setState(FiberState::OTHER);
         if (meth->fiber != NULL) {
             // Make the caller's run method return the argument passed to yield.
             meth->fiber->returnValue(args[1]);
@@ -347,14 +347,14 @@ CRD_CODE primitiveMap fiberMethods[] = {
     {"try()", [](PrimitiveInterface* meth, Value* args) -> Value {
         runFiber(meth, AS_FIBER(args[0]), args, true, false, "try");
         // If we're switching to a valid fiber to try, remember that we're trying it.
-        if (!meth->fiber->hasError()) meth->fiber->setState(FiberState::FIBER_TRY);
+        if (!meth->fiber->hasError()) meth->fiber->setState(FiberState::TRY);
         meth->status = false;
         return NULL_VAL;
     }},
     {"try(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         runFiber(meth, AS_FIBER(args[0]), args, true, true, "try");
         // If we're switching to a valid fiber to try, remember that we're trying it.
-        if (!meth->fiber->hasError()) meth->fiber->setState(FiberState::FIBER_TRY);
+        if (!meth->fiber->hasError()) meth->fiber->setState(FiberState::TRY);
         meth->status = false;
         return NULL_VAL;
     }}};
