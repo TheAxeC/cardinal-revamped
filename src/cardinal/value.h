@@ -264,6 +264,12 @@ public:
     inline bool isModule() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_MODULE; }
     inline bool isRange() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_RANGE; }
     inline bool isString() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_STRING; }
+
+    template <ObjType TYPE>
+    inline bool is() const { return this->isObj() && this->asObj()->type == TYPE; }
+
+    template<typename T>
+    inline T* as() const { return reinterpret_cast<T*>(this->asObj()); }
 };
 
 #if NAN_TAGGING
@@ -272,97 +278,22 @@ public:
     static_assert(sizeof(Value) == 8, "Value must be 8 bytes");
 #endif
 
-
-
-
-#if NAN_TAGGING
-
-// An object pointer is a NaN with a set sign bit.
-#define IS_OBJ(value) (value.isObj())
-
-#define IS_FALSE(value) (value.isFalse())
-#define IS_NULL(value) (value.isNil())
-#define IS_UNDEFINED(value) (value.isUndefined())
-
-// Value -> 0 or 1.
-#define AS_BOOL(value) (value.asBool())
-
-// Value -> Obj*.
-#define AS_OBJ(value) (value.asObj())
-
-// Singleton values.
-#define NULL_VAL (Value::Nil())
-#define FALSE_VAL (Value::False())
-#define TRUE_VAL (Value::True())
-#define UNDEFINED_VAL (Value::Undefined())
-
-#else
-
-enum ValueType {
-    VAL_FALSE,
-    VAL_NULL,
-    VAL_NUM,
-    VAL_TRUE,
-    VAL_UNDEFINED,
-    VAL_OBJ
-};
-
-struct Value {
-    ValueType type;
-    union {
-        double num;
-        Obj* obj;
-    } as;
-
-    bool operator==(const Value& other) const;
-};
-
-// Value -> 0 or 1.
-#define AS_BOOL(value) ((value).type == VAL_TRUE)
-
-// Value -> Obj*.
-#define AS_OBJ(v) ((v).as.obj)
-
-// Determines if [value] is a garbage-collected object or not.
-#define IS_OBJ(value) ((value).type == VAL_OBJ)
-
-#define IS_FALSE(value) ((value).type == VAL_FALSE)
-#define IS_NULL(value) ((value).type == VAL_NULL)
-#define IS_NUM(value) ((value).type == VAL_NUM)
-#define IS_UNDEFINED(value) ((value).type == VAL_UNDEFINED)
-
-// Singleton values.
-#define FALSE_VAL ((Value){VAL_FALSE, {0}})
-#define NULL_VAL ((Value){VAL_NULL, {0}})
-#define TRUE_VAL ((Value){VAL_TRUE, {0}})
-#define UNDEFINED_VAL ((Value){VAL_UNDEFINED, {0}})
-
-#endif
-
 // These macros cast a Value to one of the specific object types. These do *not*
 // perform any validation, so must only be used after the Value has been
 // ensured to be the right type.
-#define AS_CLASS(value) ((ObjClass*)AS_OBJ(value))        // ObjClass*
-#define AS_CLOSURE(value) ((ObjClosure*)AS_OBJ(value))    // ObjClosure*
-#define AS_FIBER(v) ((ObjFiber*)AS_OBJ(v))                // ObjFiber*
-#define AS_FN(value) ((ObjFn*)AS_OBJ(value))              // ObjFn*
-#define AS_FOREIGN(v) ((ObjForeign*)AS_OBJ(v))            // ObjForeign*
-#define AS_FOREIGNCLASS(v) ((ObjForeignClass*)AS_OBJ(v))  // ObjForeignClass*
-#define AS_INSTANCE(value) ((ObjInstance*)AS_OBJ(value))  // ObjInstance*
-#define AS_LIST(value) ((ObjList*)AS_OBJ(value))          // ObjList*
-#define AS_MAP(value) ((ObjMap*)AS_OBJ(value))            // ObjMap*
-#define AS_MODULE(value) ((ObjModule*)AS_OBJ(value))      // ObjModule*
+#define AS_CLASS(value) ((ObjClass*)value.asObj())        // ObjClass*
+#define AS_CLOSURE(value) ((ObjClosure*)value.asObj())    // ObjClosure*
+#define AS_FIBER(v) ((ObjFiber*)v.asObj())                // ObjFiber*
+#define AS_FN(value) ((ObjFn*)value.asObj())              // ObjFn*
+#define AS_FOREIGN(v) ((ObjForeign*)v.asObj())            // ObjForeign*
+#define AS_INSTANCE(value) ((ObjInstance*)value.asObj())  // ObjInstance*
+#define AS_LIST(value) ((ObjList*)value.asObj())          // ObjList*
+#define AS_MAP(value) ((ObjMap*)value.asObj())            // ObjMap*
+#define AS_MODULE(value) ((ObjModule*)value.asObj())      // ObjModule*
 #define AS_NUM(value) (value.asNum())             // double
-#define AS_RANGE(v) ((ObjRange*)AS_OBJ(v))                // ObjRange*
-#define AS_STRING(v) ((ObjString*)AS_OBJ(v))              // ObjString*
+#define AS_RANGE(v) ((ObjRange*)v.asObj())                // ObjRange*
+#define AS_STRING(v) ((ObjString*)v.asObj())              // ObjString*
 #define AS_CSTRING(v) (AS_STRING(v)->value())               // const char*
-
-// These macros promote a primitive C value to a full Value. There are
-// more defined below that are specific to the Nan tagged or other
-// representation.
-#define BOOL_VAL(boolean) (Value(boolean))  // boolean
-#define NUM_VAL(num) (Value((double) (num)))                    // double
-#define OBJ_VAL(obj) (Value((Obj*)(obj)))         // Any Obj___*
 
 // These perform type tests on a Value, returning `true` if the Value is of the
 // given type.
@@ -372,7 +303,6 @@ struct Value {
 #define IS_FIBER(value) (value.isObjType(ObjType::OBJ_FIBER))          // ObjFiber
 #define IS_FN(value) (value.isObjType(ObjType::OBJ_FN))                // ObjFn
 #define IS_FOREIGN(value) (value.isObjType(ObjType::OBJ_FOREIGN))      // ObjForeign
-#define IS_FOREIGNCLASS(value) (value.isObjType(ObjType::OBJ_FOREIGNCLASS)) // ObjForeign
 #define IS_INSTANCE(value) (value.isObjType(ObjType::OBJ_INSTANCE))    // ObjInstance
 #define IS_LIST(value) (value.isObjType(ObjType::OBJ_LIST))            // ObjList
 #define IS_MAP(value) (value.isObjType(ObjType::OBJ_MAP))              // ObjMap
@@ -1011,7 +941,7 @@ public:
 
     inline ObjModule* getModule(Value name) {
         Value moduleValue = this->m_modules->get(name);
-        return !IS_UNDEFINED(moduleValue) ? AS_MODULE(moduleValue) : nullptr;
+        return !moduleValue.isUndefined() ? moduleValue.as<ObjModule>() : nullptr;
     }
 
     inline void addModule(Value name, ObjModule* module) {
@@ -1111,13 +1041,13 @@ public:
     // header doesn't have a full definitely of CardinalInterpreter yet.
     inline ObjClass* getClass(Value value) {
         if (value.isNum()) return this->m_numClass;
-        if (value.isObj()) return AS_OBJ(value)->classObj;
+        if (value.isObj()) return value.asObj()->classObj;
         switch (value.getType()) {
             case ValueType::TAG_FALSE: return this->m_boolClass;
             case ValueType::TAG_NIL: return this->m_nullClass;
             case ValueType::TAG_NUM: return this->m_numClass;
             case ValueType::TAG_TRUE: return this->m_boolClass;
-            case ValueType::TAG_OBJ: return AS_OBJ(value)->classObj;
+            case ValueType::TAG_OBJ: return value.asObj()->classObj;
             case ValueType::TAG_UNDEFINED:
             case ValueType::TAG_MASK:
             case ValueType::TAG_NAN:

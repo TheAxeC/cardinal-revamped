@@ -45,7 +45,7 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
     this->m_fn->setName(debugName);
     // In the function that contains this one, load the resulting function object.
     if (this->m_parent != nullptr) {
-        int constant = this->m_parent->addConstant(OBJ_VAL(this->m_fn));
+        int constant = this->m_parent->addConstant(Value(this->m_fn));
         // Wrap the function in a closure. We do this even if it has no upvalues so
         // that the VM can uniformly assume all called objects are closures. This
         // makes creating a function a little slower, but makes invoking them
@@ -160,7 +160,7 @@ CRD_CODE int CodeGenerator::addConstant(Value constant) {
     // It's a new constant.
     if (this->m_fn->getConstantCount() < CodeGenerator::s_MAX_CONSTANTS) {
         this->m_fn->pushConstant(constant);
-        this->m_constants->set(constant, NUM_VAL(this->m_fn->getConstantCount() - 1));
+        this->m_constants->set(constant, Value((double) (this->m_fn->getConstantCount() - 1)));
     }
     else this->m_parser.parseError(std::format("A function may only contain {} unique constants.", CodeGenerator::s_MAX_CONSTANTS));
 
@@ -191,7 +191,7 @@ CRD_CODE int CodeGenerator::declareVariable(Token* token) {
     // Top-level module scope.
     if (this->m_scopeDepth == -1) {
         int line = -1;
-        int symbol = this->m_module->defineVariable(this->m_obj, token->start, token->length, NULL_VAL, &line);
+        int symbol = this->m_module->defineVariable(this->m_obj, token->start, token->length, Value::Nil(), &line);
         if (symbol == -1) {
             this->m_parser.parseError("Module variable is already defined.");
         }

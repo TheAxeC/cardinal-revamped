@@ -137,8 +137,8 @@ CRD_CODE void GarbageCollector::grayObj(Environment& env, Obj* obj) {
 }
 
 CRD_CODE void GarbageCollector::grayValue(Environment& env, Value value) {
-    if (!IS_OBJ(value)) return;
-    this->grayObj(env, AS_OBJ(value));
+    if (!value.isObj()) return;
+    this->grayObj(env, value.asObj());
 }
 
 CRD_CODE void GarbageCollector::blackenClass(Environment& env, ObjClass* classObj) {

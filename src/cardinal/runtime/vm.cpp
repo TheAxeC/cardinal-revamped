@@ -113,7 +113,7 @@ CRD_CODE void Interpreter::runtimeError() {
         // If the caller ran this fiber using "try", give it the error and stop.
         if (current->getState() == FiberState::TRY) {
             // Make the caller's try method return the error message.
-            current->getCaller()->returnValue(OBJ_VAL(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, this->m_fiber->getError())));
+            current->getCaller()->returnValue(Value(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, this->m_fiber->getError())));
             this->m_fiber = current->getCaller();
             return;
         }
@@ -165,7 +165,7 @@ CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
     if (this->m_fiber->hasError()) return;
     std::string nameStr = AS_STRING(name)->value();
     ObjClass* classObj = ObjClass::create(*this->m_env, AS_CLASS(superclass), numFields, nameStr);
-    this->m_fiber->returnValue(OBJ_VAL(classObj));
+    this->m_fiber->returnValue(Value(classObj));
     if (numFields == -1) {
         ForeignClassData* cls = module->getForeignClass(*this->m_env, classObj->getName());
         if (cls == nullptr) return;
@@ -196,32 +196,32 @@ CRD_CODE Value Interpreter::resolveModule(Value name) {
     // If they resolved to the exact same string, we don't need to copy it.
     if (resolved == AS_CSTRING(name)) return name;
     // Copy the string into a String object.
-    return OBJ_VAL(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, resolved));
+    return Value(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, resolved));
 }
 
 CRD_CODE Value Interpreter::importModule(Value name) {
     name = this->resolveModule(name);
     // If the module is already loaded, we don't need to do anything.
     ObjModule* existingMod = this->m_env->getModule(name);
-    if (existingMod != nullptr) return OBJ_VAL(existingMod);
-    this->m_env->pushRoot(AS_OBJ(name));
+    if (existingMod != nullptr) return Value(existingMod);
+    this->m_env->pushRoot(name.asObj());
     bool error = false;
     std::string source = this->m_env->loadModule(AS_CSTRING(name).c_str(), error);
     if (error) {
         this->m_fiber->setError(std::format("Could not load module '{}'.", AS_CSTRING(name)));
         this->m_env->popRoot();  // name.
-        return NULL_VAL;
+        return Value::Nil();
     }
     ObjClosure* moduleClosure = this->m_env->compileInModule(name, source.c_str(), false, true);
     // this->config.moduleLoader->onComplete(AS_CSTRING(name));
     if (moduleClosure == nullptr) {
         this->m_fiber->setError(std::format("Could not compile module '{}'.", AS_CSTRING(name)));
         this->m_env->popRoot();  // name.
-        return NULL_VAL;
+        return Value::Nil();
     }
     this->m_env->popRoot();  // name.
     // Return the closure that executes the module.
-    return OBJ_VAL(moduleClosure);
+    return Value(moduleClosure);
 }
 
 // The main bytecode interpreter loop. This is where the magic happens. It is
@@ -378,9 +378,9 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(CONSTANT) : 
             fiber->pushStack(fn->getConstant(readShort()));
             DISPATCH();
-        CASE_CODE(NIL) : fiber->pushStack(NULL_VAL); DISPATCH();
-        CASE_CODE(FALSE) : fiber->pushStack(FALSE_VAL); DISPATCH();
-        CASE_CODE(TRUE) : fiber->pushStack(TRUE_VAL); DISPATCH();
+        CASE_CODE(NIL) : fiber->pushStack(Value::Nil()); DISPATCH();
+        CASE_CODE(FALSE) : fiber->pushStack(Value::False()); DISPATCH();
+        CASE_CODE(TRUE) : fiber->pushStack(Value::True()); DISPATCH();
         CASE_CODE(LOAD_LOCAL_0): 
         CASE_CODE(LOAD_LOCAL_1) : 
         CASE_CODE(LOAD_LOCAL_2) : 
@@ -662,7 +662,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             // so that it doesn't get collected.
             ObjFn* function = AS_FN(fn->getConstant(readShort()));
             ObjClosure* closure = this->m_env->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this->m_env, function);
-            fiber->pushStack(OBJ_VAL(closure));
+            fiber->pushStack(Value(closure));
             // Capture upvalues, if any.
             for (int i = 0; i < function->getNumUpvalues(); i++) {
                 u8 isLocal = readByte();
@@ -679,7 +679,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         }
         CASE_CODE(CONSTRUCT) : 
             ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
-            stackStart[0] = OBJ_VAL(this->m_env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->m_env, AS_CLASS(stackStart[0])));
+            stackStart[0] = Value(this->m_env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->m_env, AS_CLASS(stackStart[0])));
             DISPATCH();
         CASE_CODE(FOREIGN_CONSTRUCT) : 
             ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
@@ -711,7 +711,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         }
         CASE_CODE(END_MODULE) : {
             this->m_lastModule = fn->getModule();
-            fiber->pushStack(NULL_VAL);
+            fiber->pushStack(Value::Nil());
             DISPATCH();
         }
         CASE_CODE(IMPORT_MODULE) : {

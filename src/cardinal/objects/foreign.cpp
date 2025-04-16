@@ -12,8 +12,8 @@ namespace Cardinal {
 */
 
 CRD_CODE static ObjModule* getCheckedModule(Environment* env, std::string module) {
-    if (module == "") return env->getModule(NULL_VAL);
-    Value moduleName = OBJ_VAL(env->create<ObjString>(MemoryTag::OBJ_STRING, *env, module));
+    if (module == "") return env->getModule(Value::Nil());
+    Value moduleName = Value(env->create<ObjString>(MemoryTag::OBJ_STRING, *env, module));
     ObjModule* moduleObj = env->getModule(moduleName);
     ASSERT(moduleObj != nullptr, "Could not find module.");
     return moduleObj;
@@ -38,7 +38,7 @@ CRD_CODE void ForeignInterface::foreignMethod(std::string module, std::string cl
 
 CRD_CODE Function MethodHandler::createCallHandle(const char* signature) {
     ASSERT(signature != nullptr, "Signature cannot be nullptr.");
-    Handle* handle = this->env->makeHandle(OBJ_VAL(this->env->createFunctionCall(signature)));
+    Handle* handle = this->env->makeHandle(Value(this->env->createFunctionCall(signature)));
     return Function(this->env, handle);
 }
 
@@ -64,7 +64,7 @@ CRD_CODE double MethodHandler::getSlotNum(int slot) {
 }
 
 CRD_CODE bool MethodHandler::getSlotBool(int slot) {
-    return AS_BOOL(this->args->args[slot]);
+    return this->args->args[slot].asBool();
 }
 
 CRD_CODE ExternalValue MethodHandler::getSlotValue(int slot) {
@@ -72,19 +72,19 @@ CRD_CODE ExternalValue MethodHandler::getSlotValue(int slot) {
 }
 
 CRD_CODE void MethodHandler::setReturn(double val) {
-    this->args->args[0] = NUM_VAL(val);
+    this->args->args[0] = Value(val);
 }
 
 CRD_CODE void MethodHandler::setReturn(bool val) {
-    this->args->args[0] = BOOL_VAL(val);
+    this->args->args[0] = Value(val);
 }
 
 CRD_CODE void MethodHandler::setReturn() {
-    this->args->args[0] = NULL_VAL;
+    this->args->args[0] = Value::Nil();
 }
 
 CRD_CODE void MethodHandler::setReturn(const char* param, int length) {
-    this->args->args[0] = OBJ_VAL(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, param, length));
+    this->args->args[0] = Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, param, length));
 }
 
 CRD_CODE void MethodHandler::setReturn(ExternalValue* param) {
@@ -95,7 +95,7 @@ CRD_CODE ExternalValue MethodHandler::initForeign(int size) {
     ObjClass* classObj = AS_CLASS(this->args->args[0]);
     ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
     ObjForeign* foreign = this->env->create<ObjForeign>(MemoryTag::OBJ_FOREIGN, *this->env, classObj, size);
-    return {this->env->makeHandle(OBJ_VAL(foreign)), this->env};
+    return {this->env->makeHandle(Value(foreign)), this->env};
 }
 
 CRD_CODE void MethodHandler::interpret(const char* sourcePath, const char* source) {
@@ -114,7 +114,7 @@ CRD_CODE void ExternalValue::release() {
 }
 
 CRD_CODE bool ExternalValue::getBool() {
-    return AS_BOOL(this->obj->value);
+    return this->obj->value.asBool();
 }
 
 CRD_CODE const char* ExternalValue::getBytes(int* length) {
@@ -131,11 +131,11 @@ CRD_CODE void* ExternalValue::getForeign() {
 }
 
 CRD_CODE void ExternalValue::makeList(int size) {
-    this->obj->value = OBJ_VAL(this->env->create<ObjList>(MemoryTag::OBJ_LIST, *this->env, size));
+    this->obj->value = Value(this->env->create<ObjList>(MemoryTag::OBJ_LIST, *this->env, size));
 }
 
 CRD_CODE void ExternalValue::makeMap() {
-    this->obj->value = OBJ_VAL(this->env->create<ObjMap>(MemoryTag::OBJ_MAP, *this->env));
+    this->obj->value = Value(this->env->create<ObjMap>(MemoryTag::OBJ_MAP, *this->env));
 }
 
 /**********************************************************
@@ -152,7 +152,7 @@ CRD_CODE LangResult Function::call() {
     ObjFiber* handle = AS_FIBER(this->obj->value);
     LangResult result = this->env->runFiber(handle);
     if (handle->hasError()) {
-        handle->returnArgument(OBJ_VAL(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, handle->getError())));
+        handle->returnArgument(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, handle->getError())));
         handle->emptyUpvalues();
         handle->resetCaller();
         handle->clearError();
@@ -167,19 +167,19 @@ CRD_CODE LangResult Function::call() {
 }
 
 CRD_CODE void Function::pushSlot(double param) {
-    AS_FIBER(this->obj->value)->pushStack(NUM_VAL(param));
+    AS_FIBER(this->obj->value)->pushStack(Value(param));
 }
 
 CRD_CODE void Function::pushSlot(bool param) {
-    AS_FIBER(this->obj->value)->pushStack(BOOL_VAL(param));
+    AS_FIBER(this->obj->value)->pushStack(Value(param));
 }
 
 CRD_CODE void Function::pushSlot() {
-    AS_FIBER(this->obj->value)->pushStack(NULL_VAL);
+    AS_FIBER(this->obj->value)->pushStack(Value::Nil());
 }
 
 CRD_CODE void Function::pushSlot(const char* bytes, int length) {
-    AS_FIBER(this->obj->value)->pushStack(OBJ_VAL(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, bytes, length)));
+    AS_FIBER(this->obj->value)->pushStack(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, bytes, length)));
 }
 
 CRD_CODE void Function::pushSlot(ExternalValue* param) {

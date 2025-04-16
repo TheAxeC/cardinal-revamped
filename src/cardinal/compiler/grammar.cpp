@@ -60,7 +60,7 @@ CRD_CODE void Signature::call(Opcode instruction) {
     // superclass in a constant. So, here, we create a slot in the constant
     // table and store NULL in it. When the method is bound, we'll look up the
     // superclass then and store it in the constant slot.
-    if (instruction == Opcode::SUPER_0) this->m_emit.emitShort(this->m_emit.addConstant(NULL_VAL));
+    if (instruction == Opcode::SUPER_0) this->m_emit.emitShort(this->m_emit.addConstant(Value::Nil()));
 }
 
 CRD_CODE void Signature::methodCall(Opcode instruction) {
@@ -212,11 +212,11 @@ CRD_CODE void signature_unary(Analyser& comp, Parser& parse, CodeGenerator& emit
 
 CRD_CODE void prefix_constant(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
     Token& prev = parse.seePrevious();
-    if (prev.type == TokenType::NUMBER) emit.emitConstant(NUM_VAL(std::get<double>(prev.value.value)));
+    if (prev.type == TokenType::NUMBER) emit.emitConstant(Value(std::get<double>(prev.value.value)));
     else if (prev.type == TokenType::STRING) {
         const char* str = std::get<LexValue::str_type>(prev.value.value).data();
         int len = std::get<LexValue::str_type>(prev.value.value).length();
-        emit.emitConstant(OBJ_VAL(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), str, len)));
+        emit.emitConstant(Value(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), str, len)));
     }
     else emit.emitOp(code);
 }
@@ -492,7 +492,7 @@ CRD_CODE static void stringInterpolation(Analyser& comp, Parser& parse, CodeGene
         // The opening string part.
         const char* val = (const char*) std::get<LexValue::str_type>(parse.seePrevious().value.value).data();
         int len = (int) std::get<LexValue::str_type>(parse.seePrevious().value.value).length();
-        emit.emitConstant(OBJ_VAL(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), val, len)));
+        emit.emitConstant(Value(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), val, len)));
         emit.callMethod(1, "addCore_(_)", 11);
         // The interpolated expression.
         parse.ignoreNewlines();
@@ -504,7 +504,7 @@ CRD_CODE static void stringInterpolation(Analyser& comp, Parser& parse, CodeGene
     parse.consume(TokenType::STRING, "Expect end of string interpolation.");
     const char* val = (const char*) std::get<LexValue::str_type>(parse.seePrevious().value.value).data();
     int len = (int) std::get<LexValue::str_type>(parse.seePrevious().value.value).length();
-    emit.emitConstant(OBJ_VAL(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), val, len)));
+    emit.emitConstant(Value(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), val, len)));
     emit.callMethod(1, "addCore_(_)", 11);
     // The list of interpolated parts.
     emit.callMethod(0, "join()", 6);
@@ -739,7 +739,7 @@ CRD_CODE void ImportDefinition::compile() {
     this->m_parser.consume(TokenType::STRING, "Expect a string after 'import'.");
     const char* module = (const char*) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).data();
     int len = (int) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).length();
-    int moduleConstant = this->m_emit.addConstant(OBJ_VAL(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), module, len)));
+    int moduleConstant = this->m_emit.addConstant(Value(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), module, len)));
     // Load the module.
     this->m_emit.emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
     // Discard the unused result value from calling the module body's closure.
@@ -754,7 +754,7 @@ CRD_CODE void ImportDefinition::compile() {
         // in order to reference it in the import later
         Token& sourceVariableToken = this->m_parser.seePrevious();
         // Define a string constant for the original variable name.
-        Value obj = OBJ_VAL(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), sourceVariableToken.start, sourceVariableToken.length));
+        Value obj = Value(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), sourceVariableToken.start, sourceVariableToken.length));
         int sourceVariableConstant = this->m_emit.addConstant(obj);
         // Store the symbol we care about for the variable
         int slot = -1;
@@ -781,7 +781,7 @@ CRD_CODE void ClassDefinition::compile() {
     classVariable.setScope(this->m_emit.getScopeDepth() == -1 ? Scope::MODULE : Scope::LOCAL);
     classVariable.setIndex(this->m_emit.declareNamedVariable());
     // Create shared class name value
-    Value obj = OBJ_VAL(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), this->m_parser.seePrevious().start, this->m_parser.seePrevious().length));
+    Value obj = Value(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), this->m_parser.seePrevious().start, this->m_parser.seePrevious().length));
     // Make a string constant for the name.
     this->m_emit.emitConstant(obj);
     // Load the superclass (if there is one).
@@ -899,7 +899,7 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
     int methodSymbol = this->declareMethod(signature, fullSignature);
     if (isForeignMethod) {
         // Define a constant for the signature.
-        this->m_emit.emitConstant(OBJ_VAL(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), fullSignature.c_str(), fullSignature.length())));
+        this->m_emit.emitConstant(Value(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), fullSignature.c_str(), fullSignature.length())));
         // We don't need the function we started compiling in the parameter list
         // any more.
         methodAnalyser.getEnvironment().setCompiler(&this->m_emit); //methodAnalyser.getEmitter().getParent();

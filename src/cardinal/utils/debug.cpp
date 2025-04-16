@@ -57,7 +57,7 @@ CRD_CODE void Debug::dumpValue(Value value) {
         case ValueType::TAG_NUM:       std::cout << std::format("{:.14g}", AS_NUM(value)); break;
         case ValueType::TAG_TRUE:      std::cout << "true"; break;
         case ValueType::TAG_NAN:       std::cout << "NaN"; break;
-        case ValueType::TAG_OBJ:       Debug::dumpObject(AS_OBJ(value)); break;
+        case ValueType::TAG_OBJ:       Debug::dumpObject(value.asObj()); break;
         case ValueType::TAG_UNDEFINED: UNREACHABLE();
         case ValueType::TAG_MASK:      UNREACHABLE();
     }

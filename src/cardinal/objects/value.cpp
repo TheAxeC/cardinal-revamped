@@ -103,7 +103,7 @@ static u32 hashObject(Obj* object) {
 // immutable types: null, bool, class, num, range, or string.
 u32 hashValue(Value value) {
 #if NAN_TAGGING
-    if (IS_OBJ(value)) return hashObject(AS_OBJ(value));
+    if (value.isObj()) return hashObject(value.asObj());
     // Hash the raw bits of the unboxed value.
     return hashBits(value.asBits());
 #else
@@ -249,7 +249,7 @@ u32 ObjString::hashString(std::string_view val) {
  **********************************************************
 */
 
-CRD_CODE ObjUpvalue::ObjUpvalue(Environment& env, Value* value): m_value(value), m_closed(NULL_VAL), m_next(nullptr) {
+CRD_CODE ObjUpvalue::ObjUpvalue(Environment& env, Value* value): m_value(value), m_closed(Value::Nil()), m_next(nullptr) {
     this->init(env, ObjType::OBJ_UPVALUE, nullptr);
 }
 
@@ -335,7 +335,7 @@ CRD_CODE int ObjModule::declareVariable(Environment& env, const char* name, size
     // Implicitly defined variables get a "value" that is the line where the
     // variable is first used. We'll use that later to report an error on the
     // right line.
-    this->m_variables.push_back(NUM_VAL(line));
+    this->m_variables.push_back(Value((double) line));
     return this->m_variableNames.add(env, name, length);
 }
 
@@ -441,7 +441,7 @@ CRD_CODE void ObjFn::bindMethodCode(ObjClass* classObj) {
             case Opcode::SUPER_16:
                 // Fill in the constant slot with a reference to the superclass.
                 constant = (this->getByte(ip + 3) << 8) | this->getByte(ip + 4);
-                this->getConstant(constant) = OBJ_VAL(classObj->getSuperclass());
+                this->getConstant(constant) = Value(classObj->getSuperclass());
                 break;
             case Opcode::CLOSURE:
                 // Bind the nested closure too.
@@ -482,7 +482,7 @@ CRD_CODE ObjFiber::ObjFiber(Environment& env, ObjClosure* closure) {
     // assumes all functions have.
     int stackCapacity = closure == NULL ? 1 : powerOf2Ceil(closure->getMaxSlots() + 1);
     this->init(env, ObjType::OBJ_FIBER, env.getBaseClass(ObjType::OBJ_FIBER));
-    this->m_stack.resize(stackCapacity, NULL_VAL);
+    this->m_stack.resize(stackCapacity, Value::Nil());
     this->m_stackTop = this->m_stack.data();
     this->m_stackCapacity = stackCapacity;
     // fiber->frames = frames;
@@ -496,7 +496,7 @@ CRD_CODE ObjFiber::ObjFiber(Environment& env, ObjClosure* closure) {
         // Initialize the first call frame.
         this->appendCallFrame(closure, this->m_stack.data());
         // The first slot always holds the closure.
-        this->m_stackTop[0] = OBJ_VAL(closure);
+        this->m_stackTop[0] = Value(closure);
         this->m_stackTop++;
     }
 }
@@ -505,7 +505,7 @@ CRD_CODE void ObjFiber::ensureStack(int needed) {
     if (this->m_stackCapacity >= needed) return;
     int capacity = powerOf2Ceil(needed);
     Value* oldStack = this->m_stack.data();
-    this->m_stack.resize(capacity, NULL_VAL);
+    this->m_stack.resize(capacity, Value::Nil());
     this->m_stackCapacity = capacity;
     // If the reallocation moves the stack, then we need to recalculate every
     // pointer that points into the old stack to into the same relative distance
@@ -653,7 +653,7 @@ CRD_CODE ObjForeign::~ObjForeign() {
 
 CRD_CODE ObjInstance::ObjInstance(Environment& env, ObjClass* classObj) {
     this->init(env, ObjType::OBJ_INSTANCE, classObj);
-    this->m_fields.resize(classObj->getNumFields(), NULL_VAL);
+    this->m_fields.resize(classObj->getNumFields(), Value::Nil());
 }
 
 /**********************************************************
@@ -694,7 +694,7 @@ CRD_CODE ObjMap::ObjMap(Environment& env) {
 CRD_CODE Value ObjMap::get(Value key) {
     auto it = this->m_map.find(key);
     if (it != this->m_map.end()) return it->second;
-    return UNDEFINED_VAL;
+    return Value::Undefined();
 }
 
 CRD_CODE void ObjMap::set(Value key, Value value) {
@@ -719,7 +719,7 @@ CRD_CODE void ObjMap::clear() {
 
 CRD_CODE Value ObjMap::removeKey(Value key) {
     Value res = this->get(key);
-    if (IS_UNDEFINED(res)) return NULL_VAL;
+    if (res.isUndefined()) return Value::Nil();
     this->m_map.erase(key);
     return res;
 }
@@ -796,11 +796,11 @@ CRD_CODE Obj* Environment::getFirstObject() {
 }
 
 CRD_CODE Handle* Environment::makeHandle(Value value) {
-    if (IS_OBJ(value)) this->pushRoot(AS_OBJ(value));
+    if (value.isObj()) this->pushRoot(value.asObj());
     // Make a handle for it.
     Handle* handle = this->create<Handle>(MemoryTag::HANDLE);
     handle->value = value;
-    if (IS_OBJ(value)) this->popRoot();
+    if (value.isObj()) this->popRoot();
     // Add it to the front of the linked list of handles.
     if (this->m_handles != nullptr) this->m_handles->prev = handle;
     handle->prev = nullptr;
@@ -819,7 +819,7 @@ CRD_CODE void Environment::freeHandle(Handle* handle) {
     // but it makes for easier debugging.
     handle->prev = nullptr;
     handle->next = nullptr;
-    handle->value = NULL_VAL;
+    handle->value = Value::Nil();
     this->destroy<Handle>(handle);
 }
 
@@ -833,10 +833,10 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
 }
 
 CRD_CODE ObjClosure* Environment::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
-    Value nameValue = NULL_VAL;
+    Value nameValue = Value::Nil();
     if (module != NULL) {
-        nameValue = OBJ_VAL(this->m_mem.create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
-        this->pushRoot(AS_OBJ(nameValue));
+        nameValue = Value(this->m_mem.create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
+        this->pushRoot(nameValue.asObj());
     }
     ObjClosure* closure = this->compileInModule(nameValue, source, isExpression, printErrors);
     if (module != NULL) this->popRoot();  // nameValue.
@@ -876,10 +876,10 @@ CRD_CODE ObjModule* Environment::makeModule(Value name) {
         this->pushRoot((Obj*)module);
         // Store it in the VM's module registry so we don't load the same module
         // multiple times.
-        this->m_modules->set(name, OBJ_VAL(module));
+        this->m_modules->set(name, Value(module));
         this->popRoot();
         // Implicitly import the core module.
-        ObjModule* coreModule = this->getModule(NULL_VAL);
+        ObjModule* coreModule = this->getModule(Value::Nil());
         for (int i = 0; i < coreModule->getVariableCount(); i++) {
             module->defineVariable(*this,
                             coreModule->getVariableName(i).c_str(),
