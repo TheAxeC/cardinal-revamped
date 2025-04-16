@@ -490,59 +490,59 @@ CRD_CODE ObjFiber::ObjFiber(Environment& env, ObjClosure* closure) {
     // assumes all functions have.
     int stackCapacity = closure == NULL ? 1 : powerOf2Ceil(closure->getMaxSlots() + 1);
     this->init(env, ObjType::OBJ_FIBER, env.getBaseClass(ObjType::OBJ_FIBER));
-    this->stack.resize(stackCapacity, NULL_VAL);
-    this->stackTop = this->stack.data();
-    this->stackCapacity = stackCapacity;
+    this->m_stack.resize(stackCapacity, NULL_VAL);
+    this->m_stackTop = this->m_stack.data();
+    this->m_stackCapacity = stackCapacity;
     // fiber->frames = frames;
     // fiber->frameCapacity = ObjFiber::INITIAL_CALL_FRAMES;
     // fiber->numFrames = 0;
-    this->openUpvalues = NULL;
-    this->caller = NULL;
-    this->error = "";
-    this->state = FiberState::FIBER_OTHER;
+    this->m_openUpvalues = NULL;
+    this->m_caller = NULL;
+    this->m_error = "";
+    this->m_state = FiberState::FIBER_OTHER;
     if (closure != NULL) {
         // Initialize the first call frame.
-        this->appendCallFrame(closure, this->stack.data());
+        this->appendCallFrame(closure, this->m_stack.data());
         // The first slot always holds the closure.
-        this->stackTop[0] = OBJ_VAL(closure);
-        this->stackTop++;
+        this->m_stackTop[0] = OBJ_VAL(closure);
+        this->m_stackTop++;
     }
 }
 
 CRD_CODE void ObjFiber::ensureStack(int needed) {
-    if (this->stackCapacity >= needed) return;
+    if (this->m_stackCapacity >= needed) return;
     int capacity = powerOf2Ceil(needed);
-    Value* oldStack = this->stack.data();
-    this->stack.resize(capacity, NULL_VAL);
-    this->stackCapacity = capacity;
+    Value* oldStack = this->m_stack.data();
+    this->m_stack.resize(capacity, NULL_VAL);
+    this->m_stackCapacity = capacity;
     // If the reallocation moves the stack, then we need to recalculate every
     // pointer that points into the old stack to into the same relative distance
     // in the new stack. We have to be a little careful about how these are
     // calculated because pointer subtraction is only well-defined within a
     // single array, hence the slightly redundant-looking arithmetic below.
-    if (this->stack.data() != oldStack) {
+    if (this->m_stack.data() != oldStack) {
         // Stack pointer for each call frame.
-        for (CallFrame& frame : this->frames) {
-            frame.stackStart = this->stack.data() + (frame.stackStart - oldStack);
+        for (CallFrame& frame : this->m_frames) {
+            frame.stackStart = this->m_stack.data() + (frame.stackStart - oldStack);
         }
         // Open upvalues.
-        for (ObjUpvalue* upvalue = this->openUpvalues;
+        for (ObjUpvalue* upvalue = this->m_openUpvalues;
             upvalue != NULL;
             upvalue = upvalue->next()) {
-            upvalue->updateValue(this->stack.data() + (upvalue->value() - oldStack));
+            upvalue->updateValue(this->m_stack.data() + (upvalue->value() - oldStack));
         }
-        this->stackTop = this->stack.data() + (this->stackTop - oldStack);
+        this->m_stackTop = this->m_stack.data() + (this->m_stackTop - oldStack);
     }
 }
 
 CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(Environment& env, Value* local) {
     // If there are no open upvalues at all, we must need a new one.
-    if (this->openUpvalues == NULL) {
-        this->openUpvalues = env.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, env, local);
-        return this->openUpvalues;
+    if (this->m_openUpvalues == NULL) {
+        this->m_openUpvalues = env.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, env, local);
+        return this->m_openUpvalues;
     }
     ObjUpvalue* prevUpvalue = NULL;
-    ObjUpvalue* upvalue = this->openUpvalues;
+    ObjUpvalue* upvalue = this->m_openUpvalues;
     // Walk towards the bottom of the stack until we find a previously existing
     // upvalue or pass where it should be.
     while (upvalue != NULL && upvalue->value() > local) {
@@ -556,18 +556,18 @@ CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(Environment& env, Value* local) {
     // place to keep the list sorted.
     ObjUpvalue* createdUpvalue = env.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, env, local);
     // The new one is the first one in the list.
-    if (prevUpvalue == NULL) this->openUpvalues = createdUpvalue;
+    if (prevUpvalue == NULL) this->m_openUpvalues = createdUpvalue;
     else prevUpvalue->setNext(createdUpvalue);
     createdUpvalue->setNext(upvalue);
     return createdUpvalue;
 }
 
 CRD_CODE void ObjFiber::closeUpvalues(Value* last) {
-    while (this->openUpvalues != NULL && this->openUpvalues->value() >= last) {
-        ObjUpvalue* upvalue = this->openUpvalues;
+    while (this->m_openUpvalues != NULL && this->m_openUpvalues->value() >= last) {
+        ObjUpvalue* upvalue = this->m_openUpvalues;
         upvalue->close();
         // Remove it from the open upvalue list.
-        this->openUpvalues = upvalue->next();
+        this->m_openUpvalues = upvalue->next();
     }
 }
 
@@ -746,61 +746,61 @@ CRD_CODE ObjRange::ObjRange(Environment& env, double from, double to, bool isInc
  **********************************************************
 */
 
-CRD_CODE Environment::Environment(Configuration& config): config(config) {
-    this->mem.setReallocateFn(config.reallocateFn);
-    this->gc = this->create<GarbageCollector>(MemoryTag::UNKNOWN);
-    this->gc->configure(config.reallocateFn, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, config.userData);
-    this->config.writeFn = config.writeFn ? config.writeFn : defaultWriter;
-    this->config.errorFn = config.errorFn ? config.errorFn : defaultErrorFn;
+CRD_CODE Environment::Environment(Configuration& config): m_config(config) {
+    this->m_mem.setReallocateFn(config.reallocateFn);
+    this->m_gc = this->create<GarbageCollector>(MemoryTag::UNKNOWN);
+    this->m_gc->configure(config.reallocateFn, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, config.userData);
+    this->m_config.writeFn = config.writeFn ? config.writeFn : defaultWriter;
+    this->m_config.errorFn = config.errorFn ? config.errorFn : defaultErrorFn;
     if (config.moduleLoader == nullptr) {
-        this->config.moduleLoader = this->create<DefaultModuleLoader>(MemoryTag::MODULE_LOADER);
-        this->allocModuleLoader = true;
+        this->m_config.moduleLoader = this->create<DefaultModuleLoader>(MemoryTag::MODULE_LOADER);
+        this->m_allocModuleLoader = true;
     }
     // this->vm->methodNames.init();
-    this->modules = this->create<ObjMap>(MemoryTag::OBJ_MAP, *this);
+    this->m_modules = this->create<ObjMap>(MemoryTag::OBJ_MAP, *this);
     #if DEBUG_CORE
         this->vm->initialised = true;
     #endif
     CoreFunctionality core(this);
-    this->initialised = true;
+    this->m_initialised = true;
 }
 
 CRD_CODE Environment::~Environment() {
-    ASSERT(this->methodNames.size() > 0, "VM appears to have already been freed.");
+    ASSERT(this->m_methodNames.size() > 0, "VM appears to have already been freed.");
     // Free all of the GC objects.
-    this->gc->freeAll(*this);
+    this->m_gc->freeAll(*this);
     // Tell the user if they didn't free any handles. We don't want to just free
     // them here because the host app may still have pointers to them that they
     // may try to use. Better to tell them about the bug early.
-    ASSERT(this->handles == nullptr, "All handles have not been released.");
-    if (this->allocModuleLoader) this->destroy<DefaultModuleLoader>((DefaultModuleLoader*) this->config.moduleLoader, MemoryTag::MODULE_LOADER);
-    this->methodNames.clear();
-    this->fibers.clear();
-    this->modules->clear();
-    this->initialised = false;
-    this->allocModuleLoader = false;
-    this->compiler = nullptr;
-    this->boolClass = nullptr;
-    this->classClass = nullptr;
-    this->fiberClass = nullptr;
-    this->fnClass = nullptr;
-    this->listClass = nullptr;
-    this->mapClass = nullptr;
-    this->nullClass = nullptr;
-    this->numClass = nullptr;
-    this->objectClass = nullptr;
-    this->rangeClass = nullptr;
-    this->stringClass = nullptr;
-    this->numTempRoots = 0;
-    this->modules = nullptr;
+    ASSERT(this->m_handles == nullptr, "All handles have not been released.");
+    if (this->m_allocModuleLoader) this->destroy<DefaultModuleLoader>((DefaultModuleLoader*) this->m_config.moduleLoader, MemoryTag::MODULE_LOADER);
+    this->m_methodNames.clear();
+    this->m_fibers.clear();
+    this->m_modules->clear();
+    this->m_initialised = false;
+    this->m_allocModuleLoader = false;
+    this->m_compiler = nullptr;
+    this->m_boolClass = nullptr;
+    this->m_classClass = nullptr;
+    this->m_fiberClass = nullptr;
+    this->m_fnClass = nullptr;
+    this->m_listClass = nullptr;
+    this->m_mapClass = nullptr;
+    this->m_nullClass = nullptr;
+    this->m_numClass = nullptr;
+    this->m_objectClass = nullptr;
+    this->m_rangeClass = nullptr;
+    this->m_stringClass = nullptr;
+    this->m_numTempRoots = 0;
+    this->m_modules = nullptr;
 }
 
 CRD_CODE void Environment::addObject(Obj* obj) {
-    this->gc->add(obj);
+    this->m_gc->add(obj);
 }
 
 CRD_CODE Obj* Environment::getFirstObject() {
-    return this->gc->getFirst();
+    return this->m_gc->getFirst();
 }
 
 CRD_CODE Handle* Environment::makeHandle(Value value) {
@@ -810,16 +810,16 @@ CRD_CODE Handle* Environment::makeHandle(Value value) {
     handle->value = value;
     if (IS_OBJ(value)) this->popRoot();
     // Add it to the front of the linked list of handles.
-    if (this->handles != nullptr) this->handles->prev = handle;
+    if (this->m_handles != nullptr) this->m_handles->prev = handle;
     handle->prev = nullptr;
-    handle->next = this->handles;
-    this->handles = handle;
+    handle->next = this->m_handles;
+    this->m_handles = handle;
     return handle;
 }
 
 CRD_CODE void Environment::freeHandle(Handle* handle) {
     // Update the VM's head pointer if we're releasing the first handle.
-    if (this->handles == handle) this->handles = handle->next;
+    if (this->m_handles == handle) this->m_handles = handle->next;
     // Unlink it from the list.
     if (handle->prev != nullptr) handle->prev->next = handle->next;
     if (handle->next != nullptr) handle->next->prev = handle->prev;
@@ -835,7 +835,7 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
     ObjClosure* closure = this->compileSource(module, source, false, true);
     if (closure == NULL) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
-    ObjFiber* fiber = this->mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    ObjFiber* fiber = this->m_mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
     this->popRoot();  // closure.
     return this->runFiber(fiber);
 }
@@ -843,7 +843,7 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
 CRD_CODE ObjClosure* Environment::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
     Value nameValue = NULL_VAL;
     if (module != NULL) {
-        nameValue = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
+        nameValue = OBJ_VAL(this->m_mem.create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
         this->pushRoot(AS_OBJ(nameValue));
     }
     ObjClosure* closure = this->compileInModule(nameValue, source, isExpression, printErrors);
@@ -853,9 +853,9 @@ CRD_CODE ObjClosure* Environment::compileSource(const char* module, const char* 
 
 CRD_CODE LangResult Environment::runFiber(ObjFiber* fiber) {
     Interpreter interpreter(this);
-    this->fibers.emplace_back(fiber);
+    this->m_fibers.emplace_back(fiber);
     LangResult result = interpreter.runInterpreter(fiber);
-    this->fibers.pop_back();
+    this->m_fibers.pop_back();
     return result;
 }
 
@@ -863,13 +863,13 @@ CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source
     // See if the module has already been loaded.
     ObjModule* module = this->makeModule(name);
     std::string str_name = module->getName() != "" ? module->getName() : "<unknown>";
-    Parser p(source, printErrors, str_name, this->config.errorFn);
+    Parser p(source, printErrors, str_name, this->m_config.errorFn);
     Compiler comp(*this, p);
     ObjFn* fn = comp.compile(module, source, isExpression, printErrors);
     if (fn == NULL) return NULL;
     // Functions are always wrapped in closures.
     this->pushRoot((Obj*)fn);
-    ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
+    ObjClosure* closure = this->m_mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
     this->popRoot();  // fn.
     return closure;
 }
@@ -877,14 +877,14 @@ CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source
 CRD_CODE ObjModule* Environment::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
-        module = this->mem.create<ObjModule>(MemoryTag::OBJ_MODULE, *this, AS_STRING(name)->value());
+        module = this->m_mem.create<ObjModule>(MemoryTag::OBJ_MODULE, *this, AS_STRING(name)->value());
         // It's possible for the set below to resize the modules map,
         // and trigger a GC while doing so. When this happens it will collect
         // the module we've just created. Once in the map it is safe.
         this->pushRoot((Obj*)module);
         // Store it in the VM's module registry so we don't load the same module
         // multiple times.
-        this->modules->set(name, OBJ_VAL(module));
+        this->m_modules->set(name, OBJ_VAL(module));
         this->popRoot();
         // Implicitly import the core module.
         ObjModule* coreModule = this->getModule(NULL_VAL);
@@ -918,11 +918,11 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
     int method = this->ensureMethodName(std::string_view(signature, signatureLength));
     // Create a little stub function that assumes the arguments are on the stack
     // and calls the method.
-    ObjFn* fn = this->mem.create<ObjFn>(MemoryTag::OBJ_FN, *this, nullptr, numParams + 1);
+    ObjFn* fn = this->m_mem.create<ObjFn>(MemoryTag::OBJ_FN, *this, nullptr, numParams + 1);
     // Wrap the function in a closure and then in a handle. Do this here so it
     // doesn't get collected as we fill it in.
     this->pushRoot((Obj*) fn);
-    ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
+    ObjClosure* closure = this->m_mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
     this->pushRoot((Obj*) closure);
     fn->pushInstruction((u8)Opcode::CALL_0+numParams, 0);
     fn->pushInstruction((u8)(method >> 8) & 0xff, 0);
@@ -930,7 +930,7 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
     fn->pushInstruction((u8)Opcode::RETURN, 0);
     fn->pushInstruction((u8)Opcode::END, 0);
     fn->setName(std::string(signature, signatureLength));
-    ObjFiber* fiber = this->mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    ObjFiber* fiber = this->m_mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
     this->popRoot();
     this->popRoot();
     return fiber;
@@ -938,23 +938,23 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
 
 CRD_CODE void Environment::setClass(ObjClass* classObj, ObjType type) {
     switch (type) {
-        case ObjType::VAL_BOOL: this->boolClass = classObj; break;
-        case ObjType::OBJ_CLASS: this->classClass = classObj; break;
-        case ObjType::OBJ_FIBER: this->fiberClass = classObj; break;
-        case ObjType::OBJ_FN: this->fnClass = classObj; break;
-        case ObjType::OBJ_LIST: this->listClass = classObj; break;
-        case ObjType::OBJ_MAP: this->mapClass = classObj; break;
-        case ObjType::VAL_NULL: this->nullClass = classObj; break;
-        case ObjType::VAL_NUM: this->numClass = classObj; break;
-        case ObjType::VAL_OBJ: this->objectClass = classObj; break;
-        case ObjType::OBJ_RANGE: this->rangeClass = classObj; break;
-        case ObjType::OBJ_STRING: this->stringClass = classObj; break;
+        case ObjType::VAL_BOOL: this->m_boolClass = classObj; break;
+        case ObjType::OBJ_CLASS: this->m_classClass = classObj; break;
+        case ObjType::OBJ_FIBER: this->m_fiberClass = classObj; break;
+        case ObjType::OBJ_FN: this->m_fnClass = classObj; break;
+        case ObjType::OBJ_LIST: this->m_listClass = classObj; break;
+        case ObjType::OBJ_MAP: this->m_mapClass = classObj; break;
+        case ObjType::VAL_NULL: this->m_nullClass = classObj; break;
+        case ObjType::VAL_NUM: this->m_numClass = classObj; break;
+        case ObjType::VAL_OBJ: this->m_objectClass = classObj; break;
+        case ObjType::OBJ_RANGE: this->m_rangeClass = classObj; break;
+        case ObjType::OBJ_STRING: this->m_stringClass = classObj; break;
         default: UNREACHABLE();
     }
 }
 
 CRD_CODE void Environment::collectGarbage() {
-    this->gc->collectGarbage(*this);
+    this->m_gc->collectGarbage(*this);
 }
 
 } // namespace cardinal

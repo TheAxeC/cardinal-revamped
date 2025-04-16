@@ -675,7 +675,7 @@ public:
     // Adds a new [CallFrame] to [fiber] invoking [closure] whose stack starts at
     // [stackStart].
     inline void appendCallFrame(ObjClosure* closure, Value* stackStart) {
-        CallFrame& frame = this->frames.emplace_back();
+        CallFrame& frame = this->m_frames.emplace_back();
         frame.stackStart = stackStart;
         frame.closure = closure;
         frame.ip = closure->getCode().data();
@@ -683,7 +683,7 @@ public:
 
     // Ensures [fiber]'s stack has at least [needed] slots.
     void ensureStack(int needed);
-    inline Value* getStack() { return this->stack.data(); }
+    inline Value* getStack() { return this->m_stack.data(); }
 
     // Captures the local variable [local] into an [Upvalue]. If that local is
     // already in an upvalue, the existing one will be used. (This is important to
@@ -699,67 +699,67 @@ public:
     // Pushes [closure] onto [fiber]'s callstack to invoke it. Expects [numArgs]
     // arguments (including the receiver) to be on the top of the stack already.
     inline void callFunction(ObjClosure* closure, int numArgs) {
-        int stackSize = (int)(this->stackTop - this->getStack());
+        int stackSize = (int)(this->m_stackTop - this->getStack());
         int needed = stackSize + closure->getMaxSlots();
         this->ensureStack(needed);
-        this->appendCallFrame(closure, this->stackTop - numArgs);
+        this->appendCallFrame(closure, this->m_stackTop - numArgs);
     }
 
-    inline void pushStack(Value val) { (*this->stackTop++ = val); }
-    inline Value* getStackTop() { return this->stackTop; }
-    inline void returnValue(Value stackTop) { this->stackTop[-1] = stackTop; }
-    inline Value peekValue(int index) { return *(this->stackTop - index); }
-    inline void dropStack() { this->stackTop--; }
-    inline void dropStack(int count) { this->stackTop -= count; }
-    inline Value popStack() { return *(--this->stackTop); }
-    inline void setStackTop(Value* stackTop) { this->stackTop = stackTop; }
+    inline void pushStack(Value val) { (*this->m_stackTop++ = val); }
+    inline Value* getStackTop() { return this->m_stackTop; }
+    inline void returnValue(Value stackTop) { this->m_stackTop[-1] = stackTop; }
+    inline Value peekValue(int index) { return *(this->m_stackTop - index); }
+    inline void dropStack() { this->m_stackTop--; }
+    inline void dropStack(int count) { this->m_stackTop -= count; }
+    inline Value popStack() { return *(--this->m_stackTop); }
+    inline void setStackTop(Value* stackTop) { this->m_stackTop = stackTop; }
 
-    inline int getFrameCount() const { return this->frames.size(); }
-    inline CallFrame& getFrame(int index) { return this->frames[index]; }
-    inline CallFrame& getTopFrame() { return this->frames.back(); }
-    inline void popFrame() { this->frames.pop_back(); }
+    inline int getFrameCount() const { return this->m_frames.size(); }
+    inline CallFrame& getFrame(int index) { return this->m_frames[index]; }
+    inline CallFrame& getTopFrame() { return this->m_frames.back(); }
+    inline void popFrame() { this->m_frames.pop_back(); }
 
-    inline std::string& getError() { return this->error; }
-    inline void setError(std::string error) { this->error = error; }
-    inline bool hasError() const { return !this->error.empty(); }
-    inline void clearError() { this->error = ""; }
-    inline void emptyUpvalues() { this->openUpvalues = nullptr; }
+    inline std::string& getError() { return this->m_error; }
+    inline void setError(std::string error) { this->m_error = error; }
+    inline bool hasError() const { return !this->m_error.empty(); }
+    inline void clearError() { this->m_error = ""; }
+    inline void emptyUpvalues() { this->m_openUpvalues = nullptr; }
 
-    void resetCaller() { this->caller = nullptr; }
-    inline ObjFiber* getCaller() { return this->caller; }
-    inline void setCaller(ObjFiber* caller) { this->caller = caller; }
-    inline void returnArgument(Value value) { this->stackTop[-1] = value; }
+    void resetCaller() { this->m_caller = nullptr; }
+    inline ObjFiber* getCaller() { return this->m_caller; }
+    inline void setCaller(ObjFiber* caller) { this->m_caller = caller; }
+    inline void returnArgument(Value value) { this->m_stackTop[-1] = value; }
 
-    inline void setState(FiberState state) { this->state = state; }
-    inline FiberState getState() const { return this->state; }
+    inline void setState(FiberState state) { this->m_state = state; }
+    inline FiberState getState() const { return this->m_state; }
 private:
     // The stack of value slots. This is used for holding local variables and
     // temporaries while the fiber is executing. It is heap-allocated and grown
     // as needed.
-    std::vector<Value> stack;
+    std::vector<Value> m_stack;
     // A pointer to one past the top-most value on the stack.
-    Value* stackTop;
+    Value* m_stackTop;
     // The number of allocated slots in the stack array.
-    int stackCapacity;
+    int m_stackCapacity;
     // The stack of call frames. This is a dynamic array that grows as needed but
     // never shrinks.
-    std::vector<CallFrame> frames;
+    std::vector<CallFrame> m_frames;
     // Pointer to the first node in the linked list of open upvalues that are
     // pointing to values still on the stack. The head of the list will be the
     // upvalue closest to the top of the stack, and then the list works downwards.
-    ObjUpvalue* openUpvalues;
+    ObjUpvalue* m_openUpvalues;
     // The fiber that ran this one. If this fiber is yielded, control will resume
     // to this one. May be `NULL`.
-    ObjFiber* caller;
+    ObjFiber* m_caller;
     // If the fiber failed because of a runtime error, this will contain the
     // error object. Otherwise, it will be null.
-    std::string error = "";
-    FiberState state;
+    std::string m_error = "";
+    FiberState m_state;
 
     // The number of call frames initially allocated when a fiber is created. Making
     // this smaller makes fibers use less memory (at first) but spends more time
     // reallocating when the call stack grows.
-    static const int INITIAL_CALL_FRAMES = 4;
+    static const int s_INITIAL_CALL_FRAMES = 4;
 };
 
 /**********************************************************
@@ -1005,63 +1005,63 @@ public:
     void addObject(Obj* obj);
 
     inline ObjModule* getModule(Value name) {
-        Value moduleValue = this->modules->get(name);
+        Value moduleValue = this->m_modules->get(name);
         return !IS_UNDEFINED(moduleValue) ? AS_MODULE(moduleValue) : nullptr;
     }
 
     inline void addModule(Value name, ObjModule* module) {
-        this->modules->set(name, OBJ_VAL(module));
+        this->m_modules->set(name, OBJ_VAL(module));
     }
 
     inline std::string resolveModule(const char* importer, const char* name) {
-        return this->config.moduleLoader->resolveModule(importer, name);
+        return this->m_config.moduleLoader->resolveModule(importer, name);
     }
 
     inline std::string loadModule(const char* module, bool& error) {
-        return this->config.moduleLoader->loadModule(module, error);
+        return this->m_config.moduleLoader->loadModule(module, error);
     }
 
     inline void pushRoot(Obj* obj) {
         ASSERT(obj != nullptr, "Can't root nullptr.");
-        ASSERT(this->numTempRoots < Environment::MAX_TEMP_ROOTS, "Too many temporary roots.");
-        this->tempRoots[this->numTempRoots++] = obj;
+        ASSERT(this->m_numTempRoots < Environment::s_MAX_TEMP_ROOTS, "Too many temporary roots.");
+        this->m_tempRoots[this->m_numTempRoots++] = obj;
     }
 
     inline void popRoot() {
-        ASSERT(this->numTempRoots > 0, "No temporary roots to release.");
-        this->numTempRoots--;
+        ASSERT(this->m_numTempRoots > 0, "No temporary roots to release.");
+        this->m_numTempRoots--;
     }
 
     inline void setCompiler(CodeGenerator* compiler) {
-        this->compiler = compiler;
+        this->m_compiler = compiler;
     }
 
     inline u32 ensureMethodName(std::string_view name) {
-        auto it = std::find(methodNames.begin(), methodNames.end(), name);
-        if (it != methodNames.end()) return it - methodNames.begin();
-        methodNames.push_back(std::string(name));
-        return methodNames.size() - 1;
+        auto it = std::find(m_methodNames.begin(), m_methodNames.end(), name);
+        if (it != m_methodNames.end()) return it - m_methodNames.begin();
+        m_methodNames.push_back(std::string(name));
+        return m_methodNames.size() - 1;
     }
 
     inline i32 findMethodName(std::string_view name) {
-        auto it = std::find(methodNames.begin(), methodNames.end(), name);
-        if (it != methodNames.end()) return it - methodNames.begin();
+        auto it = std::find(m_methodNames.begin(), m_methodNames.end(), name);
+        if (it != m_methodNames.end()) return it - m_methodNames.begin();
         return -1;
     }
 
     inline std::string& getMethodName(int index) {
-        ASSERT(index >= 0 && index < methodNames.size(), "Invalid method name index.");
-        return methodNames[index];
+        ASSERT(index >= 0 && index < m_methodNames.size(), "Invalid method name index.");
+        return m_methodNames[index];
     }
 
     template <class T, class... Args>
     T* create(MemoryTag tag, Args&&...p_args) {
-        return this->mem.create<T>(tag, p_args...);
+        return this->m_mem.create<T>(tag, p_args...);
     }
 
     template <class T>
     void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {
-        this->mem.destroy(p_class, tag);
+        this->m_mem.destroy(p_class, tag);
     }
 
     Handle* makeHandle(Value value);
@@ -1089,17 +1089,17 @@ public:
     inline ObjClass* getBaseClass(ObjType type) {
         switch (type) {
             case ObjType::OBJ_CLASS:
-                return this->classClass;
+                return this->m_classClass;
             // case ObjType::VAL_BOOL:
             //     return this->boolClass;
             case ObjType::OBJ_FIBER:
-                return this->fiberClass;
+                return this->m_fiberClass;
             case ObjType::OBJ_FN:
-                return this->fnClass;
+                return this->m_fnClass;
             case ObjType::OBJ_LIST:
-                return this->listClass;
+                return this->m_listClass;
             case ObjType::OBJ_MAP:
-                return this->mapClass;
+                return this->m_mapClass;
             // case ObjType::VAL_NULL:
             //     return this->nullClass;
             // case ObjType::VAL_NUM:
@@ -1107,9 +1107,9 @@ public:
             // case ObjType::VAL_OBJ:
             //     return this->objectClass;
             case ObjType::OBJ_RANGE:
-                return this->rangeClass;
+                return this->m_rangeClass;
             case ObjType::OBJ_STRING:
-                return this->stringClass;
+                return this->m_stringClass;
             default:
                 UNREACHABLE();
         }
@@ -1121,21 +1121,21 @@ public:
     // inlined. That means it must be defined in the header, but the value.h
     // header doesn't have a full definitely of CardinalInterpreter yet.
     inline ObjClass* getClass(Value value) {
-        if (IS_NUM(value)) return this->numClass;
+        if (IS_NUM(value)) return this->m_numClass;
         if (IS_OBJ(value)) return AS_OBJ(value)->classObj;
     #if NAN_TAGGING
         switch (GET_TAG(value)) {
             case TAG_FALSE:
-                return this->boolClass;
+                return this->m_boolClass;
                 break;
             case TAG_NAN:
-                return this->numClass;
+                return this->m_numClass;
                 break;
             case TAG_NULL:
-                return this->nullClass;
+                return this->m_nullClass;
                 break;
             case TAG_TRUE:
-                return this->boolClass;
+                return this->m_boolClass;
                 break;
             case TAG_UNDEFINED:
                 UNREACHABLE();
@@ -1160,73 +1160,73 @@ public:
         return NULL;
     }
 
-    void* getUserData() { return this->config.userData; }
-    ErrorFn getErrorFn() { return this->config.errorFn; }
-    ReallocateFn getReallocateFn() { return this->config.reallocateFn; }
-    WriteFn getWriteFn() { return this->config.writeFn; }
+    void* getUserData() { return this->m_config.userData; }
+    ErrorFn getErrorFn() { return this->m_config.errorFn; }
+    ReallocateFn getReallocateFn() { return this->m_config.reallocateFn; }
+    WriteFn getWriteFn() { return this->m_config.writeFn; }
 
     bool isBuiltin(ObjClass* cls) {
-        return cls == this->boolClass || cls == this->classClass || cls == this->fiberClass ||
-               cls == this->fnClass || cls == this->listClass || cls == this->mapClass ||
-               cls == this->nullClass || cls == this->numClass || cls == this->stringClass ||
-               cls == this->rangeClass;
+        return cls == this->m_boolClass || cls == this->m_classClass || cls == this->m_fiberClass ||
+               cls == this->m_fnClass || cls == this->m_listClass || cls == this->m_mapClass ||
+               cls == this->m_nullClass || cls == this->m_numClass || cls == this->m_stringClass ||
+               cls == this->m_rangeClass;
     }
 
 private:
     ObjModule* makeModule(Value name);
 
     // Memory management data:
-    GarbageCollector* gc;
-    Memory mem;
+    GarbageCollector* m_gc;
+    Memory m_mem;
 
-    std::vector<ObjFiber*> fibers;
+    std::vector<ObjFiber*> m_fibers;
 
     // Config of the Virtual Machine
-    Configuration config;
-    bool allocModuleLoader = false;
+    Configuration m_config;
+    bool m_allocModuleLoader = false;
 
-    bool initialised = false;
+    bool m_initialised = false;
 
     // Pointer to the first node in the linked list of active handles or NULL if
     // there are none.
-    Handle* handles = nullptr;
+    Handle* m_handles = nullptr;
 
     // The compiler that is currently compiling code. This is used so that heap
     // allocated objects used by the compiler can be found if a GC is kicked off
     // in the middle of a compile.
-    CodeGenerator* compiler = nullptr;
+    CodeGenerator* m_compiler = nullptr;
 
     // There is a single global symbol table for all method names on all classes.
     // Method calls are dispatched directly by index in this table.
-    std::vector<std::string> methodNames;
+    std::vector<std::string> m_methodNames;
     
     // The loaded modules. Each key is an ObjString (except for the main module,
     // whose key is null) for the module's name and the value is the ObjModule
     // for the module.
-    ObjMap* modules = nullptr;
+    ObjMap* m_modules = nullptr;
 
-    ObjClass* boolClass;
-    ObjClass* classClass;
-    ObjClass* fiberClass;
-    ObjClass* fnClass;
-    ObjClass* listClass;
-    ObjClass* mapClass;
-    ObjClass* nullClass;
-    ObjClass* numClass;
-    ObjClass* objectClass;
-    ObjClass* rangeClass;
-    ObjClass* stringClass;
+    ObjClass* m_boolClass;
+    ObjClass* m_classClass;
+    ObjClass* m_fiberClass;
+    ObjClass* m_fnClass;
+    ObjClass* m_listClass;
+    ObjClass* m_mapClass;
+    ObjClass* m_nullClass;
+    ObjClass* m_numClass;
+    ObjClass* m_objectClass;
+    ObjClass* m_rangeClass;
+    ObjClass* m_stringClass;
 
     // The maximum number of temporary objects that can be made visible to the GC
     // at one time.
-    static const int MAX_TEMP_ROOTS = 8;
+    static const int s_MAX_TEMP_ROOTS = 8;
     // The list of temporary roots. This is for temporary or new objects that are
     // not otherwise reachable but should not be collected.
     // They are organized as a stack of pointers stored in this array. This
     // implies that temporary roots need to have stack semantics: only the most
     // recently pushed object can be released.
-    Obj* tempRoots[Environment::MAX_TEMP_ROOTS];
-    int numTempRoots = 0;
+    Obj* m_tempRoots[Environment::s_MAX_TEMP_ROOTS];
+    int m_numTempRoots = 0;
 
 };
 

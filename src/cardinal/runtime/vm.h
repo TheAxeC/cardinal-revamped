@@ -6,24 +6,24 @@ namespace Cardinal {
 
 class Interpreter {
 public:
-    Interpreter(Environment* env): env(env) {}
+    Interpreter(Environment* env): m_env(env) {}
 
     // The main bytecode interpreter loop. This is where the magic happens. It is
     // also, as you can imagine, highly performance critical.
     LangResult runInterpreter(ObjFiber* fiber);
 private:
     // The fiber that is currently running.
-    ObjFiber* fiber = nullptr;
+    ObjFiber* m_fiber = nullptr;
 
     // The environment that this interpreter is running in. This is used to
     // access the global state of the VM, including the modules and classes.
-    Environment* env = nullptr;
+    Environment* m_env = nullptr;
 
     // The most recently imported module. More specifically, the module whose
     // code has most recently finished executing.
     //
     // Not treated like a GC root since the module is already in [modules].
-    ObjModule* lastModule = nullptr;
+    ObjModule* m_lastModule = nullptr;
 
     // Verifies that [superclassValue] is a valid object to inherit from. That
     // means it must be a class and cannot be the class of any built-in type.

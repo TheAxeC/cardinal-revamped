@@ -38,7 +38,7 @@ CRD_CODE void GarbageCollector::freeAll(Environment& env) {
         obj = next;
     }
     // Free up the GC gray set.
-    env.config.reallocateFn(this->m_gray, 0, env.config.userData);
+    env.m_config.reallocateFn(this->m_gray, 0, env.m_config.userData);
 }
 
 CRD_CODE void GarbageCollector::collectGarbage(Environment& env) {
@@ -83,23 +83,23 @@ CRD_CODE void GarbageCollector::collectGarbage(Environment& env) {
 }
 
 CRD_CODE void GarbageCollector::grayRootObjects(Environment& env) {
-    this->grayObj(env, (Obj*)env.modules);
+    this->grayObj(env, (Obj*)env.m_modules);
     // Temporary roots.
-    for (int i = 0; i < env.numTempRoots; i++) {
-        this->grayObj(env, env.tempRoots[i]);
+    for (int i = 0; i < env.m_numTempRoots; i++) {
+        this->grayObj(env, env.m_tempRoots[i]);
     }
     // The current fiber.
-    for(auto& fiber : env.fibers) {
+    for(auto& fiber : env.m_fibers) {
         this->grayObj(env, (Obj*)fiber);
     }
     // The handles.
-    for (Handle* handle = env.handles;
+    for (Handle* handle = env.m_handles;
         handle != nullptr;
         handle = handle->next) {
         this->grayValue(env, handle->value);
     }
     // Any object the compiler is using (if there is one).
-    if (env.compiler != nullptr) this->markCompiler(env);
+    if (env.m_compiler != nullptr) this->markCompiler(env);
 }
 
 CRD_CODE void GarbageCollector::whiteOrFreeObjects(Environment& env) {
@@ -129,9 +129,9 @@ CRD_CODE void GarbageCollector::grayObj(Environment& env, Obj* obj) {
     // more marks later.
     if (this->m_grayCount >= this->m_grayCapacity) {
         this->m_grayCapacity = this->m_grayCount * 2;
-        this->m_gray = (Obj**)env.config.reallocateFn(this->m_gray,
+        this->m_gray = (Obj**)env.m_config.reallocateFn(this->m_gray,
                                                 this->m_grayCapacity * sizeof(Obj*),
-                                                env.config.userData);
+                                                env.m_config.userData);
     }
     this->m_gray[this->m_grayCount++] = obj;
 }
@@ -163,7 +163,7 @@ CRD_CODE void GarbageCollector::blackenClosure(Environment& env, ObjClosure* clo
 
 CRD_CODE void GarbageCollector::blackenFiber(Environment& env, ObjFiber* fiber) {
     // Stack functions.
-    for(CallFrame& frame : fiber->frames) {
+    for(CallFrame& frame : fiber->m_frames) {
         this->grayObj(env, (Obj*)frame.closure);
     }
     // Stack variables.
@@ -171,16 +171,16 @@ CRD_CODE void GarbageCollector::blackenFiber(Environment& env, ObjFiber* fiber) 
         this->grayValue(env, *slot);
     }
     // Open upvalues.
-    ObjUpvalue* upvalue = fiber->openUpvalues;
+    ObjUpvalue* upvalue = fiber->m_openUpvalues;
     while (upvalue != nullptr) {
         this->grayObj(env, (Obj*)upvalue);
         upvalue = upvalue->next();
     }
     // The caller.
-    this->grayObj(env, (Obj*)fiber->caller);
+    this->grayObj(env, (Obj*)fiber->m_caller);
     // Keep track of how much memory is still in use.
     this->m_bytesAllocated += sizeof(ObjFiber);
-    this->m_bytesAllocated += fiber->stackCapacity * sizeof(Value);
+    this->m_bytesAllocated += fiber->m_stackCapacity * sizeof(Value);
 }
 
 CRD_CODE void GarbageCollector::blackenFn(Environment& env, ObjFn* fn) {
@@ -293,7 +293,7 @@ CRD_CODE void GarbageCollector::freeObj(Environment& env, Obj* obj) {
 }
 
 CRD_CODE void GarbageCollector::markCompiler(Environment& env) {
-    CodeGenerator* compiler = env.compiler;
+    CodeGenerator* compiler = env.m_compiler;
     do {
         this->grayObj(env, (Obj*)compiler->m_fn);
         this->grayObj(env, (Obj*)compiler->m_constants);
