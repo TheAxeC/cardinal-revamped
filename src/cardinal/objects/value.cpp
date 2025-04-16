@@ -4,8 +4,14 @@
 #include <cstring>
 
 #include "cardinal.h"
+#include "opcodes.h"
 #include "value.h"
-#include "vm.h"
+
+#include "garbage.h"
+
+#include "core/core.h"
+#include "compiler/compiler.h"
+#include "runtime/vm.h"
 
 namespace Cardinal {
 
@@ -126,11 +132,11 @@ CRD_CODE bool ValueUtils::valuesEqual(Value a, Value b) {
  **********************************************************
 */
 
-CRD_CODE void Obj::init(Interpreter* vm, ObjType type, ObjClass* classObj) {
+CRD_CODE void Obj::init(Environment& env, ObjType type, ObjClass* classObj) {
     this->type = type;
     this->isDark = false;
     this->classObj = classObj;
-    vm->gc.add(this);
+    env.addObject(this);
 }
 
 /**********************************************************
@@ -227,11 +233,11 @@ CRD_CODE int UTF8Coder::decodeNumBytes(u8 byte) {
     return 1;
 }
 
-ObjString::ObjString(Interpreter* vm, const char* text, size_t length) : m_value(text, length) { this->init(vm, ObjType::OBJ_STRING, vm->stringClass); }
+ObjString::ObjString(Environment& env, const char* text, size_t length) : m_value(text, length) { this->init(env, ObjType::OBJ_STRING, env.getBaseClass(ObjType::OBJ_STRING)); }
 
-ObjString::ObjString(Interpreter* vm, std::string text) : m_value(text) { this->init(vm, ObjType::OBJ_STRING, vm->stringClass); }
+ObjString::ObjString(Environment& env, std::string text) : m_value(text) { this->init(env, ObjType::OBJ_STRING, env.getBaseClass(ObjType::OBJ_STRING)); }
 
-ObjString::ObjString(Interpreter* vm, size_t length) : m_value(length, ' ') { this->init(vm, ObjType::OBJ_STRING, vm->stringClass); }
+ObjString::ObjString(Environment& env, size_t length) : m_value(length, ' ') { this->init(env, ObjType::OBJ_STRING, env.getBaseClass(ObjType::OBJ_STRING)); }
 
 u32 ObjString::hashString(std::string_view val) {
     // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
@@ -251,8 +257,8 @@ u32 ObjString::hashString(std::string_view val) {
  **********************************************************
 */
 
-CRD_CODE ObjUpvalue::ObjUpvalue(Interpreter* vm, Value* value): m_value(value), m_closed(NULL_VAL), m_next(NULL) {
-    this->init(vm, ObjType::OBJ_UPVALUE, NULL);
+CRD_CODE ObjUpvalue::ObjUpvalue(Environment& env, Value* value): m_value(value), m_closed(NULL_VAL), m_next(nullptr) {
+    this->init(env, ObjType::OBJ_UPVALUE, nullptr);
 }
 
 /**********************************************************
@@ -267,17 +273,17 @@ CRD_CODE ObjUpvalue::ObjUpvalue(Interpreter* vm, Value* value): m_value(value), 
 */
 
 
-CRD_CODE int SymbolTable::add(Interpreter* vm, const char* name, u32 length) {
+CRD_CODE int SymbolTable::add(Environment& env, const char* name, u32 length) {
     this->m_data.push_back(std::string(name, length));
     return this->m_data.size() - 1;
 }
 
-CRD_CODE int SymbolTable::ensure(Interpreter* vm, const char* name, u32 length) {
+CRD_CODE int SymbolTable::ensure(Environment& env, const char* name, u32 length) {
     // See if the symbol is already defined.
     int existing = this->find(name, length);
     if (existing != -1) return existing;
     // New symbol, so add it.
-    return this->add(vm, name, length);
+    return this->add(env, name, length);
 }
 
 CRD_CODE int SymbolTable::find(const char* name, u32 length) const {
@@ -303,51 +309,51 @@ CRD_CODE void ForeignClassData::addMethod(bool isStatic, int symbol, ForeignMeth
     else this->m_methods[symbol] = method;
 }
 
-CRD_CODE void ForeignClassData::bindForeignClass(Interpreter* vm, ObjClass* classObj) {
+CRD_CODE void ForeignClassData::bindForeignClass(Environment& env, ObjClass* classObj) {
     Method method;
     method.type = MethodType::METHOD_FOREIGN;
     // Add the symbol even if there is no allocator so we can ensure that the
     // symbol itself is always in the symbol table.
-    int symbol = vm->ensureMethodName("<allocate>");
+    int symbol = env.ensureMethodName("<allocate>");
     if (this->m_classMethod.allocate != nullptr) {
         method.as.foreign = this->m_classMethod.allocate;
-        classObj->bindMethod(vm, symbol, method);
+        classObj->bindMethod(env, symbol, method);
     } 
     // Add the symbol even if there is no finalizer so we can ensure that the
     // symbol itself is always in the symbol table.
-    symbol = vm->ensureMethodName("<finalize>");
+    symbol = env.ensureMethodName("<finalize>");
     if (this->m_classMethod.finalize != nullptr) {
         method.as.foreign = (ForeignMethodFn) this->m_classMethod.finalize;
-        classObj->bindMethod(vm, symbol, method);
+        classObj->bindMethod(env, symbol, method);
     }
 }
 
-CRD_CODE ObjModule::ObjModule(Interpreter* vm, std::string name) {
-    this->init(vm, ObjType::OBJ_MODULE, NULL);
+CRD_CODE ObjModule::ObjModule(Environment& env, std::string name) {
+    this->init(env, ObjType::OBJ_MODULE, nullptr);
     this->m_name = name;
 }
 
-CRD_CODE Value ObjModule::findVariable(Interpreter* vm, const char* name) {
+CRD_CODE Value ObjModule::findVariable(Environment& env, const char* name) {
     int symbol = this->m_variableNames.find(name, strlen(name));
     return this->m_variables[symbol];
 }
 
-CRD_CODE int ObjModule::declareVariable(Interpreter* vm, const char* name, size_t length, int line) {
+CRD_CODE int ObjModule::declareVariable(Environment& env, const char* name, size_t length, int line) {
     if (this->m_variables.size() == ObjModule::s_MAX_MODULE_VARS) return -2;
     // Implicitly defined variables get a "value" that is the line where the
     // variable is first used. We'll use that later to report an error on the
     // right line.
     this->m_variables.push_back(NUM_VAL(line));
-    return this->m_variableNames.add(vm, name, length);
+    return this->m_variableNames.add(env, name, length);
 }
 
-CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line) {
+CRD_CODE int ObjModule::defineVariable(Environment& env, const char* name, size_t length, Value value, int* line) {
     if (this->m_variables.size() == ObjModule::s_MAX_MODULE_VARS) return -2;
     // See if the variable is already explicitly or implicitly declared.
     int symbol = this->m_variableNames.find(name, length);
     if (symbol == -1) {
         // Brand new variable.
-        symbol = this->m_variableNames.add(vm, name, length);
+        symbol = this->m_variableNames.add(env, name, length);
         this->m_variables.push_back(value);
     } else if (IS_NUM(this->m_variables[symbol])) {
         // An implicitly declared variable's value will always be a number.
@@ -364,24 +370,24 @@ CRD_CODE int ObjModule::defineVariable(Interpreter* vm, const char* name, size_t
     return symbol;
 }
 
-CRD_CODE void ObjModule::defineForeignClass(Interpreter* vm, std::string& className, ForeignClassMethods methods) {
-    ForeignClassData& foreign = this->ensureForeignClass(vm, className);
+CRD_CODE void ObjModule::defineForeignClass(Environment& env, std::string& className, ForeignClassMethods methods) {
+    ForeignClassData& foreign = this->ensureForeignClass(env, className);
     foreign.addClassMethods(methods);
 }
 
-CRD_CODE void ObjModule::defineForeignMethod(Interpreter* vm, std::string& className, int symbol, bool isStatic, ForeignMethodFn method) {
-    ForeignClassData& foreign = this->ensureForeignClass(vm, className);
+CRD_CODE void ObjModule::defineForeignMethod(Environment& env, std::string& className, int symbol, bool isStatic, ForeignMethodFn method) {
+    ForeignClassData& foreign = this->ensureForeignClass(env, className);
     foreign.addMethod(isStatic, symbol, method);
 }
 
-CRD_CODE ForeignClassData& ObjModule::ensureForeignClass(Interpreter* vm, std::string& className) {
-    ForeignClassData* foreign = this->getForeignClass(vm, className);
+CRD_CODE ForeignClassData& ObjModule::ensureForeignClass(Environment& env, std::string& className) {
+    ForeignClassData* foreign = this->getForeignClass(env, className);
     if (foreign != nullptr) return *foreign;
     this->m_foreignCls[className] = ForeignClassData();
     return this->m_foreignCls[className];
 }
 
-CRD_CODE ForeignClassData* ObjModule::getForeignClass(Interpreter* vm, std::string& className) {
+CRD_CODE ForeignClassData* ObjModule::getForeignClass(Environment& env, std::string& className) {
     auto it = this->m_foreignCls.find(className);
     if (it == this->m_foreignCls.end()) return nullptr;
     return &it->second;
@@ -392,8 +398,8 @@ CRD_CODE ForeignClassData* ObjModule::getForeignClass(Interpreter* vm, std::stri
  **********************************************************
 */
 
-CRD_CODE ObjFn::ObjFn(Interpreter* vm, ObjModule* module, int maxSlots): m_module(module), m_maxSlots(maxSlots) {
-    this->init(vm, ObjType::OBJ_FN, vm->fnClass);
+CRD_CODE ObjFn::ObjFn(Environment& env, ObjModule* module, int maxSlots): m_module(module), m_maxSlots(maxSlots) {
+    this->init(env, ObjType::OBJ_FN, env.getBaseClass(ObjType::OBJ_FN));
 }
 
 /**********************************************************
@@ -401,8 +407,8 @@ CRD_CODE ObjFn::ObjFn(Interpreter* vm, ObjModule* module, int maxSlots): m_modul
  **********************************************************
 */
 
-CRD_CODE ObjClosure::ObjClosure(Interpreter* vm, ObjFn* fn): m_fn(fn) {
-    this->init(vm, ObjType::OBJ_CLOSURE, vm->fnClass);
+CRD_CODE ObjClosure::ObjClosure(Environment& env, ObjFn* fn): m_fn(fn) {
+    this->init(env, ObjType::OBJ_CLOSURE, env.getBaseClass(ObjType::OBJ_FN));
     // Clear the upvalue array. We need to do this in case a GC is triggered
     // after the closure is created but before the upvalue array is populated.
     this->m_upvalues.resize(fn->getNumUpvalues(), nullptr);
@@ -413,13 +419,13 @@ CRD_CODE ObjClosure::ObjClosure(Interpreter* vm, ObjFn* fn): m_fn(fn) {
  **********************************************************
 */
 
-CRD_CODE ObjFiber::ObjFiber(Interpreter* vm, ObjClosure* closure) {
+CRD_CODE ObjFiber::ObjFiber(Environment& env, ObjClosure* closure) {
     // Allocate the arrays before the fiber in case it triggers a GC.
     // CallFrame* frames = vm->allocateArray<CallFrame>(ObjFiber::INITIAL_CALL_FRAMES);
     // Add one slot for the unused implicit receiver slot that the compiler
     // assumes all functions have.
     int stackCapacity = closure == NULL ? 1 : powerOf2Ceil(closure->getMaxSlots() + 1);
-    this->init(vm, ObjType::OBJ_FIBER, vm->fiberClass);
+    this->init(env, ObjType::OBJ_FIBER, env.getBaseClass(ObjType::OBJ_FIBER));
     this->stack.resize(stackCapacity, NULL_VAL);
     this->stackTop = this->stack.data();
     this->stackCapacity = stackCapacity;
@@ -432,14 +438,14 @@ CRD_CODE ObjFiber::ObjFiber(Interpreter* vm, ObjClosure* closure) {
     this->state = FiberState::FIBER_OTHER;
     if (closure != NULL) {
         // Initialize the first call frame.
-        this->appendCallFrame(vm, closure, this->stack.data());
+        this->appendCallFrame(closure, this->stack.data());
         // The first slot always holds the closure.
         this->stackTop[0] = OBJ_VAL(closure);
         this->stackTop++;
     }
 }
 
-CRD_CODE void ObjFiber::ensureStack(Interpreter* vm, int needed) {
+CRD_CODE void ObjFiber::ensureStack(int needed) {
     if (this->stackCapacity >= needed) return;
     int capacity = powerOf2Ceil(needed);
     Value* oldStack = this->stack.data();
@@ -465,10 +471,10 @@ CRD_CODE void ObjFiber::ensureStack(Interpreter* vm, int needed) {
     }
 }
 
-CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(Interpreter* vm, Value* local) {
+CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(Environment& env, Value* local) {
     // If there are no open upvalues at all, we must need a new one.
     if (this->openUpvalues == NULL) {
-        this->openUpvalues = vm->mem.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, vm, local);
+        this->openUpvalues = env.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, env, local);
         return this->openUpvalues;
     }
     ObjUpvalue* prevUpvalue = NULL;
@@ -484,7 +490,7 @@ CRD_CODE ObjUpvalue* ObjFiber::captureUpvalue(Interpreter* vm, Value* local) {
     // We've walked past this local on the stack, so there must not be an
     // upvalue for it already. Make a new one and link it in in the right
     // place to keep the list sorted.
-    ObjUpvalue* createdUpvalue = vm->mem.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, vm, local);
+    ObjUpvalue* createdUpvalue = env.create<ObjUpvalue>(MemoryTag::OBJ_UPVALUE, env, local);
     // The new one is the first one in the list.
     if (prevUpvalue == NULL) this->openUpvalues = createdUpvalue;
     else prevUpvalue->setNext(createdUpvalue);
@@ -506,17 +512,17 @@ CRD_CODE void ObjFiber::closeUpvalues(Value* last) {
  **********************************************************
 */
 
-CRD_CODE ObjClass* ObjClass::createSingleClass(Interpreter* vm, int numFields, std::string& name) {
-    ObjClass* classObj = vm->mem.create<ObjClass>(MemoryTag::OBJ_CLASS);
-    classObj->init(vm, ObjType::OBJ_CLASS, NULL);
+CRD_CODE ObjClass* ObjClass::createSingleClass(Environment& env, int numFields, std::string& name) {
+    ObjClass* classObj = env.create<ObjClass>(MemoryTag::OBJ_CLASS);
+    classObj->init(env, ObjType::OBJ_CLASS, NULL);
     classObj->m_superclass = NULL;
     classObj->m_numFields = numFields;
     classObj->m_name = name;
     return classObj;
 }
 
-CRD_CODE void ObjClass::bindSuperclass(Interpreter* vm, ObjClass* superclass) {
-    ASSERT(superclass != NULL, "Must have superclass.");
+CRD_CODE void ObjClass::bindSuperclass(Environment& env, ObjClass* superclass) {
+    ASSERT(superclass != nullptr, "Must have superclass.");
     this->m_superclass = superclass;
     // Include the superclass in the total number of fields.
     if (this->m_numFields != -1) {
@@ -527,32 +533,32 @@ CRD_CODE void ObjClass::bindSuperclass(Interpreter* vm, ObjClass* superclass) {
     }
     // Inherit methods from its superclass.
     for (int i = 0; i < superclass->m_methods.size(); i++) {
-        this->bindMethod(vm, i, superclass->m_methods[i]);
+        this->bindMethod(env, i, superclass->m_methods[i]);
     }
 }
 
-CRD_CODE ObjClass* ObjClass::create(Interpreter* vm, ObjClass* superclass, int numFields, std::string& name) {
+CRD_CODE ObjClass* ObjClass::create(Environment& env, ObjClass* superclass, int numFields, std::string& name) {
     // Create the metaclass.
     std::string metaclassName = name + " metaclass";
-    ObjClass* metaclass = ObjClass::createSingleClass(vm, 0, metaclassName);
-    metaclass->classObj = vm->classClass;
+    ObjClass* metaclass = ObjClass::createSingleClass(env, 0, metaclassName);
+    metaclass->classObj = env.getBaseClass(ObjType::OBJ_CLASS);
     // Make sure the metaclass isn't collected when we allocate the class.
-    vm->pushRoot((Obj*)metaclass);
+    env.pushRoot((Obj*)metaclass);
     // Metaclasses always inherit Class and do not parallel the non-metaclass
     // hierarchy.
-    metaclass->bindSuperclass(vm, vm->classClass);
-    ObjClass* classObj = ObjClass::createSingleClass(vm, numFields, name);
+    metaclass->bindSuperclass(env, env.getBaseClass(ObjType::OBJ_CLASS));
+    ObjClass* classObj = ObjClass::createSingleClass(env, numFields, name);
     // Make sure the class isn't collected while the inherited methods are being
     // bound.
-    vm->pushRoot((Obj*)classObj);
+    env.pushRoot((Obj*)classObj);
     classObj->classObj = metaclass;
-    classObj->bindSuperclass(vm, superclass);
-    vm->popRoot();
-    vm->popRoot();
+    classObj->bindSuperclass(env, superclass);
+    env.popRoot();
+    env.popRoot();
     return classObj;
 }
 
-CRD_CODE void ObjClass::bindMethod(Interpreter* vm, int symbol, Method method) {
+CRD_CODE void ObjClass::bindMethod(Environment& env, int symbol, Method method) {
     // Make sure the buffer is big enough to contain the symbol's index.
     if (symbol >= this->m_methods.size()) {
         for (int i = this->m_methods.size(); i < symbol+1; i++) this->m_methods.emplace_back();
@@ -567,10 +573,10 @@ const int ObjClass::MAX_FIELDS = 255;
  **********************************************************
 */
 
-CRD_CODE ObjForeign::ObjForeign(Interpreter* vm, ObjClass* classObj, size_t size) {
-    this->init(vm, ObjType::OBJ_FOREIGN, classObj);
+CRD_CODE ObjForeign::ObjForeign(Environment& env, ObjClass* classObj, size_t size) {
+    this->init(env, ObjType::OBJ_FOREIGN, classObj);
     this->m_data.resize(size, 0);
-    this->m_destructor = vm->findMethodName("<finalize>");
+    this->m_destructor = env.findMethodName("<finalize>");
     ASSERT(m_destructor != -1, "Should have defined <finalize> symbol.");
 }
 
@@ -589,8 +595,8 @@ CRD_CODE ObjForeign::~ObjForeign() {
  **********************************************************
 */
 
-CRD_CODE ObjInstance::ObjInstance(Interpreter* vm, ObjClass* classObj) {
-    this->init(vm, ObjType::OBJ_INSTANCE, classObj);
+CRD_CODE ObjInstance::ObjInstance(Environment& env, ObjClass* classObj) {
+    this->init(env, ObjType::OBJ_INSTANCE, classObj);
     this->m_fields.resize(classObj->getNumFields(), NULL_VAL);
 }
 
@@ -599,8 +605,8 @@ CRD_CODE ObjInstance::ObjInstance(Interpreter* vm, ObjClass* classObj) {
  **********************************************************
 */
 
-CRD_CODE ObjList::ObjList(Interpreter* vm, u32 numElements) {
-    this->init(vm, ObjType::OBJ_LIST, vm->listClass);
+CRD_CODE ObjList::ObjList(Environment& env, u32 numElements) {
+    this->init(env, ObjType::OBJ_LIST, env.getBaseClass(ObjType::OBJ_LIST));
     this->m_elements.reserve(numElements);
 }
 
@@ -625,8 +631,8 @@ CRD_CODE Value ObjList::removeAt(u32 index) {
  **********************************************************
 */
 
-CRD_CODE ObjMap::ObjMap(Interpreter* vm) {
-    this->init(vm, ObjType::OBJ_MAP, vm->mapClass);
+CRD_CODE ObjMap::ObjMap(Environment& env) {
+    this->init(env, ObjType::OBJ_MAP, env.getBaseClass(ObjType::OBJ_MAP));
 }
 
 CRD_CODE Value ObjMap::get(Value key) {
@@ -667,8 +673,225 @@ CRD_CODE Value ObjMap::removeKey(Value key) {
  **********************************************************
 */
 
-CRD_CODE ObjRange::ObjRange(Interpreter* vm, double from, double to, bool isInclusive): m_from(from), m_to(to), m_isInclusive(isInclusive) {
-    this->init(vm, ObjType::OBJ_RANGE, vm->rangeClass);
+CRD_CODE ObjRange::ObjRange(Environment& env, double from, double to, bool isInclusive): m_from(from), m_to(to), m_isInclusive(isInclusive) {
+    this->init(env, ObjType::OBJ_RANGE, env.getBaseClass(ObjType::OBJ_RANGE));
+}
+
+/**********************************************************
+ * ENVIRONMENT
+ **********************************************************
+*/
+
+CRD_CODE Environment::Environment(Configuration& config): config(config) {
+    this->mem.setReallocateFn(config.reallocateFn);
+    this->gc = this->create<GarbageCollector>(MemoryTag::UNKNOWN);
+    this->gc->configure(config.reallocateFn, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, config.userData);
+    this->config.writeFn = config.writeFn ? config.writeFn : defaultWriter;
+    this->config.errorFn = config.errorFn ? config.errorFn : defaultErrorFn;
+    if (config.moduleLoader == nullptr) {
+        this->config.moduleLoader = this->create<DefaultModuleLoader>(MemoryTag::MODULE_LOADER);
+        this->allocModuleLoader = true;
+    }
+    // this->vm->methodNames.init();
+    this->modules = this->create<ObjMap>(MemoryTag::OBJ_MAP, *this);
+    #if DEBUG_CORE
+        this->vm->initialised = true;
+    #endif
+    CoreFunctionality core(this);
+    this->initialised = true;
+}
+
+CRD_CODE Environment::~Environment() {
+    ASSERT(this->methodNames.size() > 0, "VM appears to have already been freed.");
+    // Free all of the GC objects.
+    this->gc->freeAll(*this);
+    // Tell the user if they didn't free any handles. We don't want to just free
+    // them here because the host app may still have pointers to them that they
+    // may try to use. Better to tell them about the bug early.
+    ASSERT(this->handles == nullptr, "All handles have not been released.");
+    if (this->allocModuleLoader) this->destroy<DefaultModuleLoader>((DefaultModuleLoader*) this->config.moduleLoader, MemoryTag::MODULE_LOADER);
+    this->methodNames.clear();
+    this->fibers.clear();
+    this->modules->clear();
+    this->initialised = false;
+    this->allocModuleLoader = false;
+    this->compiler = nullptr;
+    this->boolClass = nullptr;
+    this->classClass = nullptr;
+    this->fiberClass = nullptr;
+    this->fnClass = nullptr;
+    this->listClass = nullptr;
+    this->mapClass = nullptr;
+    this->nullClass = nullptr;
+    this->numClass = nullptr;
+    this->objectClass = nullptr;
+    this->rangeClass = nullptr;
+    this->stringClass = nullptr;
+    this->numTempRoots = 0;
+    this->modules = nullptr;
+}
+
+CRD_CODE void Environment::addObject(Obj* obj) {
+    this->gc->add(obj);
+}
+
+CRD_CODE Obj* Environment::getFirstObject() {
+    return this->gc->getFirst();
+}
+
+CRD_CODE Handle* Environment::makeHandle(Value value) {
+    if (IS_OBJ(value)) this->pushRoot(AS_OBJ(value));
+    // Make a handle for it.
+    Handle* handle = this->create<Handle>(MemoryTag::HANDLE);
+    handle->value = value;
+    if (IS_OBJ(value)) this->popRoot();
+    // Add it to the front of the linked list of handles.
+    if (this->handles != nullptr) this->handles->prev = handle;
+    handle->prev = nullptr;
+    handle->next = this->handles;
+    this->handles = handle;
+    return handle;
+}
+
+CRD_CODE void Environment::freeHandle(Handle* handle) {
+    // Update the VM's head pointer if we're releasing the first handle.
+    if (this->handles == handle) this->handles = handle->next;
+    // Unlink it from the list.
+    if (handle->prev != nullptr) handle->prev->next = handle->next;
+    if (handle->next != nullptr) handle->next->prev = handle->prev;
+    // Clear it out. This isn't strictly necessary since we're going to free it,
+    // but it makes for easier debugging.
+    handle->prev = nullptr;
+    handle->next = nullptr;
+    handle->value = NULL_VAL;
+    this->destroy<Handle>(handle);
+}
+
+CRD_CODE LangResult Environment::runSource(const char* module, const char* source) {
+    ObjClosure* closure = this->compileSource(module, source, false, true);
+    if (closure == NULL) return LangResult::COMPILE_ERROR;
+    this->pushRoot((Obj*)closure);
+    ObjFiber* fiber = this->mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    this->popRoot();  // closure.
+    return this->runFiber(fiber);
+}
+
+CRD_CODE ObjClosure* Environment::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
+    Value nameValue = NULL_VAL;
+    if (module != NULL) {
+        nameValue = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
+        this->pushRoot(AS_OBJ(nameValue));
+    }
+    ObjClosure* closure = this->compileInModule(nameValue, source, isExpression, printErrors);
+    if (module != NULL) this->popRoot();  // nameValue.
+    return closure;
+}
+
+CRD_CODE LangResult Environment::runFiber(ObjFiber* fiber) {
+    Interpreter interpreter(this);
+    this->fibers.emplace_back(fiber);
+    LangResult result = interpreter.runInterpreter(fiber);
+    this->fibers.pop_back();
+    return result;
+}
+
+CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source, bool isExpression, bool printErrors) {
+    // See if the module has already been loaded.
+    ObjModule* module = this->makeModule(name);
+    std::string str_name = module->getName() != "" ? module->getName() : "<unknown>";
+    Parser p(source, printErrors, str_name, this->config.errorFn);
+    Compiler comp(*this, p);
+    ObjFn* fn = comp.compile(module, source, isExpression, printErrors);
+    if (fn == NULL) return NULL;
+    // Functions are always wrapped in closures.
+    this->pushRoot((Obj*)fn);
+    ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
+    this->popRoot();  // fn.
+    return closure;
+}
+
+CRD_CODE ObjModule* Environment::makeModule(Value name) {
+    ObjModule* module = this->getModule(name);
+    if (module == NULL) {
+        module = this->mem.create<ObjModule>(MemoryTag::OBJ_MODULE, *this, AS_STRING(name)->value());
+        // It's possible for the set below to resize the modules map,
+        // and trigger a GC while doing so. When this happens it will collect
+        // the module we've just created. Once in the map it is safe.
+        this->pushRoot((Obj*)module);
+        // Store it in the VM's module registry so we don't load the same module
+        // multiple times.
+        this->modules->set(name, OBJ_VAL(module));
+        this->popRoot();
+        // Implicitly import the core module.
+        ObjModule* coreModule = this->getModule(NULL_VAL);
+        for (int i = 0; i < coreModule->getVariableCount(); i++) {
+            module->defineVariable(*this,
+                            coreModule->getVariableName(i).c_str(),
+                            coreModule->getVariableName(i).length(),
+                            coreModule->getVariable(i), NULL);
+        }
+        // Implicitly copy the foreign methods defined in the code module
+        module->copyForeignMethods(coreModule);
+    }
+    return module;
+}
+
+CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
+    int signatureLength = (int)strlen(signature);
+    int numParams = 0;
+    if (signature[signatureLength - 1] == ')') {
+        for (int i = signatureLength - 1; i > 0 && signature[i] != '('; i--) {
+            if (signature[i] == '_') numParams++;
+        }
+    }
+    // Count subscript arguments.
+    if (signature[0] == '[') {
+        for (int i = 0; i < signatureLength && signature[i] != ']'; i++) {
+            if (signature[i] == '_') numParams++;
+        }
+    }
+    // Add the signatue to the method table.
+    int method = this->ensureMethodName(std::string_view(signature, signatureLength));
+    // Create a little stub function that assumes the arguments are on the stack
+    // and calls the method.
+    ObjFn* fn = this->mem.create<ObjFn>(MemoryTag::OBJ_FN, *this, nullptr, numParams + 1);
+    // Wrap the function in a closure and then in a handle. Do this here so it
+    // doesn't get collected as we fill it in.
+    this->pushRoot((Obj*) fn);
+    ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
+    this->pushRoot((Obj*) closure);
+    fn->pushInstruction((u8)Opcode::CALL_0+numParams, 0);
+    fn->pushInstruction((u8)(method >> 8) & 0xff, 0);
+    fn->pushInstruction((u8)method & 0xff, 0);
+    fn->pushInstruction((u8)Opcode::RETURN, 0);
+    fn->pushInstruction((u8)Opcode::END, 0);
+    fn->setName(std::string(signature, signatureLength));
+    ObjFiber* fiber = this->mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    this->popRoot();
+    this->popRoot();
+    return fiber;
+}
+
+CRD_CODE void Environment::setClass(ObjClass* classObj, ObjType type) {
+    switch (type) {
+        case ObjType::VAL_BOOL: this->boolClass = classObj; break;
+        case ObjType::OBJ_CLASS: this->classClass = classObj; break;
+        case ObjType::OBJ_FIBER: this->fiberClass = classObj; break;
+        case ObjType::OBJ_FN: this->fnClass = classObj; break;
+        case ObjType::OBJ_LIST: this->listClass = classObj; break;
+        case ObjType::OBJ_MAP: this->mapClass = classObj; break;
+        case ObjType::VAL_NULL: this->nullClass = classObj; break;
+        case ObjType::VAL_NUM: this->numClass = classObj; break;
+        case ObjType::VAL_OBJ: this->objectClass = classObj; break;
+        case ObjType::OBJ_RANGE: this->rangeClass = classObj; break;
+        case ObjType::OBJ_STRING: this->stringClass = classObj; break;
+        default: UNREACHABLE();
+    }
+}
+
+CRD_CODE void Environment::collectGarbage() {
+    this->gc->collectGarbage(*this);
 }
 
 } // namespace cardinal
+

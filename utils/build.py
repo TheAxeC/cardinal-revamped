@@ -107,11 +107,13 @@ def run(cmd, help=""):
     return result.returncode == 0
 
 def configure_cmake(config):
-    os.makedirs(BUILD_DIR, exist_ok=True)
-    return run(["cmake", "-S", CMAKE_DIR, "-B", BUILD_DIR, f"-DCMAKE_BUILD_TYPE={config}"], f"cmake configure [{config}]")
+    build_dir = os.path.join(BUILD_DIR, config.lower())
+    os.makedirs(build_dir, exist_ok=True)
+    return run(["cmake", "-S", CMAKE_DIR, "-B", build_dir, f"-DCMAKE_BUILD_TYPE={config}"], f"cmake configure [{config}]")
 
-def build_cmake(target=None):
-    cmd = ["cmake", "--build", BUILD_DIR]
+def build_cmake(config, target=None):
+    build_dir = os.path.join(BUILD_DIR, config.lower())
+    cmd = ["cmake", "--build", build_dir]
     if target: 
         if target not in [t[0] for t in ALL_TARGETS]:
             print(f"=> Invalid target: '{target}'. Valid options are: {[t[0] for t in ALL_TARGETS]}")
@@ -123,7 +125,8 @@ def clean(config):
     if config.use_premake:
         run(["make", "-C", MAKE_DIR, "clean"], "make clean")
     else:
-        run(["cmake", "--build", BUILD_DIR, "--target", "clean"], "cmake clean")
+        build_dir = os.path.join(BUILD_DIR, config.lower())
+        run(["cmake", "--build", build_dir, "--target", "clean"], "cmake clean")
 
 def generate_core_header():
     if os.path.getmtime(STD_CPP) < os.path.getmtime(STD_CRD):
@@ -179,8 +182,8 @@ def test_and_benchmark(config):
             if running: running = build_make(["dist"], ["cardinal_test"])
         else:
             running = configure_cmake("Dist")
-            if running: build_cmake("wren_test")
-            if running: running = build_cmake("cardinal_test")
+            if running: build_cmake("Dist", "wren_test")
+            if running: running = build_cmake("Dist", "cardinal_test")
         if not running:
             print("=> Build (testing) failed. Exiting...")
             return
@@ -204,7 +207,7 @@ def main(config):
                 if success: success = build_make([build_cfg], config.make)
         elif config.build or config.target:
             success = configure_cmake(build_cfg)
-            if success: success = build_cmake(config.target)
+            if success: success = build_cmake(build_cfg, config.target)
         if not success:
             print("=> Build failed. Exiting...")
             return

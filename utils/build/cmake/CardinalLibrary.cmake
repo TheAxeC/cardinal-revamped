@@ -11,9 +11,9 @@ set(CARDINAL_SOURCES
     ${MAINDIR}/src/cardinal/core/core_source.inc
 
     ${MAINDIR}/src/cardinal/runtime/default.cpp
-    ${MAINDIR}/src/cardinal/runtime/foreign.cpp
-    ${MAINDIR}/src/cardinal/runtime/garbage.cpp
-    ${MAINDIR}/src/cardinal/runtime/value.cpp
+    ${MAINDIR}/src/cardinal/objects/foreign.cpp
+    ${MAINDIR}/src/cardinal/objects/garbage.cpp
+    ${MAINDIR}/src/cardinal/objects/value.cpp
     ${MAINDIR}/src/cardinal/runtime/vm.cpp
 
     ${MAINDIR}/src/cardinal/utils/debug.cpp

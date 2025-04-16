@@ -28,24 +28,19 @@ CRD_CODE const int CodeGenerator::s_MAX_VARIABLE_NAME = 64;
 
 CRD_CODE const int CodeGenerator::s_MAX_CONSTANTS = (1 << 16);;
 
-CRD_CODE CodeGenerator::CodeGenerator(Interpreter& obj, Parser& parser, bool isMethod, CodeGenerator* parent) : m_obj(obj), m_parser(parser) {
+CRD_CODE CodeGenerator::CodeGenerator(Environment& obj, Parser& parser, bool isMethod, CodeGenerator* parent) : m_obj(obj), m_parser(parser) {
     if (parent) {
         this->m_parent = parent;
-        this->m_obj.compiler = this;
+        this->m_obj.setCompiler(this);
         this->m_module = parent->m_module;
-        this->m_fn = this->m_obj.mem.create<ObjFn>(MemoryTag::OBJ_FN, &this->m_obj, this->m_module, this->m_numLocals);
+        this->m_fn = this->m_obj.create<ObjFn>(MemoryTag::OBJ_FN, this->m_obj, this->m_module, this->m_numLocals);
     }
-    this->m_constants = this->m_obj.mem.create<ObjMap>(MemoryTag::OBJ_MAP, &this->m_obj);
+    this->m_constants = this->m_obj.create<ObjMap>(MemoryTag::OBJ_MAP, this->m_obj);
     if (isMethod) this->m_locals[0] = Local{"this", 4, -1, false};
     else this->m_locals[0] = Local{nullptr, 0, -1, false};
     if (parent == nullptr) this->m_scopeDepth = -1;
     else this->m_scopeDepth = 0;
 }
-
-// CRD_CODE void CodeGenerator::init(Parser* parser, Interpreter* obj) {
-//     this->parser = parser;
-//     this->obj = obj;
-// }
 
 CRD_CODE void CodeGenerator::setFunction(ObjFn* fn) {
     this->m_fn = fn;
@@ -54,7 +49,7 @@ CRD_CODE void CodeGenerator::setFunction(ObjFn* fn) {
 CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int length) {
     // If we hit an error, don't finish the function since it's borked anyway.
     if (this->m_parser.hasError()) {
-        this->m_obj.compiler = this->m_parent;
+        this->m_obj.setCompiler(this->m_parent);
         return nullptr;
     }
     // Mark the end of the bytecode. Since it may contain multiple early returns,
@@ -77,7 +72,7 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
             this->m_parent->emitByte(this->m_upvalues[i].index);
         }
     }
-    this->m_obj.compiler = this->m_parent;
+    this->m_obj.setCompiler(this->m_parent);
     #if DEBUG_DUMP_COMPILED_CODE
         if (this->m_obj.initialised) Debug::dumpCode(&this->m_obj, this->m_fn);
     #endif
@@ -209,7 +204,7 @@ CRD_CODE int CodeGenerator::declareVariable(Token* token) {
     // Top-level module scope.
     if (this->m_scopeDepth == -1) {
         int line = -1;
-        int symbol = this->m_module->defineVariable(&this->m_obj, token->start, token->length, NULL_VAL, &line);
+        int symbol = this->m_module->defineVariable(this->m_obj, token->start, token->length, NULL_VAL, &line);
         if (symbol == -1) {
             this->m_parser.parseError("Module variable is already defined.");
         }

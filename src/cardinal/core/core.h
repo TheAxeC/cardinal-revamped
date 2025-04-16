@@ -56,7 +56,7 @@ struct primitiveFuncList {
 // language.
 class CoreFunctionality {
 public:
-    CoreFunctionality(Interpreter* vm);
+    CoreFunctionality(Environment* env);
 private:
     void setupClassDiagram(ObjModule* coreModule);
 
@@ -65,7 +65,7 @@ private:
     void initialize_core_fn();
     void initialize_core_null();
     void initialize_core_num();
-    void initialize_core_string();
+    ObjClass* initialize_core_string();
     void initialize_core_list();
     void initialize_core_map();
     void initialize_core_range();
@@ -77,7 +77,7 @@ private:
     ObjClass* defineClass(const char* name);
     ObjClass* defineFullClass(ObjClass* cls, const char* name);
 
-    Interpreter* m_vm;
+    Environment* m_env;
     ObjModule* m_coreModule;
     primitiveFuncList m_empty = {0, nullptr};
 };

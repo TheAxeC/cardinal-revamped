@@ -18,26 +18,6 @@ public:
     std::string loadModule(const char* name, bool& error);
 };
 
-enum class MemoryTag {
-    UNKNOWN, ///< Unknown memory tag.
-    PMR, ///< Memory tag for polymorphic memory resources.
-
-    OBJ_CLASS,
-    OBJ_CLOSURE,
-    OBJ_FIBER,
-    OBJ_FN,
-    OBJ_FOREIGN,
-    OBJ_INSTANCE,
-    OBJ_LIST,
-    OBJ_MAP,
-    OBJ_MODULE,
-    OBJ_RANGE,
-    OBJ_STRING,
-    OBJ_UPVALUE,
-
-    MAX_TAGS ///< Maximum number of memory tags.
-};
-
 /**
  * @brief A class that provides functions for memory management.
  * 
@@ -82,7 +62,7 @@ public:
     T* allocateFlex(u32 count, MemoryTag tag = MemoryTag::UNKNOWN) { return (T*) this->alloc(sizeof(T) + sizeof(A) * count, tag); }
 
     template <class T, class... Args>
-    T* create(MemoryTag tag, const Args&...p_args) { return new (this->alloc<T>(tag)) T(p_args...); }
+    T* create(MemoryTag tag, Args&&...p_args) { return new (this->alloc<T>(tag)) T(p_args...); }
 
     template <class T>
     void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {

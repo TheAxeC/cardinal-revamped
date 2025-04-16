@@ -2,7 +2,6 @@
 #include "value.h"
 
 namespace Cardinal {
-struct Interpreter;
 
 class GarbageCollector {
 public:
@@ -12,45 +11,45 @@ public:
     // Add [obj] to the list of objects managed by the garbage collector.
     void add(Obj* obj);
     void addBytes(u64 bytes);
-    void checkCollect(Interpreter* vm);
+    void checkCollect(Environment& env);
     Obj* getFirst() { return this->m_first; }
 
-    void collectGarbage(Interpreter* vm);
+    void collectGarbage(Environment& env);
     // Mark [obj] as reachable and still in use. This should only be called
     // during the sweep phase of a garbage collection.
-    void grayObj(Interpreter* vm, Obj* obj);
-    void freeAll(Interpreter* vm);
+    void grayObj(Environment& env, Obj* obj);
+    void freeAll(Environment& env);
 
 private:
     // Reaches all of the heap-allocated objects in use by [compiler] (and all of
     // its parents) so that they are not collected by the GC.
-    void markCompiler(Interpreter* vm);
+    void markCompiler(Environment& env);
     // Mark [value] as reachable and still in use. This should only be called
     // during the sweep phase of a garbage collection.
-    void grayValue(Interpreter* vm, Value value);
-    void grayRootObjects(Interpreter* man);
-    void whiteOrFreeObjects(Interpreter* man);
+    void grayValue(Environment& env, Value value);
+    void grayRootObjects(Environment& env);
+    void whiteOrFreeObjects(Environment& env);
 
     // Processes every object in the gray stack until all reachable objects have
     // been marked. After that, all objects are either white (freeable) or black
     // (in use and fully traversed).
-    void blackenObjects(Interpreter* vm);
+    void blackenObjects(Environment& env);
     // Releases all memory owned by [obj], including [obj] itself.
-    void freeObj(Interpreter* vm, Obj* obj);
+    void freeObj(Environment& env, Obj* obj);
 
-    void blackenObject(Interpreter* vm, Obj* obj);
-    void blackenUpvalue(Interpreter* vm, ObjUpvalue* upvalue);
-    void blackenString(Interpreter* vm, ObjString* string);
-    void blackenRange(Interpreter* vm, ObjRange* range);
-    void blackenModule(Interpreter* vm, ObjModule* module);
-    void blackenMap(Interpreter* vm, ObjMap* map);
-    void blackenList(Interpreter* vm, ObjList* list);
-    void blackenInstance(Interpreter* vm, ObjInstance* instance);
-    void blackenForeign(Interpreter* vm, ObjForeign* foreign);
-    void blackenFn(Interpreter* vm, ObjFn* fn);
-    void blackenFiber(Interpreter* vm, ObjFiber* fiber);
-    void blackenClosure(Interpreter* vm, ObjClosure* closure);
-    void blackenClass(Interpreter* vm, ObjClass* classObj);
+    void blackenObject(Environment& env, Obj* obj);
+    void blackenUpvalue(Environment& env, ObjUpvalue* upvalue);
+    void blackenString(Environment& env, ObjString* string);
+    void blackenRange(Environment& env, ObjRange* range);
+    void blackenModule(Environment& env, ObjModule* module);
+    void blackenMap(Environment& env, ObjMap* map);
+    void blackenList(Environment& env, ObjList* list);
+    void blackenInstance(Environment& env, ObjInstance* instance);
+    void blackenForeign(Environment& env, ObjForeign* foreign);
+    void blackenFn(Environment& env, ObjFn* fn);
+    void blackenFiber(Environment& env, ObjFiber* fiber);
+    void blackenClosure(Environment& env, ObjClosure* closure);
+    void blackenClass(Environment& env, ObjClass* classObj);
 
     // The number of bytes that are known to be currently allocated. Includes all
     // memory that was proven live after the last GC, as well as any new bytes

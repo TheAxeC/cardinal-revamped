@@ -5,20 +5,18 @@
 
 namespace Cardinal {
 
-CRD_CODE Analyser::Analyser(Interpreter& env, Parser& parser) : m_emit(env, parser, false, nullptr) {
-    this->m_env = &env;
+CRD_CODE Analyser::Analyser(Environment& env, Parser& parser) : m_emit(env, parser, false, nullptr), m_env(env) {
     this->m_parser = &parser;
 }
 
-CRD_CODE Analyser::Analyser(Interpreter* obj, bool isMethod, CodeGenerator* parent, Parser* parser)
-    : m_parser(parser), m_emit(*obj, *parser, isMethod, parent) {
-    this->m_env = obj;
+CRD_CODE Analyser::Analyser(Environment& env, bool isMethod, CodeGenerator* parent, Parser* parser)
+    : m_parser(parser), m_emit(env, *parser, isMethod, parent), m_env(env) {
 }
 
 CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
-    this->m_env->compiler = &m_emit;
+    this->m_env.setCompiler(&m_emit);
     this->m_emit.setModule(module);
-    this->m_emit.setFunction(this->m_env->mem.create<ObjFn>(MemoryTag::OBJ_FN, this->m_env, this->m_emit.getModule(), this->m_emit.getNumLocals()));
+    this->m_emit.setFunction(this->m_env.create<ObjFn>(MemoryTag::OBJ_FN, this->m_env, this->m_emit.getModule(), this->m_emit.getNumLocals()));
     // Read the first token into next
     this->m_parser->nextToken();
     // Copy next -> current
@@ -216,7 +214,7 @@ CRD_CODE void Analyser::finishBody() {
     this->m_emit.emitOp(Opcode::RETURN);
 }
 
-CRD_CODE Compiler::Compiler(Interpreter& env, Parser& parser) : analyser(env, parser) {}
+CRD_CODE Compiler::Compiler(Environment& env, Parser& parser) : analyser(env, parser) {}
 
 CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
     return this->analyser.compile(module, source, isExpression, printErrors);

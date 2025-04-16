@@ -7,7 +7,7 @@ namespace Cardinal {
     // A single virtual machine for executing Cardinal code.
     // Cardinal has no global state, so all state stored by a running interpreter lives
     // here.
-    struct Interpreter;
+    class Environment;
 
     /**********************************************************
      * BINDINGS
@@ -169,7 +169,7 @@ namespace Cardinal {
     // This represents a basic value
     struct ExternalValue {
         Handle* obj;
-        Interpreter* vm;
+        Environment* env;
 
         // Releases the reference stored in [obj]. After calling this, [obj] can
         // no longer be used.
@@ -202,7 +202,7 @@ namespace Cardinal {
     };
 
     struct Function : public ExternalValue {
-        Function(Interpreter* vm, Handle* val);
+        Function(Environment* env, Handle* val);
 
         // Calls [method], using the receiver and arguments previously set up on the
         // stack.
@@ -236,7 +236,7 @@ namespace Cardinal {
     struct Arguments;
 
     struct MethodHandler {
-        Interpreter* vm;
+        Environment* env;
         Arguments* args;
 
         double getSlotNum(int slot);
@@ -310,7 +310,7 @@ namespace Cardinal {
     };
 
     struct ForeignInterface {
-        Interpreter* vm;
+        Environment* env;
 
         // Returns a pointer to a foreign method on [className] in [module] with
         // [signature].
@@ -344,7 +344,7 @@ namespace Cardinal {
         static const int VERSION_PATCH = 0;
         static const int VERSION = (VERSION_MAJOR * 1000000 + VERSION_MINOR * 1000 + VERSION_PATCH);
 
-        Interpreter* vm;
+        Environment* env;
     };
 
 } // namespace Cardinal

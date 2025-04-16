@@ -17,18 +17,18 @@ namespace Cardinal {
  * CORE FUNCTIONALITY
  **********************************************************
 */
-CRD_CODE CoreFunctionality::CoreFunctionality(Interpreter* vm): m_vm(vm) {
-    this->m_coreModule = vm->mem.create<ObjModule>(MemoryTag::OBJ_MODULE, vm, "");
-    this->m_vm->modules->set(NULL_VAL, OBJ_VAL(this->m_coreModule));
+CRD_CODE CoreFunctionality::CoreFunctionality(Environment* env): m_env(env) {
+    this->m_coreModule = this->m_env->create<ObjModule>(MemoryTag::OBJ_MODULE, *this->m_env, "");
+    this->m_env->addModule(NULL_VAL, this->m_coreModule);
     this->setupClassDiagram(this->m_coreModule);
     // The rest of the classes can now be defined normally.
-    this->m_vm->interpret(NULL, coreModuleSource);
+    this->m_env->runSource(NULL, coreModuleSource);
     this->initialize_core_bool();
     this->initialize_core_fiber();
     this->initialize_core_fn();
     this->initialize_core_null();
     this->initialize_core_num();
-    this->initialize_core_string();
+    ObjClass* stringCls = this->initialize_core_string();
     this->initialize_core_list();
     this->initialize_core_map();
     this->initialize_core_range();
@@ -41,21 +41,22 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Interpreter* vm): m_vm(vm) {
     // for its name.
     // These all currently have a NULL classObj pointer, so go back and assign
     // them now that the string class is known.
-    for (Obj* obj = this->m_vm->gc.getFirst(); obj != NULL; obj = obj->next) {
-        if (obj->type == ObjType::OBJ_STRING) obj->classObj = this->m_vm->stringClass;
+
+    for (Obj* obj = this->m_env->getFirstObject(); obj != nullptr; obj = obj->next) {
+        if (obj->type == ObjType::OBJ_STRING) obj->classObj = stringCls;
     }
 }
 
 CRD_CODE void CoreFunctionality::registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type) {
-    int symbol = this->m_vm->ensureMethodName(name);
+    int symbol = this->m_env->ensureMethodName(name);
     Method method;
     method.type = type;
     method.as.primitive = func;
-    cls->bindMethod(this->m_vm, symbol, method);
+    cls->bindMethod(*this->m_env, symbol, method);
 }
 
 CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
-    ObjClass* newcls = AS_CLASS(this->m_coreModule->findVariable(m_vm, name)); 
+    ObjClass* newcls = AS_CLASS(this->m_coreModule->findVariable(*m_env, name)); 
     for (int i=0;i<metaFuncs.length;i++) 
         this->registerPrimitiveFunc(newcls->classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
     for (int i=0;i<funcs.length;i++) 
@@ -67,15 +68,15 @@ CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(const char* name, primitive
 
 CRD_CODE ObjClass* CoreFunctionality::defineClass(const char* name) {
     std::string nameStr(name);
-    ObjClass* classObj = ObjClass::createSingleClass(m_vm, 0, nameStr);
-    this->m_coreModule->defineVariable(m_vm, name, nameStr.length(), OBJ_VAL(classObj), nullptr);
+    ObjClass* classObj = ObjClass::createSingleClass(*m_env, 0, nameStr);
+    this->m_coreModule->defineVariable(*m_env, name, nameStr.length(), OBJ_VAL(classObj), nullptr);
     return classObj;
 }
 
 CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, const char* name) {
     std::string nameStr(name);
-    ObjClass* classObj = ObjClass::create(m_vm, cls, 0, nameStr);
-    this->m_coreModule->defineVariable(m_vm, name, nameStr.length(), OBJ_VAL(classObj), nullptr);
+    ObjClass* classObj = ObjClass::create(*m_env, cls, 0, nameStr);
+    this->m_coreModule->defineVariable(*m_env, name, nameStr.length(), OBJ_VAL(classObj), nullptr);
     return classObj;
 }
 
@@ -86,7 +87,7 @@ CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, const char*
 
 CRD_CODE primitiveMap classMethods[] = {
     {"name", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, AS_CLASS(args[0])->getName()));
+         return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, AS_CLASS(args[0])->getName()));
      }},
     {"supertype", [](PrimitiveInterface* meth, Value* args) -> Value {
          ObjClass* classObj = AS_CLASS(args[0]);
@@ -97,7 +98,7 @@ CRD_CODE primitiveMap classMethods[] = {
          return OBJ_VAL(classObj->getSuperclass());
      }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, AS_CLASS(args[0])->getName()));
+         return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, AS_CLASS(args[0])->getName()));
      }}
 };
 
@@ -128,7 +129,7 @@ CRD_CODE primitiveMap objectMethods[] = {
          if (!IS_CLASS(args[1])) {
              return meth->setError("Right operand must be a class.");
          }
-         ObjClass* classObj = meth->vm->getClass(args[0]);
+         ObjClass* classObj = meth->env->getClass(args[0]);
          ObjClass* baseClassObj = AS_CLASS(args[1]);
          // Walk the superclass chain looking for the class.
          do {
@@ -141,10 +142,10 @@ CRD_CODE primitiveMap objectMethods[] = {
      }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
          Obj* obj = AS_OBJ(args[0]);
-         return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, std::string("instance of ") + obj->classObj->getName()));
+         return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, std::string("instance of ") + obj->classObj->getName()));
      }},
     {"type", [](PrimitiveInterface* meth, Value* args) -> Value {
-         return OBJ_VAL(meth->vm->getClass(args[0]));
+         return OBJ_VAL(meth->env->getClass(args[0]));
      }}};
 
 CRD_CODE primitiveFuncList objectMethodList = {
@@ -154,24 +155,26 @@ CRD_CODE primitiveFuncList objectMethodList = {
 CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     // Define the root Object class. This has to be done a little specially
     // because it has no superclass.
-    this->m_vm->objectClass = this->defineClass("Object");
+    ObjClass* cls = this->defineClass("Object");
+    this->m_env->setClass(cls, ObjType::VAL_OBJ);
     for (int i=0;i<objectMethodList.length;i++) 
-        this->registerPrimitiveFunc(this->m_vm->objectClass, objectMethodList.list[i].name, objectMethodList.list[i].prim);
+        this->registerPrimitiveFunc(cls, objectMethodList.list[i].name, objectMethodList.list[i].prim);
     
     // Now we can define Class, which is a subclass of Object.
-    this->m_vm->classClass = this->defineClass("Class");
-    this->m_vm->classClass->bindSuperclass(this->m_vm, this->m_vm->objectClass);
+    ObjClass* clscls = this->defineClass("Class");
+    this->m_env->setClass(clscls, ObjType::OBJ_CLASS);
+    clscls->bindSuperclass(*this->m_env, cls);
     for (int i=0;i<classMethodList.length;i++) 
-        this->registerPrimitiveFunc(this->m_vm->classClass, classMethodList.list[i].name, classMethodList.list[i].prim);
+        this->registerPrimitiveFunc(clscls, classMethodList.list[i].name, classMethodList.list[i].prim);
 
     // Finally, we can define Object's metaclass which is a subclass of Class.
     ObjClass* objectMetaclass = this->defineClass("Object metaclass");
     // Wire up the metaclass relationships now that all three classes are built.
-    this->m_vm->objectClass->classObj = objectMetaclass;
-    objectMetaclass->classObj = this->m_vm->classClass;
-    this->m_vm->classClass->classObj =  this->m_vm->classClass;
+    cls->classObj = objectMetaclass;
+    objectMetaclass->classObj = clscls;
+    clscls->classObj =  clscls;
     // Do this after wiring up the metaclasses so objectMetaclass doesn't get collected.
-    objectMetaclass->bindSuperclass(this->m_vm, this->m_vm->classClass);
+    objectMetaclass->bindSuperclass(*this->m_env, clscls);
     for (int i=0;i<classMetaMethodList.length;i++) 
         this->registerPrimitiveFunc(objectMetaclass, classMetaMethodList.list[i].name, classMetaMethodList.list[i].prim);
 }
@@ -187,9 +190,9 @@ CRD_CODE primitiveMap boolMethods[] = {
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (AS_BOOL(args[0])) {
-            return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "true"));
+            return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "true"));
         } else {
-            return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "false"));
+            return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "false"));
         }
     }}};
 
@@ -198,7 +201,7 @@ CRD_CODE primitiveFuncList boolMethodList = {
     boolMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_bool() {
-    this->m_vm->boolClass = this->setupBaseClass("Bool", boolMethodList, this->m_empty, this->m_empty);
+    this->m_env->setClass(this->setupBaseClass("Bool", boolMethodList, this->m_empty, this->m_empty), ObjType::VAL_BOOL);
 }
 
 /**********************************************************
@@ -226,7 +229,7 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
         if (fiber->getCaller() != NULL) return vm->setError("Fiber has already been called.");
         if (fiber->getState() == FiberState::FIBER_ROOT) return vm->setError("Cannot call root fiber.");
         // Remember who ran it.
-        fiber->setCaller(vm->vm->fiber);
+        fiber->setCaller(vm->fiber);
     }
     if (fiber->getFrameCount() == 0) {
         return vm->setError(std::string("Cannot ") + verb + " a finished fiber.");
@@ -234,7 +237,7 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
     // When the calling fiber resumes, we'll store the result of the call in its
     // stack. If the call has two arguments (the fiber and the value), we only
     // need one slot for the result, so discard the other slot now.
-    if (hasValue) vm->vm->fiber->dropStack();
+    if (hasValue) vm->fiber->dropStack();
     if (fiber->getFrameCount() == 1 &&
         fiber->getFrame(0).ip == fiber->getFrame(0).closure->getCode().data()) {
         // The fiber is being started for the first time. If its function takes a
@@ -248,7 +251,7 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
         // The fiber is being resumed, make yield() or transfer() return the result.
         fiber->returnValue(hasValue ? args[1] : NULL_VAL);
     }
-    vm->vm->fiber = fiber;
+    vm->fiber = fiber;
     vm->status = false;
     return hasValue ? args[1] : NULL_VAL;
 }
@@ -260,49 +263,47 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
         if (closure->getArity() > 1) {
             return meth->setError("Function cannot take more than one parameter.");
         }
-        return OBJ_VAL(meth->vm->mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, meth->vm, closure));
+        return OBJ_VAL(meth->env->create<ObjFiber>(MemoryTag::OBJ_FIBER, *meth->env, closure));
     }},
     {"abort(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if IS_NULL(args[1]) {
-            return args[1];
-        }
+        if IS_NULL(args[1]) return args[1];
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
-        meth->vm->fiber->setError(AS_CSTRING(args[1]));
+        meth->fiber->setError(AS_CSTRING(args[1]));
         meth->status = IS_NULL(args[1]);
         // If the error is explicitly null, it's not really an abort.
         return args[1];
     }},
     {"suspend()", [](PrimitiveInterface* meth, Value* args) -> Value {
         // Switching to a null fiber tells the interpreter to stop and exit.
-        meth->vm->fiber = nullptr;
+        meth->fiber = nullptr;
         meth->status = false;
         return NULL_VAL;
     }},
     {"current", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return OBJ_VAL(meth->vm->fiber);
+        return OBJ_VAL(meth->fiber);
     }},
     {"yield()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjFiber* current = meth->vm->fiber;
-        meth->vm->fiber = current->getCaller();
+        ObjFiber* current = meth->fiber;
+        meth->fiber = current->getCaller();
         // Unhook this fiber from the one that called it.
         current->resetCaller();
         current->setState(FiberState::FIBER_OTHER);
-        if (meth->vm->fiber != NULL) {
+        if (meth->fiber != NULL) {
             // Make the caller's run method return null.
-            meth->vm->fiber->returnValue(NULL_VAL);
+            meth->fiber->returnValue(NULL_VAL);
         }
         meth->status = false;
         return NULL_VAL;
     }},
     {"yield(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjFiber* current = meth->vm->fiber;
-        meth->vm->fiber = current->getCaller();
+        ObjFiber* current = meth->fiber;
+        meth->fiber = current->getCaller();
         // Unhook this fiber from the one that called it.
         current->resetCaller();
         current->setState(FiberState::FIBER_OTHER);
-        if (meth->vm->fiber != NULL) {
+        if (meth->fiber != NULL) {
             // Make the caller's run method return the argument passed to yield.
-            meth->vm->fiber->returnValue(args[1]);
+            meth->fiber->returnValue(args[1]);
             // When the yielding fiber resumes, we'll store the result of the yield
             // call in its stack. Since Fiber.yield(value) has two arguments (the Fiber
             // class and the value) and we only need one slot for the result, discard
@@ -322,7 +323,7 @@ CRD_CODE primitiveMap fiberMethods[] = {
     }},
     {"error", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (AS_FIBER(args[0])->hasError()) {
-            return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, AS_FIBER(args[0])->getError()));
+            return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, AS_FIBER(args[0])->getError()));
         }
         return NULL_VAL;
     }},
@@ -339,21 +340,21 @@ CRD_CODE primitiveMap fiberMethods[] = {
     {"transferError(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Argument")) return NULL_VAL;
         runFiber(meth, AS_FIBER(args[0]), args, false, true, "transfer to");
-        meth->vm->fiber->setError(AS_CSTRING(args[1]));
+        meth->fiber->setError(AS_CSTRING(args[1]));
         meth->status = false;
         return NULL_VAL;
     }},
     {"try()", [](PrimitiveInterface* meth, Value* args) -> Value {
         runFiber(meth, AS_FIBER(args[0]), args, true, false, "try");
         // If we're switching to a valid fiber to try, remember that we're trying it.
-        if (!meth->vm->fiber->hasError()) meth->vm->fiber->setState(FiberState::FIBER_TRY);
+        if (!meth->fiber->hasError()) meth->fiber->setState(FiberState::FIBER_TRY);
         meth->status = false;
         return NULL_VAL;
     }},
     {"try(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         runFiber(meth, AS_FIBER(args[0]), args, true, true, "try");
         // If we're switching to a valid fiber to try, remember that we're trying it.
-        if (!meth->vm->fiber->hasError()) meth->vm->fiber->setState(FiberState::FIBER_TRY);
+        if (!meth->fiber->hasError()) meth->fiber->setState(FiberState::FIBER_TRY);
         meth->status = false;
         return NULL_VAL;
     }}};
@@ -367,7 +368,7 @@ CRD_CODE primitiveFuncList fiberMetaFuncs = {
     fiberMetaMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_fiber() {
-    this->m_vm->fiberClass = this->setupBaseClass("Fiber", fiberFuncs, fiberMetaFuncs, this->m_empty);
+    this->m_env->setClass(this->setupBaseClass("Fiber", fiberFuncs, fiberMetaFuncs, this->m_empty), ObjType::OBJ_FIBER);
 }
 
 /**********************************************************
@@ -377,7 +378,7 @@ CRD_CODE void CoreFunctionality::initialize_core_fiber() {
 
 static Value call_fn(PrimitiveInterface* meth, Value* args, int numArgs) {
     // +1 to include the function itself.
-    meth->vm->callFunction(meth->vm->fiber, AS_CLOSURE(args[0]), numArgs + 1);
+    meth->fiber->callFunction(AS_CLOSURE(args[0]), numArgs + 1);
     meth->status = false;
     return NULL_VAL;
 }
@@ -413,7 +414,7 @@ CRD_CODE primitiveMap fnMethods[] = {
         return NUM_VAL(AS_CLOSURE(args[0])->getArity());
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "<fn>"));
+        return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "<fn>"));
     }}};
 
 CRD_CODE primitiveFuncList fnFuncs = {
@@ -429,7 +430,7 @@ CRD_CODE primitiveFuncList fnFuncFuncs = {
     fnFuncMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_fn() {
-    this->m_vm->fnClass = this->setupBaseClass("Fn", fnFuncs, fnMetaFuncs, fnFuncFuncs);
+    this->m_env->setClass(this->setupBaseClass("Fn", fnFuncs, fnMetaFuncs, fnFuncFuncs), ObjType::OBJ_FN);
 }
 
 /**********************************************************
@@ -443,14 +444,14 @@ CRD_CODE primitiveMap listMetaMethods[] = {
         if (!Validation::validateInt(meth, args[1], "Size")) return NULL_VAL;
         if (AS_NUM(args[1]) < 0) return meth->setError("Size cannot be negative.");
         u32 size = (u32)AS_NUM(args[1]);
-        ObjList* list = meth->vm->mem.create<ObjList>(MemoryTag::OBJ_LIST, meth->vm, size);
+        ObjList* list = meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, size);
         for (u32 i = 0; i < size; i++) {
             list->append(args[2]);
         }
         return OBJ_VAL(list);
     }},
     {"new()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return OBJ_VAL(meth->vm->mem.create<ObjList>(MemoryTag::OBJ_LIST, meth->vm, 0));
+        return OBJ_VAL(meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, 0));
     }}};
 
 CRD_CODE primitiveMap listMethods[] = {
@@ -462,7 +463,7 @@ CRD_CODE primitiveMap listMethods[] = {
     // by the compiler when compiling list literals instead of using add() to
     // minimize stack churn.
     {"addCore_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        // AS_LIST(args[0])->elements.write(meth->vm, args[1]);
+        // AS_LIST(args[0])->elements.write(*meth->env, args[1]);
         AS_LIST(args[0])->append(args[1]);
         // Return the list.
         return (args[0]);
@@ -545,7 +546,7 @@ CRD_CODE primitiveMap listMethods[] = {
         u32 count = list->count();
         u32 start = Validation::calculateRange(meth, AS_RANGE(args[1]), &count, &step);
         if (start == u32_max) return NULL_VAL;
-        ObjList* result = meth->vm->mem.create<ObjList>(MemoryTag::OBJ_LIST, meth->vm, count);
+        ObjList* result = meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, count);
         for (u32 i = 0; i < count; i++) {
             result->append(list->get(start + i * step));
         }
@@ -569,7 +570,7 @@ CRD_CODE primitiveFuncList listMetaFuncs = {
     listMetaMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_list() {
-    this->m_vm->listClass =  this->setupBaseClass("List", listFuncs, listMetaFuncs, this->m_empty);
+    this->m_env->setClass(this->setupBaseClass("List", listFuncs, listMetaFuncs, this->m_empty), ObjType::OBJ_LIST);
 }
 
 /**********************************************************
@@ -579,7 +580,7 @@ CRD_CODE void CoreFunctionality::initialize_core_list() {
 
 CRD_CODE primitiveMap mapMetaMethods[] = {
     {"new()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return OBJ_VAL(meth->vm->mem.create<ObjMap>(MemoryTag::OBJ_MAP, meth->vm));
+        return OBJ_VAL(meth->env->create<ObjMap>(MemoryTag::OBJ_MAP, *meth->env));
     }}};
 
 CRD_CODE primitiveMap mapMethods[] = {
@@ -661,7 +662,7 @@ CRD_CODE primitiveFuncList mapMetaFuncs = {
     mapMetaMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_map() {
-    this->m_vm->mapClass = this->setupBaseClass("Map", mapFuncs, mapMetaFuncs, this->m_empty);
+    this->m_env->setClass(this->setupBaseClass("Map", mapFuncs, mapMetaFuncs, this->m_empty), ObjType::OBJ_MAP);
 }
 
 /**********************************************************
@@ -674,7 +675,7 @@ CRD_CODE primitiveMap nullMethods[] = {
         return (TRUE_VAL);
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "null"));
+        return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "null"));
     }}};
 
 CRD_CODE primitiveFuncList nullFuncs = {
@@ -682,7 +683,7 @@ CRD_CODE primitiveFuncList nullFuncs = {
     nullMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_null() {
-    this->m_vm->nullClass = this->setupBaseClass("Null", nullFuncs, this->m_empty, this->m_empty);
+    this->m_env->setClass(this->setupBaseClass("Null", nullFuncs, this->m_empty, this->m_empty), ObjType::VAL_NULL);
 }
 
 /**********************************************************
@@ -796,13 +797,13 @@ CRD_CODE primitiveMap numMethods[] = {
         if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
         double from = AS_NUM(args[0]);
         double to = AS_NUM(args[1]);
-        return (OBJ_VAL(meth->vm->mem.create<ObjRange>(MemoryTag::OBJ_RANGE, meth->vm, from, to, true)));
+        return (OBJ_VAL(meth->env->create<ObjRange>(MemoryTag::OBJ_RANGE, *meth->env, from, to, true)));
     }},
     {"...(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right hand side of range")) return NULL_VAL;
         double from = AS_NUM(args[0]);
         double to = AS_NUM(args[1]);
-        return (OBJ_VAL(meth->vm->mem.create<ObjRange>(MemoryTag::OBJ_RANGE, meth->vm, from, to, false)));
+        return (OBJ_VAL(meth->env->create<ObjRange>(MemoryTag::OBJ_RANGE, *meth->env, from, to, false)));
     }},
     {"min(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Other value")) return NULL_VAL;
@@ -858,12 +859,12 @@ CRD_CODE primitiveMap numMethods[] = {
         // Edge case: If the value is NaN or infinity, different versions of libc
         // produce different outputs (some will format it signed and some won't). To
         // get reliable output, handle it ourselves.
-        if (std::isnan(AS_NUM(args[0]))) return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "nan"));
+        if (std::isnan(AS_NUM(args[0]))) return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "nan"));
         if (std::isinf(AS_NUM(args[0]))) {
-            if (AS_NUM(args[0]) > 0.0) return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "infinity"));
-            else return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, "-infinity"));
+            if (AS_NUM(args[0]) > 0.0) return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "infinity"));
+            else return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "-infinity"));
         }
-        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, std::format("{:.14g}", AS_NUM(args[0]))));
+        return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, std::format("{:.14g}", AS_NUM(args[0]))));
     }},
     {"truncate", [](PrimitiveInterface* meth, Value* args) -> Value {
         double integer;
@@ -881,7 +882,7 @@ CRD_CODE primitiveFuncList numMetaFuncs = {
     numMetaMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_num() {
-    this->m_vm->numClass = this->setupBaseClass("Num", numFuncs, numMetaFuncs, this->m_empty);
+    this->m_env->setClass(this->setupBaseClass("Num", numFuncs, numMetaFuncs, this->m_empty), ObjType::VAL_NUM);
 }
 
 /**********************************************************
@@ -933,7 +934,7 @@ CRD_CODE primitiveMap rangeMethods[] = {
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjRange* range = AS_RANGE(args[0]);
         std::string res = std::format("{}{}{}", range->getFrom(), range->isInclusive() ? ".." : "...", range->getTo());
-        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, res));
+        return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, res));
     }}};
 
 CRD_CODE primitiveFuncList rangeFuncs = {
@@ -941,7 +942,7 @@ CRD_CODE primitiveFuncList rangeFuncs = {
     rangeMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_range() {
-    this->m_vm->rangeClass = this->setupBaseClass("Range", rangeFuncs, this->m_empty, this->m_empty);
+    this->m_env->setClass(this->setupBaseClass("Range", rangeFuncs, this->m_empty, this->m_empty), ObjType::OBJ_RANGE);
 }
 
 /**********************************************************
@@ -959,7 +960,7 @@ CRD_CODE primitiveMap stringMetaMethods[] = {
             return meth->setError("Code point cannot be greater than 0x10ffff.");
         }
         int length = UTF8Coder::encodeNumBytes(codePoint);
-        ObjString* string = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, length);
+        ObjString* string = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, length);
         UTF8Coder::encode(codePoint, (u8*)string->value().c_str());
         return OBJ_VAL(string);
     }},
@@ -971,7 +972,7 @@ CRD_CODE primitiveMap stringMetaMethods[] = {
         } else if (byte > 0xff) {
             return meth->setError("Byte cannot be greater than 0xff.");
         }
-        ObjString* string = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, std::string(1, (char)byte));
+        ObjString* string = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, std::string(1, (char)byte));
         return OBJ_VAL(string);
     }}};
 
@@ -1076,10 +1077,10 @@ CRD_CODE primitiveMap stringMethods[] = {
             char bytes[2];
             bytes[0] = string->value()[index];
             bytes[1] = '\0';
-            return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, bytes, 1));
+            return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, bytes, 1));
         }
         int length = UTF8Coder::encodeNumBytes(codePoint);
-        ObjString* res = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, length);
+        ObjString* res = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, length);
         UTF8Coder::encode(codePoint, (u8*)res->value().c_str());
         return OBJ_VAL(res);
     }},
@@ -1095,7 +1096,7 @@ CRD_CODE primitiveMap stringMethods[] = {
         if (!Validation::validateString(meth, args[1], "Right operand")) return NULL_VAL;
         ObjString* string = AS_STRING(args[0]);
         ObjString* other = AS_STRING(args[1]);
-        return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, string->value() + other->value()));
+        return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, string->value() + other->value()));
     }},
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
@@ -1108,10 +1109,10 @@ CRD_CODE primitiveMap stringMethods[] = {
                 char bytes[2];
                 bytes[0] = string->value()[index];
                 bytes[1] = '\0';
-                return OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, bytes, 1));
+                return OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, bytes, 1));
             }
             int length = UTF8Coder::encodeNumBytes(codePoint);
-            ObjString* string = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, length);
+            ObjString* string = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, length);
             UTF8Coder::encode(codePoint, (u8*)string->value().c_str());
             return OBJ_VAL(string);
         }
@@ -1127,7 +1128,7 @@ CRD_CODE primitiveMap stringMethods[] = {
         for (u32 i = 0; i < count; i++) {
             length += UTF8Coder::decodeNumBytes(from[start + i * step]);
         }
-        ObjString* result = meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, length);
+        ObjString* result = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, length);
         result->value()[length] = '\0';
         u8* to = (u8*)result->value().c_str();
         for (u32 i = 0; i < count; i++) {
@@ -1147,8 +1148,10 @@ CRD_CODE primitiveFuncList stringFuncs = {
     sizeof(stringMethods) / sizeof(stringMethods[0]),
     stringMethods};
 
-CRD_CODE void CoreFunctionality::initialize_core_string() {
-    this->m_vm->stringClass = this->setupBaseClass("String", stringFuncs, stringMetaFuncs, this->m_empty);
+CRD_CODE ObjClass* CoreFunctionality::initialize_core_string() {
+    ObjClass* cls = this->setupBaseClass("String", stringFuncs, stringMetaFuncs, this->m_empty);
+    this->m_env->setClass(cls, ObjType::OBJ_STRING);
+    return cls;
 }
 
 /**********************************************************
@@ -1161,7 +1164,7 @@ CRD_CODE primitiveMap systemMeta[] = {
         return NUM_VAL((double)clock() / CLOCKS_PER_SEC);
     }},
     {"gc()", [](PrimitiveInterface* meth, Value* args) -> Value {
-        meth->vm->gc.collectGarbage(meth->vm);
+        meth->env->collectGarbage();
         return NULL_VAL;
     }},
     {"writeString_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -1186,23 +1189,22 @@ CRD_CODE primitiveMap metamMeta[] = {
         // up the callstack assuming that the meta module has one level of
         // indirection before hitting the user's code. Any change to meta may require
         // this constant to be tweaked.
-        ObjFiber* currentFiber = meth->vm->fiber;
+        ObjFiber* currentFiber = meth->fiber;
         ObjFn* fn = currentFiber->getFrame(currentFiber->getFrameCount() - 2).closure->getFunction();
         std::string& module = fn->getModuleName();
-        ObjClosure* closure = meth->vm->compileSource(module.c_str(), AS_CSTRING(args[1]).c_str(), AS_BOOL(args[2]), AS_BOOL(args[3]));
+        ObjClosure* closure = meth->env->compileSource(module.c_str(), AS_CSTRING(args[1]).c_str(), AS_BOOL(args[2]), AS_BOOL(args[3]));
         return (closure == nullptr) ? NULL_VAL : OBJ_VAL(closure);
     }},
     {"getModuleVariables_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return NULL_VAL;
-        Value moduleValue = meth->vm->modules->get(args[1]);
-        if (IS_UNDEFINED(moduleValue)) return NULL_VAL;
-        ObjModule* module = AS_MODULE(moduleValue);
-        ObjList* names = meth->vm->mem.create<ObjList>(MemoryTag::OBJ_LIST, meth->vm, module->getVariableCount());
+        ObjModule* module = meth->env->getModule(args[1]);
+        if (module == nullptr) return NULL_VAL;
+        ObjList* names = meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, module->getVariableCount());
         // Initialize the elements to null in case a collection happens when we
         // allocate the strings below.
         for (int i = 0; i < module->getVariableCount(); i++) {
             // TODO These need to be pinned, otherwise they can be collected
-            Value symbol = OBJ_VAL(meth->vm->mem.create<ObjString>(MemoryTag::OBJ_STRING, meth->vm, module->getVariableName(i)));
+            Value symbol = OBJ_VAL(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, module->getVariableName(i)));
             names->append(symbol);
         }
         return OBJ_VAL(names);

@@ -7,10 +7,10 @@ namespace Cardinal {
 
 class Analyser {
 public:
-    Analyser(Interpreter& env, Parser& parser);
+    Analyser(Environment& env, Parser& parser);
 
     // Compiler(Compiler& env, Parser& parser, bool isMethod = false, CodeGenerator* parent = nullptr);
-    Analyser(Interpreter* obj, bool isMethod = false, CodeGenerator* parent = nullptr, Parser* parser = nullptr);
+    Analyser(Environment& obj, bool isMethod = false, CodeGenerator* parent = nullptr, Parser* parser = nullptr);
 
     // Compiles [source], a string of source code located in [module], to an
     // [ObjFn] that will execute that code when invoked. Returns `NULL` if the
@@ -49,7 +49,7 @@ public:
 
     void setInitializer(bool isInitializer) { this->m_isInitializer = isInitializer; }
 
-    Interpreter* getEnvironment() { return m_env; }
+    Environment& getEnvironment() { return m_env; }
 
 private:
     // Compiles a "definition". These are the statements that bind new variables.
@@ -72,7 +72,7 @@ private:
     // The various compiler components
     Parser* m_parser;
     CodeGenerator m_emit;
-    Interpreter* m_env;
+    Environment& m_env;
 };
 
 // This module defines the compiler. It takes a string of source code
@@ -89,7 +89,7 @@ private:
 // structures and destroy them after generating code.
 class Compiler {
 public:
-    Compiler(Interpreter& env, Parser& parser);
+    Compiler(Environment& env, Parser& parser);
 
     // Compiles [source], a string of source code located in [module], to an
     // [ObjFn] that will execute that code when invoked. Returns `NULL` if the

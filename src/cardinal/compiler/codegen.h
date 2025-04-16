@@ -1,8 +1,8 @@
 #pragma once
 
-#include "runtime/vm.h"
 #include "token.h"
 #include "opcodes.h"
+#include "value.h"
 
 namespace Cardinal {
 
@@ -54,7 +54,7 @@ struct ClassInfo {
 class CodeGenerator {
     friend class GarbageCollector;
 public:
-    CodeGenerator(Interpreter& obj, Parser& parser, bool isMethod, CodeGenerator* parent);
+    CodeGenerator(Environment& obj, Parser& parser, bool isMethod, CodeGenerator* parent);
 
     void setFunction(ObjFn* fn);
 
@@ -178,7 +178,7 @@ public:
     // identify the local, only 256 can be in scope at one time.
     static const int s_MAX_LOCALS;
 private:
-    Interpreter& m_obj;
+    Environment& m_obj;
     Parser& m_parser;
 
     ObjModule* m_module;

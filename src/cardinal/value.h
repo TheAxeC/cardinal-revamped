@@ -4,6 +4,7 @@
 
 #include "common.h"
 #include "cardinal.h"
+#include "runtime/default.h"
 
 #include <unordered_map>
 #include <vector>
@@ -212,7 +213,12 @@ enum class ObjType {
     OBJ_MODULE,
     OBJ_RANGE,
     OBJ_STRING,
-    OBJ_UPVALUE
+    OBJ_UPVALUE,
+
+    VAL_BOOL,
+    VAL_NULL,
+    VAL_NUM,
+    VAL_OBJ
 };
 
 class ObjClass;
@@ -226,7 +232,7 @@ struct Obj {
     // The next object in the linked list of all currently allocated objects.
     Obj* next;
 
-    void init(Interpreter* vm, ObjType type, ObjClass* classObj);
+    void init(Environment& env, ObjType type, ObjClass* classObj);
 };
 
 // A union to let us reinterpret a double as raw bits and back.
@@ -248,6 +254,10 @@ public:
         DoubleBits data;
         data.num = num;
         return data.bits64;
+    }
+
+    static inline bool isFalsyValue(Value value) {
+        return IS_FALSE(value) || IS_NULL(value);
     }
 
     // Interprets [value] as a [double].
@@ -391,9 +401,9 @@ public:
 // A heap-allocated string object.
 class ObjString: public Obj {
 public:
-    ObjString(Interpreter* vm, const char* text, size_t length);
-    ObjString(Interpreter* vm, std::string text);
-    ObjString(Interpreter* vm, size_t length);
+    ObjString(Environment& env, const char* text, size_t length);
+    ObjString(Environment& env, std::string text);
+    ObjString(Environment& env, size_t length);
 
     std::string& value() { return this->m_value; }
     int length() const { return this->m_value.length(); }
@@ -421,7 +431,7 @@ private:
 // variable.
 class ObjUpvalue: public Obj {
 public:
-    ObjUpvalue(Interpreter* vm, Value* value);
+    ObjUpvalue(Environment& env, Value* value);
 
     ObjUpvalue* next() const { return this->m_next; }
     void setNext(ObjUpvalue* next) { this->m_next = next; }
@@ -453,10 +463,10 @@ public:
     std::string& get(int index) { return this->m_data[index]; }
     u32 size() const { return this->m_data.size(); }
     // Adds name to the symbol table. Returns the index of it in the table.
-    int add(Interpreter* vm, const char* name, u32 length);
+    int add(Environment& env, const char* name, u32 length);
     // Adds name to the symbol table. Returns the index of it in the table. Will
     // use an existing symbol if already present.
-    int ensure(Interpreter* vm, const char* name, u32 length);
+    int ensure(Environment& env, const char* name, u32 length);
     // Looks up name in the symbol table. Returns its index if found or -1 if not.
     int find(const char* name, u32 length) const;
 private:
@@ -467,7 +477,7 @@ class ForeignClassData {
 public:
     ForeignMethodFn getMethod(bool isStatic, int symbol);
     void addMethod(bool isStatic, int symbol, ForeignMethodFn method);
-    void bindForeignClass(Interpreter* vm, ObjClass* classObj);
+    void bindForeignClass(Environment& env, ObjClass* classObj);
     void addClassMethods(ForeignClassMethods methods) { this->m_classMethod = methods; }
 private:
     ForeignClassMethods m_classMethod = {nullptr, nullptr};
@@ -479,26 +489,26 @@ private:
 class ObjModule: public Obj {
     friend class GarbageCollector;
 public:
-    ObjModule(Interpreter* vm, std::string name);
+    ObjModule(Environment& env, std::string name);
     // Adds a new top-level variable named [name] to [module], and optionally
     // populates line with the line of the implicit first use (line can be NULL).
     // Returns the symbol for the new variable, -1 if a variable with the given name
     // is already defined, or -2 if there are too many variables defined.
     // Returns -3 if this is a top-level lowercase variable (localname) that was
     // used before being defined.
-    int defineVariable(Interpreter* vm, const char* name, size_t length, Value value, int* line);
-    void defineForeignClass(Interpreter* vm, std::string& className, ForeignClassMethods methods);
-    void defineForeignMethod(Interpreter* vm, std::string& className, int symbol, bool isStatic, ForeignMethodFn method);
-    ForeignClassData& ensureForeignClass(Interpreter* vm, std::string& className);
-    ForeignClassData* getForeignClass(Interpreter* vm, std::string& className);
+    int defineVariable(Environment& env, const char* name, size_t length, Value value, int* line);
+    void defineForeignClass(Environment& env, std::string& className, ForeignClassMethods methods);
+    void defineForeignMethod(Environment& env, std::string& className, int symbol, bool isStatic, ForeignMethodFn method);
+    ForeignClassData& ensureForeignClass(Environment& env, std::string& className);
+    ForeignClassData* getForeignClass(Environment& env, std::string& className);
     void copyForeignMethods(ObjModule* coreModule) { this->m_foreignCls.insert(coreModule->m_foreignCls.begin(), coreModule->m_foreignCls.end());}
-    Value findVariable(Interpreter* vm, const char* name);
+    Value findVariable(Environment& env, const char* name);
     // Adds a new implicitly declared top-level variable named [name] to [module]
     // based on a use site occurring on [line].
     // Does not check to see if a variable with that name is already declared or
     // defined. Returns the symbol for the new variable or -2 if there are too many
     // variables defined.
-    int declareVariable(Interpreter* vm, const char* name, size_t length, int line);
+    int declareVariable(Environment& env, const char* name, size_t length, int line);
     std::string& getName() { return this->m_name; }
     std::string& getVariableName(int index) { return this->m_variableNames.get(index); }
     Value& getVariable(int index) { return this->m_variables[index]; }
@@ -536,7 +546,7 @@ private:
 class ObjFn: public Obj {
     friend class GarbageCollector;
 public:
-    ObjFn(Interpreter* vm, ObjModule* module, int maxSlots);
+    ObjFn(Environment& env, ObjModule* module, int maxSlots);
 
     int getArity() const { return this->m_arity; }
     void setArity(int arity) { this->m_arity = arity; }
@@ -594,7 +604,7 @@ private:
 class ObjClosure: public Obj {
     friend class GarbageCollector;
 public:
-    ObjClosure(Interpreter* vm, ObjFn* fn);
+    ObjClosure(Environment& env, ObjFn* fn);
     int getMaxSlots() const { return this->m_fn->getMaxSlots(); }
     int getArity() const { return this->m_fn->getArity(); }
     std::vector<u8>& getCode() { return this->m_fn->getCode(); }
@@ -644,11 +654,11 @@ class ObjFiber: public Obj {
     friend class GarbageCollector;
 public:
     // Creates a new fiber object that will invoke [closure].
-    ObjFiber(Interpreter* vm, ObjClosure* closure);
+    ObjFiber(Environment& env, ObjClosure* closure);
 
     // Adds a new [CallFrame] to [fiber] invoking [closure] whose stack starts at
     // [stackStart].
-    inline void appendCallFrame(Interpreter* vm, ObjClosure* closure, Value* stackStart) {
+    inline void appendCallFrame(ObjClosure* closure, Value* stackStart) {
         CallFrame& frame = this->frames.emplace_back();
         frame.stackStart = stackStart;
         frame.closure = closure;
@@ -656,7 +666,7 @@ public:
     }
 
     // Ensures [fiber]'s stack has at least [needed] slots.
-    void ensureStack(Interpreter* vm, int needed);
+    void ensureStack(int needed);
     inline Value* getStack() { return this->stack.data(); }
 
     // Captures the local variable [local] into an [Upvalue]. If that local is
@@ -664,11 +674,20 @@ public:
     // ensure that multiple closures closing over the same variable actually see
     // the same variable.) Otherwise, it will create a new open upvalue and add it
     // the fiber's list of upvalues.
-    ObjUpvalue* captureUpvalue(Interpreter* vm, Value* local);
+    ObjUpvalue* captureUpvalue(Environment& env, Value* local);
 
     // Closes any open upvalues that have been created for stack slots at [last]
     // and above.
     void closeUpvalues(Value* last);
+
+    // Pushes [closure] onto [fiber]'s callstack to invoke it. Expects [numArgs]
+    // arguments (including the receiver) to be on the top of the stack already.
+    inline void callFunction(ObjClosure* closure, int numArgs) {
+        int stackSize = (int)(this->stackTop - this->getStack());
+        int needed = stackSize + closure->getMaxSlots();
+        this->ensureStack(needed);
+        this->appendCallFrame(closure, this->stackTop - numArgs);
+    }
 
     inline void pushStack(Value val) { (*this->stackTop++ = val); }
     inline Value* getStackTop() { return this->stackTop; }
@@ -753,7 +772,7 @@ enum class MethodType {
 // VM internals. It is passed the arguments in [args]. If it returns a value,
 // it places it in `args[0]` and returns `true`. If it causes a runtime error
 // or modifies the running fiber, it returns `false`.
-// typedef bool (*Primitive)(CardinalInterpreter* vm, Value* args);
+// typedef bool (*Primitive)(CardinalEnvironment& env, Value* args);
 typedef Value (*Primitive)(PrimitiveInterface* vm, Value* args);
 
 struct Method {
@@ -776,14 +795,14 @@ public:
     // Creates a new "raw" class. It has no metaclass or superclass whatsoever.
     // This is only used for bootstrapping the initial Object and Class classes,
     // which are a little special.
-    static ObjClass* createSingleClass(Interpreter* vm, int numFields, std::string& name);
+    static ObjClass* createSingleClass(Environment& env, int numFields, std::string& name);
     // Creates a new class object as well as its associated metaclass.
-    static ObjClass* create(Interpreter* vm, ObjClass* superclass, int numFields, std::string& name);
+    static ObjClass* create(Environment& env, ObjClass* superclass, int numFields, std::string& name);
     // Makes [superclass] the superclass of [this], and causes subclass to
     // inherit its methods. This should be called before any methods are defined
     // on subclass.
-    void bindSuperclass(Interpreter* vm, ObjClass* superclass);
-    void bindMethod(Interpreter* vm, int symbol, Method method);
+    void bindSuperclass(Environment& env, ObjClass* superclass);
+    void bindMethod(Environment& env, int symbol, Method method);
     // The maximum number of fields a class can have, including inherited fields.
     // This is explicit in the bytecode since `CODE_CLASS` and `CODE_SUBCLASS` take
     // a single byte for the number of fields. Note that it's 255 and not 256
@@ -820,7 +839,7 @@ private:
 class ObjForeign: public Obj {
 public:
     // Creates a new instance of the given [classObj].
-    ObjForeign(Interpreter* vm, ObjClass* classObj, size_t size);
+    ObjForeign(Environment& env, ObjClass* classObj, size_t size);
     ~ObjForeign();
     void* getData() { return this->m_data.data(); }
 private:
@@ -836,7 +855,7 @@ private:
 class ObjInstance: public Obj {
     friend class GarbageCollector;
 public:
-    ObjInstance(Interpreter* vm, ObjClass* classObj);
+    ObjInstance(Environment& env, ObjClass* classObj);
     Value& operator[](int index) { return this->m_fields[index]; }
     const Value& operator[](int index) const { return this->m_fields[index]; }
 private:
@@ -853,7 +872,7 @@ class ObjList: public Obj {
 public:
     // Creates a new list with [numElements] elements (which are left
     // uninitialized.)
-    ObjList(Interpreter* vm, u32 numElements);
+    ObjList(Environment& env, u32 numElements);
     // Inserts [value] in [list] at [index], shifting down the other elements.
     void insert(Value value, u32 index);
     // Removes and returns the item at [index] from [list].
@@ -889,7 +908,7 @@ class ObjMap: public Obj {
     struct KeyEqual { bool operator()(const Value& lhs, const Value& rhs) const { return ValueUtils::valuesEqual(lhs, rhs); } };
 public:
     // Creates a new empty map.
-    ObjMap(Interpreter* vm);
+    ObjMap(Environment& env);
     // Validates that [arg] is a valid object for use as a map key. Returns true if
     // it is and returns false otherwise. Use validateKey usually, for a runtime error.
     // This separation exists to aid the API in surfacing errors to the developer as well.
@@ -921,7 +940,7 @@ private:
 
 class ObjRange: public Obj {
 public:
-    ObjRange(Interpreter* vm, double from, double to, bool isInclusive);
+    ObjRange(Environment& env, double from, double to, bool isInclusive);
     // Returns the beginning of the range.
     double getFrom() const { return this->m_from; }
     // Returns the end of the range.
@@ -938,6 +957,278 @@ private:
     double m_to;
     // True if [to] is included in the range.
     bool m_isInclusive;
+};
+
+/**********************************************************
+ * ENVIRONMENT
+ **********************************************************
+*/
+
+// A handle to a value, basically just a linked list of extra GC roots.
+// Note that even non-heap-allocated values can be stored here.
+struct Handle {
+    Value value;
+    Handle* prev;
+    Handle* next;
+};
+
+struct Arguments {
+    Value* args;
+    int numargs;
+};
+
+class CodeGenerator;
+class GarbageCollector;
+
+class Environment {
+    friend class GarbageCollector;
+public:
+    Environment(Configuration& config);
+    ~Environment();
+
+    void addObject(Obj* obj);
+
+    inline ObjModule* getModule(Value name) {
+        Value moduleValue = this->modules->get(name);
+        return !IS_UNDEFINED(moduleValue) ? AS_MODULE(moduleValue) : nullptr;
+    }
+
+    inline void addModule(Value name, ObjModule* module) {
+        this->modules->set(name, OBJ_VAL(module));
+    }
+
+    inline std::string resolveModule(const char* importer, const char* name) {
+        return this->config.moduleLoader->resolveModule(importer, name);
+    }
+
+    inline std::string loadModule(const char* module, bool& error) {
+        return this->config.moduleLoader->loadModule(module, error);
+    }
+
+    inline void pushRoot(Obj* obj) {
+        ASSERT(obj != nullptr, "Can't root nullptr.");
+        ASSERT(this->numTempRoots < Environment::MAX_TEMP_ROOTS, "Too many temporary roots.");
+        this->tempRoots[this->numTempRoots++] = obj;
+    }
+
+    inline void popRoot() {
+        ASSERT(this->numTempRoots > 0, "No temporary roots to release.");
+        this->numTempRoots--;
+    }
+
+    inline void setCompiler(CodeGenerator* compiler) {
+        this->compiler = compiler;
+    }
+
+    inline u32 ensureMethodName(std::string_view name) {
+        auto it = std::find(methodNames.begin(), methodNames.end(), name);
+        if (it != methodNames.end()) return it - methodNames.begin();
+        methodNames.push_back(std::string(name));
+        return methodNames.size() - 1;
+    }
+
+    inline i32 findMethodName(std::string_view name) {
+        auto it = std::find(methodNames.begin(), methodNames.end(), name);
+        if (it != methodNames.end()) return it - methodNames.begin();
+        return -1;
+    }
+
+    inline std::string& getMethodName(int index) {
+        ASSERT(index >= 0 && index < methodNames.size(), "Invalid method name index.");
+        return methodNames[index];
+    }
+
+    template <class T, class... Args>
+    T* create(MemoryTag tag, Args&&...p_args) {
+        return this->mem.create<T>(tag, p_args...);
+    }
+
+    template <class T>
+    void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {
+        this->mem.destroy(p_class, tag);
+    }
+
+    Handle* makeHandle(Value value);
+    void freeHandle(Handle* handle);
+    LangResult runSource(const char* module, const char* source);
+    // Compile [source] in the context of [module] and wrap in a fiber that can
+    // execute it.
+    // Returns NULL if a compile error occurred.
+    ObjClosure* compileSource(const char* module, const char* source, bool isExpression, bool printErrors);
+
+    LangResult runFiber(ObjFiber* fiber);
+
+    // Compile [source] in the context of [module] and wrap in a fiber that can execute it.
+    // Returns NULL if a compile error occurred.
+    ObjClosure* compileInModule(Value name, const char* source, bool isExpression, bool printErrors);
+
+    ObjFiber* createFunctionCall(const char* signature);
+
+    void collectGarbage();
+
+    Obj* getFirstObject();
+
+    void setClass(ObjClass* cls, ObjType type);
+
+    inline ObjClass* getBaseClass(ObjType type) {
+        switch (type) {
+            case ObjType::OBJ_CLASS:
+                return this->classClass;
+            // case ObjType::VAL_BOOL:
+            //     return this->boolClass;
+            case ObjType::OBJ_FIBER:
+                return this->fiberClass;
+            case ObjType::OBJ_FN:
+                return this->fnClass;
+            case ObjType::OBJ_LIST:
+                return this->listClass;
+            case ObjType::OBJ_MAP:
+                return this->mapClass;
+            // case ObjType::VAL_NULL:
+            //     return this->nullClass;
+            // case ObjType::VAL_NUM:
+            //     return this->numClass;
+            // case ObjType::VAL_OBJ:
+            //     return this->objectClass;
+            case ObjType::OBJ_RANGE:
+                return this->rangeClass;
+            case ObjType::OBJ_STRING:
+                return this->stringClass;
+            default:
+                UNREACHABLE();
+        }
+        return nullptr;
+    }
+
+    // Returns the class of [value].
+    // Defined here instead of in value.h because it's critical that this be
+    // inlined. That means it must be defined in the header, but the value.h
+    // header doesn't have a full definitely of CardinalInterpreter yet.
+    inline ObjClass* getClass(Value value) {
+        if (IS_NUM(value)) return this->numClass;
+        if (IS_OBJ(value)) return AS_OBJ(value)->classObj;
+    #if NAN_TAGGING
+        switch (GET_TAG(value)) {
+            case TAG_FALSE:
+                return this->boolClass;
+                break;
+            case TAG_NAN:
+                return this->numClass;
+                break;
+            case TAG_NULL:
+                return this->nullClass;
+                break;
+            case TAG_TRUE:
+                return this->boolClass;
+                break;
+            case TAG_UNDEFINED:
+                UNREACHABLE();
+        }
+    #else
+        switch (value.type) {
+            case VAL_FALSE:
+                return this->boolClass;
+            case VAL_NULL:
+                return this->nullClass;
+            case VAL_NUM:
+                return this->numClass;
+            case VAL_TRUE:
+                return this->boolClass;
+            case VAL_OBJ:
+                return AS_OBJ(value)->classObj;
+            case VAL_UNDEFINED:
+                UNREACHABLE();
+        }
+    #endif
+        UNREACHABLE();
+        return NULL;
+    }
+
+    void* getUserData() { return this->config.userData; }
+    ErrorFn getErrorFn() { return this->config.errorFn; }
+    ReallocateFn getReallocateFn() { return this->config.reallocateFn; }
+    WriteFn getWriteFn() { return this->config.writeFn; }
+
+    bool isBuiltin(ObjClass* cls) {
+        return cls == this->boolClass || cls == this->classClass || cls == this->fiberClass ||
+               cls == this->fnClass || cls == this->listClass || cls == this->mapClass ||
+               cls == this->nullClass || cls == this->numClass || cls == this->stringClass ||
+               cls == this->rangeClass;
+    }
+
+private:
+    ObjModule* makeModule(Value name);
+
+    // Memory management data:
+    GarbageCollector* gc;
+    Memory mem;
+
+    std::vector<ObjFiber*> fibers;
+
+    // Config of the Virtual Machine
+    Configuration config;
+    bool allocModuleLoader = false;
+
+    bool initialised = false;
+
+    // Pointer to the first node in the linked list of active handles or NULL if
+    // there are none.
+    Handle* handles = nullptr;
+
+    // The compiler that is currently compiling code. This is used so that heap
+    // allocated objects used by the compiler can be found if a GC is kicked off
+    // in the middle of a compile.
+    CodeGenerator* compiler = nullptr;
+
+    // There is a single global symbol table for all method names on all classes.
+    // Method calls are dispatched directly by index in this table.
+    std::vector<std::string> methodNames;
+    
+    // The loaded modules. Each key is an ObjString (except for the main module,
+    // whose key is null) for the module's name and the value is the ObjModule
+    // for the module.
+    ObjMap* modules = nullptr;
+
+    ObjClass* boolClass;
+    ObjClass* classClass;
+    ObjClass* fiberClass;
+    ObjClass* fnClass;
+    ObjClass* listClass;
+    ObjClass* mapClass;
+    ObjClass* nullClass;
+    ObjClass* numClass;
+    ObjClass* objectClass;
+    ObjClass* rangeClass;
+    ObjClass* stringClass;
+
+    // The maximum number of temporary objects that can be made visible to the GC
+    // at one time.
+    static const int MAX_TEMP_ROOTS = 8;
+    // The list of temporary roots. This is for temporary or new objects that are
+    // not otherwise reachable but should not be collected.
+    // They are organized as a stack of pointers stored in this array. This
+    // implies that temporary roots need to have stack semantics: only the most
+    // recently pushed object can be released.
+    Obj* tempRoots[Environment::MAX_TEMP_ROOTS];
+    int numTempRoots = 0;
+
+};
+
+class PrimitiveInterface {
+public:
+    PrimitiveInterface(Environment* env, ObjFiber* fiber): env(env), fiber(fiber) {}
+    Value setError(std::string msg) {
+        this->fiber->setError(msg);
+        this->status = false;
+        return NULL_VAL;
+    }
+    bool hasError() { return this->status; }
+    ObjClass* getClass(Value val) { return this->env->getClass(val); }
+
+    Environment* env = nullptr;
+    ObjFiber* fiber = nullptr;
+    WriteFn writeFn = nullptr;
+    bool status = true;
 };
 
 };  // namespace cardinal

@@ -7,14 +7,13 @@
 
 namespace Cardinal {
     
-CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
+CRD_CODE void Debug::debugPrintStackTrace(ObjFiber* fiber, ErrorFn errorFn) {
     // Bail if the host doesn't enable printing errors.
-    if (vm->config.errorFn == nullptr) return;
-    ObjFiber* fiber = vm->fiber;
+    if (errorFn == nullptr) return;
     if (fiber->hasError()) {
-        vm->config.errorFn(LangResult::RUNTIME_ERROR, "", -1, fiber->getError());
+        errorFn(LangResult::RUNTIME_ERROR, "", -1, fiber->getError());
     } else {
-        vm->config.errorFn(LangResult::RUNTIME_ERROR, "", -1, "[error object]");
+        errorFn(LangResult::RUNTIME_ERROR, "", -1, "[error object]");
     }
     for (int i = fiber->getFrameCount() - 1; i >= 0; i--) {
         CallFrame& frame = fiber->getFrame(i);
@@ -27,7 +26,7 @@ CRD_CODE void Debug::debugPrintStackTrace(Interpreter* vm) {
         if (fn->getModuleName() == "") continue;
         // -1 because IP has advanced past the instruction that it just executed.
         int line = fn->getLine(frame.ip - fn->getCode().data() - 1);
-        vm->config.errorFn(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->getName());
+        errorFn(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->getName());
     }
 }
 
@@ -78,7 +77,7 @@ CRD_CODE void Debug::dumpValue(Value value) {
 #endif
 }
 
-CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* lastLine) {
+CRD_CODE int Debug::dumpInstruction(Environment* env, ObjFn* fn, int i, int* lastLine) {
     int start = i;
     u8* bytecode = fn->getCode().data();
     Opcode code = (Opcode)bytecode[i];
@@ -153,7 +152,7 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
             int numArgs = bytecode[i - 1] - (u8)Opcode::CALL_0;
             int symbol = READ_SHORT();
             std::cout << std::format("CALL_{:<11d} {:5d} '{}'\n", numArgs, symbol,
-                vm->methodNames[symbol]);
+                env->getMethodName(symbol));
             break;
         }
         case Opcode::SUPER_0:
@@ -177,7 +176,7 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
             int symbol = READ_SHORT();
             int superclass = READ_SHORT();
             std::cout << std::format("SUPER_{:<10d} {:5d} '{}' {:5d}\n", numArgs, symbol,
-                vm->methodNames[symbol], superclass);
+                env->getMethodName(symbol), superclass);
             break;
         }
         case Opcode::JUMP: {
@@ -233,13 +232,13 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
         case Opcode::METHOD_INSTANCE: {
             int symbol = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} '{}'\n", "METHOD_INSTANCE", symbol,
-                vm->methodNames[symbol]);
+                env->getMethodName(symbol));
             break;
         }
         case Opcode::METHOD_STATIC: {
             int symbol = READ_SHORT();
             std::cout << std::format("{:<16} {:5d} '{}'\n", "METHOD_STATIC", symbol,
-                vm->methodNames[symbol]);
+                env->getMethodName(symbol));
             break;
         }
         case Opcode::END_MODULE:
@@ -273,12 +272,12 @@ CRD_CODE int Debug::dumpInstruction(Interpreter* vm, ObjFn* fn, int i, int* last
     #undef READ_SHORT
 }
 
-CRD_CODE void Debug::dumpCode(Interpreter* vm, ObjFn* fn) {
+CRD_CODE void Debug::dumpCode(Environment* env, ObjFn* fn) {
     std::cout << (fn->getModuleName() == "" ? "<core>" : fn->getModuleName()) << ": " << fn->getName() << std::endl;
     int i = 0;
     int lastLine = -1;
     for (;;) {
-        int offset = Debug::dumpInstruction(vm, fn, i, &lastLine);
+        int offset = Debug::dumpInstruction(env, fn, i, &lastLine);
         if (offset == -1) break;
         i += offset;
     }

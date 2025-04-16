@@ -18,10 +18,6 @@
 
 namespace Cardinal {
 
-CRD_CODE extern void* cardinalRealloc(Interpreter* vm, void* memory, u32 oldSize, u32 newSize) {
-    return vm->reallocate(memory, oldSize, newSize);
-}
-
 /**********************************************************
  * VIRTUALMACHINE
  **********************************************************
@@ -30,51 +26,22 @@ CRD_CODE extern void* cardinalRealloc(Interpreter* vm, void* memory, u32 oldSize
 CRD_CODE VirtualMachine::VirtualMachine(): VirtualMachine(Configuration()) {}
 
 CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
-    void* userData = config.userData;
-    ReallocateFn reallocate = config.reallocateFn ? config.reallocateFn : defaultReallocate;
-    this->vm = new (reallocate(NULL, sizeof(*vm), userData)) Interpreter();
-    this->vm->mem.setReallocateFn(reallocate);
-    // Copy the configuration if given one.
-    this->vm->config = config;
-    // We choose to set this after copying,
-    // rather than modifying the user config pointer
-    this->vm->config.reallocateFn = reallocate;
-    this->vm->gc.configure(reallocate, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, userData);
-    this->vm->config.writeFn = config.writeFn ? config.writeFn : defaultWriter;
-    this->vm->config.errorFn = config.errorFn ? config.errorFn : defaultErrorFn;
-    if (config.moduleLoader == nullptr) {
-        this->vm->config.moduleLoader = new (reallocate(NULL, sizeof(DefaultModuleLoader), userData)) DefaultModuleLoader(); ;
-        this->vm->allocModuleLoader = true;
-    }
-    // this->vm->methodNames.init();
-    this->vm->modules = vm->mem.create<ObjMap>(MemoryTag::OBJ_MAP, vm);
-    #if DEBUG_CORE
-        this->vm->initialised = true;
-    #endif
-    CoreFunctionality core(this->vm);
-    this->vm->initialised = true;
+    config.reallocateFn = config.reallocateFn ? config.reallocateFn : defaultReallocate;
+    this->env = new (config.reallocateFn(nullptr, sizeof(*this->env), config.userData)) Environment(config);
 }
 
 CRD_CODE VirtualMachine::~VirtualMachine() {
-    ASSERT(this->vm->methodNames.size() > 0, "VM appears to have already been freed.");
-    // Free all of the GC objects.
-    this->vm->gc.freeAll(this->vm);
-    // Tell the user if they didn't free any handles. We don't want to just free
-    // them here because the host app may still have pointers to them that they
-    // may try to use. Better to tell them about the bug early.
-    ASSERT(this->vm->handles == NULL, "All handles have not been released.");
-    if (this->vm->allocModuleLoader) 
-        this->vm->deallocate<DefaultModuleLoader>((DefaultModuleLoader*) this->vm->config.moduleLoader);
-    this->vm->methodNames.clear();
-    this->vm->config.reallocateFn(this->vm, 0, this->vm->config.userData);
+    ReallocateFn reallocate = this->env->getReallocateFn();
+    this->env->~Environment();
+    reallocate(this->env, 0, this->env->getUserData());
 }
 
 CRD_CODE LangResult VirtualMachine::interpret(const char* module, const char* source) {
-    return vm->interpret(module, source);
+    return env->runSource(module, source);
 }
 
 CRD_CODE void VirtualMachine::collectGarbage() {
-    this->vm->gc.collectGarbage(this->vm);
+    this->env->collectGarbage();
 }
 
 CRD_CODE int VirtualMachine::getVersion() {
@@ -82,91 +49,35 @@ CRD_CODE int VirtualMachine::getVersion() {
 }
 
 CRD_CODE ForeignInterface VirtualMachine::getForeignInterface() {
-    return {this->vm};
+    return {this->env};
 }
 
 /**********************************************************
- * OBJECT MANAGEMENT
+ * INTERPRETER
  **********************************************************
 */
 
-CRD_CODE Handle* Interpreter::makeHandle(Value value) {
-    if (IS_OBJ(value)) this->pushRoot(AS_OBJ(value));
-    // Make a handle for it.
-    Handle* handle = this->allocate<Handle>();
-    handle->value = value;
-    if (IS_OBJ(value)) this->popRoot();
-    // Add it to the front of the linked list of handles.
-    if (this->handles != nullptr) this->handles->prev = handle;
-    handle->prev = nullptr;
-    handle->next = this->handles;
-    this->handles = handle;
-    return handle;
-}
-
-CRD_CODE ObjModule* Interpreter::makeModule(Value name) {
-    ObjModule* module = this->getModule(name);
-    if (module == NULL) {
-        module = this->mem.create<ObjModule>(MemoryTag::OBJ_MODULE, this, AS_STRING(name)->value());
-        // It's possible for the set below to resize the modules map,
-        // and trigger a GC while doing so. When this happens it will collect
-        // the module we've just created. Once in the map it is safe.
-        this->pushRoot((Obj*)module);
-        // Store it in the VM's module registry so we don't load the same module
-        // multiple times.
-        this->modules->set(name, OBJ_VAL(module));
-        this->popRoot();
-        // Implicitly import the core module.
-        ObjModule* coreModule = this->getModule(NULL_VAL);
-        for (int i = 0; i < coreModule->getVariableCount(); i++) {
-            module->defineVariable(this,
-                            coreModule->getVariableName(i).c_str(),
-                            coreModule->getVariableName(i).length(),
-                            coreModule->getVariable(i), NULL);
-        }
-        // Implicitly copy the foreign methods defined in the code module
-        module->copyForeignMethods(coreModule);
-    }
-    return module;
-}
-
-CRD_CODE ObjModule* Interpreter::getModule(Value name) {
-    Value moduleValue = this->modules->get(name);
-    return !IS_UNDEFINED(moduleValue) ? AS_MODULE(moduleValue) : NULL;
-}
-
-CRD_CODE void Interpreter::pushRoot(Obj* obj) {
-    ASSERT(obj != NULL, "Can't root NULL.");
-    ASSERT(this->numTempRoots < Interpreter::MAX_TEMP_ROOTS, "Too many temporary roots.");
-    this->tempRoots[this->numTempRoots++] = obj;
-}
-
-CRD_CODE void Interpreter::popRoot() {
-    ASSERT(this->numTempRoots > 0, "No temporary roots to release.");
-    this->numTempRoots--;
-}
-
-CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
-    // If new bytes are being allocated, add them to the total count. If objects
-    // are being completely deallocated, we don't track that (since we don't
-    // track the original size). Instead, that will be handled while marking
-    // during the next GC.
-    this->gc.addBytes(newSize - oldSize);
-#if DEBUG_GC_STRESS
-    // Since collecting calls this function to free things, make sure we don't
-    // recurse.
-    if (newSize > 0) this->gc.collectGarbage(this);
-#else
-    if (newSize > 0) this->gc.checkCollect(this);
-#endif
-#if DEBUG_TRACE_MEMORY
-    void* ptr = this->config.reallocateFn(memory, newSize, this->config.userData);
-    std::cout << "reallocate " << memory << " -> " << ptr << " (" << oldSize << " -> " << newSize << ")" << std::endl;
-    return ptr;
-#else
-    return this->config.reallocateFn(memory, newSize, this->config.userData);
-#endif
-}
+// CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
+//     // If new bytes are being allocated, add them to the total count. If objects
+//     // are being completely deallocated, we don't track that (since we don't
+//     // track the original size). Instead, that will be handled while marking
+//     // during the next GC.
+//     this->gc.addBytes(newSize - oldSize);
+// #if DEBUG_GC_STRESS
+//     // Since collecting calls this function to free things, make sure we don't
+//     // recurse.
+//     if (newSize > 0) this->gc.collectGarbage(this);
+// #else
+//     if (newSize > 0) this->gc.checkCollect(this);
+// #endif
+// #if DEBUG_TRACE_MEMORY
+//     void* ptr = this->config.reallocateFn(memory, newSize, this->config.userData);
+//     std::cout << "reallocate " << memory << " -> " << ptr << " (" << oldSize << " -> " << newSize << ")" << std::endl;
+//     return ptr;
+// #else
+//     return this->config.reallocateFn(memory, newSize, this->config.userData);
+// #endif
+// }
 
 CRD_CODE std::string Interpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
     // Make sure the superclass is a class.
@@ -177,16 +88,7 @@ CRD_CODE std::string Interpreter::validateSuperclass(Value name, Value superclas
     // on these classes assume the instance is one of the other Obj___ types and
     // will fail horribly if it's actually an ObjInstance.
     ObjClass* superclass = AS_CLASS(superclassValue);
-    if (superclass == this->classClass ||
-        superclass == this->fiberClass ||
-        superclass == this->fnClass ||  // Includes OBJ_CLOSURE.
-        superclass == this->listClass ||
-        superclass == this->mapClass ||
-        superclass == this->rangeClass ||
-        superclass == this->stringClass ||
-        superclass == this->boolClass ||
-        superclass == this->nullClass ||
-        superclass == this->numClass) {
+    if (this->env->isBuiltin(superclass)) {
         return std::format("Class '{}' cannot inherit from built-in class '{}'.", AS_STRING(name)->value(), superclass->getName());
     }
     if (superclass->getNumFields() == -1) {
@@ -211,7 +113,7 @@ CRD_CODE void Interpreter::runtimeError() {
         // If the caller ran this fiber using "try", give it the error and stop.
         if (current->getState() == FiberState::FIBER_TRY) {
             // Make the caller's try method return the error message.
-            current->getCaller()->returnValue(OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, this->fiber->getError())));
+            current->getCaller()->returnValue(OBJ_VAL(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, this->fiber->getError())));
             this->fiber = current->getCaller();
             return;
         }
@@ -222,86 +124,9 @@ CRD_CODE void Interpreter::runtimeError() {
     }
     // If we got here, nothing caught the error, so show the stack trace.
     #if DEBUG_RUNTIME_ERROR_STACK_TRACE
-        Debug::debugPrintStackTrace(this);
+        Debug::debugPrintStackTrace(this->fiber, this->env->getErrorFn());
     #endif
     this->fiber = nullptr;
-}
-
-CRD_CODE ObjFiber* Interpreter::createFunctionCall(const char* signature) {
-    int signatureLength = (int)strlen(signature);
-    int numParams = 0;
-    if (signature[signatureLength - 1] == ')') {
-        for (int i = signatureLength - 1; i > 0 && signature[i] != '('; i--) {
-            if (signature[i] == '_') numParams++;
-        }
-    }
-    // Count subscript arguments.
-    if (signature[0] == '[') {
-        for (int i = 0; i < signatureLength && signature[i] != ']'; i++) {
-            if (signature[i] == '_') numParams++;
-        }
-    }
-    // Add the signatue to the method table.
-    int method = this->ensureMethodName(std::string_view(signature, signatureLength));
-    // Create a little stub function that assumes the arguments are on the stack
-    // and calls the method.
-    ObjFn* fn = this->mem.create<ObjFn>(MemoryTag::OBJ_FN, this, nullptr, numParams + 1);
-    // Wrap the function in a closure and then in a handle. Do this here so it
-    // doesn't get collected as we fill it in.
-    this->pushRoot((Obj*) fn);
-    ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, this, fn);
-    this->pushRoot((Obj*) closure);
-    fn->pushInstruction((u8)Opcode::CALL_0+numParams, 0);
-    fn->pushInstruction((u8)(method >> 8) & 0xff, 0);
-    fn->pushInstruction((u8)method & 0xff, 0);
-    fn->pushInstruction((u8)Opcode::RETURN, 0);
-    fn->pushInstruction((u8)Opcode::END, 0);
-    fn->setName(std::string(signature, signatureLength));
-    ObjFiber* fiber = this->mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, this, closure);
-    this->popRoot();
-    this->popRoot();
-    return fiber;
-}
-
-/**********************************************************
- * INTERPRETER
- **********************************************************
-*/
-
-CRD_CODE LangResult Interpreter::interpret(const char* module, const char* source) {
-    ObjClosure* closure = this->compileSource(module, source, false, true);
-    if (closure == NULL) return LangResult::COMPILE_ERROR;
-    this->pushRoot((Obj*)closure);
-    ObjFiber* fiber = this->mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, this, closure);
-    this->popRoot();  // closure.
-    return this->runInterpreter(fiber);
-}
-
-CRD_CODE ObjClosure* Interpreter::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
-    Value nameValue = NULL_VAL;
-    if (module != NULL) {
-        nameValue = OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, module));
-        this->pushRoot(AS_OBJ(nameValue));
-    }
-    ObjClosure* closure = this->compileInModule(nameValue, source, isExpression, printErrors);
-    if (module != NULL) this->popRoot();  // nameValue.
-    return closure;
-}
-
-CRD_CODE ObjClosure* Interpreter::compileInModule(Value name, const char* source,
-                                bool isExpression, bool printErrors) {
-    // See if the module has already been loaded.
-    ObjModule* module = this->makeModule(name);
-    std::string str_name = module->getName() != "" ? module->getName() : "<unknown>";
-    Parser p(source, printErrors, str_name, this->config.errorFn);
-    Compiler comp(*this, p);
-    ObjFn* fn = comp.compile(module, source, isExpression, printErrors);
-    if (fn == NULL) return NULL;
-    // Functions are always wrapped in closures.
-    this->pushRoot((Obj*)fn);
-    ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, this, fn);
-    this->popRoot();  // fn.
-    return closure;
 }
 
 CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
@@ -311,7 +136,7 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
     if (IS_STRING(methodValue)) {
         method.type = MethodType::METHOD_FOREIGN;
         method.as.foreign = nullptr;
-        ForeignClassData* cls = module->getForeignClass(this, name);
+        ForeignClassData* cls = module->getForeignClass(*this->env, name);
         if (cls != nullptr) {
             method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
         }
@@ -326,7 +151,7 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
         Compiler::bindMethodCode(classObj, method.as.closure->getFunction());
         
     }
-    classObj->bindMethod(this, symbol, method);
+    classObj->bindMethod(*this->env, symbol, method);
 }
 
 CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
@@ -339,19 +164,19 @@ CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
     this->fiber->setError(this->validateSuperclass(name, superclass, numFields));
     if (this->fiber->hasError()) return;
     std::string nameStr = AS_STRING(name)->value();
-    ObjClass* classObj = ObjClass::create(this, AS_CLASS(superclass), numFields, nameStr);
+    ObjClass* classObj = ObjClass::create(*this->env, AS_CLASS(superclass), numFields, nameStr);
     this->fiber->returnValue(OBJ_VAL(classObj));
     if (numFields == -1) {
-        ForeignClassData* cls = module->getForeignClass(this, classObj->getName());
+        ForeignClassData* cls = module->getForeignClass(*this->env, classObj->getName());
         if (cls == nullptr) return;
-        cls->bindForeignClass(this, classObj);
+        cls->bindForeignClass(*this->env, classObj);
     }
 }
 
 CRD_CODE void Interpreter::createForeign(Value* stack) {
     ObjClass* classObj = AS_CLASS(stack[0]);
     ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
-    int symbol = this->findMethodName("<allocate>");
+    int symbol = this->env->findMethodName("<allocate>");
     ASSERT(symbol != -1, "Should have defined <allocate> symbol.");
     ASSERT(classObj->getMethodCount() > symbol, "Class should have allocator.");
     Method* method = &classObj->getMethod(symbol);
@@ -359,7 +184,7 @@ CRD_CODE void Interpreter::createForeign(Value* stack) {
     // Wrap arguments into a foreign-friendly buffer
     int numArgs = fiber->getStackTop() - stack;
     Arguments args = {stack, numArgs};
-    MethodHandler handle = {this, &args};
+    MethodHandler handle = {this->env, &args};
     method->as.foreign(&handle);
 }
 
@@ -367,34 +192,34 @@ CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->fiber;
     ObjFn* fn = fiber->getTopFrame().closure->getFunction();
     std::string& importer = fn->getModuleName();
-    std::string resolved = this->config.moduleLoader->resolveModule(importer.c_str(), AS_CSTRING(name).c_str());
+    std::string resolved = this->env->resolveModule(importer.c_str(), AS_CSTRING(name).c_str());
     // If they resolved to the exact same string, we don't need to copy it.
     if (resolved == AS_CSTRING(name)) return name;
     // Copy the string into a String object.
-    return OBJ_VAL(this->mem.create<ObjString>(MemoryTag::OBJ_STRING, this, resolved));
+    return OBJ_VAL(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, resolved));
 }
 
 CRD_CODE Value Interpreter::importModule(Value name) {
     name = this->resolveModule(name);
     // If the module is already loaded, we don't need to do anything.
-    Value existing = this->modules->get(name);
-    if (!IS_UNDEFINED(existing)) return existing;
-    this->pushRoot(AS_OBJ(name));
+    ObjModule* existingMod = this->env->getModule(name);
+    if (existingMod != nullptr) return OBJ_VAL(existingMod);
+    this->env->pushRoot(AS_OBJ(name));
     bool error = false;
-    std::string source = this->config.moduleLoader->loadModule(AS_CSTRING(name).c_str(), error);
+    std::string source = this->env->loadModule(AS_CSTRING(name).c_str(), error);
     if (error) {
         this->fiber->setError(std::format("Could not load module '{}'.", AS_CSTRING(name)));
-        this->popRoot();  // name.
+        this->env->popRoot();  // name.
         return NULL_VAL;
     }
-    ObjClosure* moduleClosure = this->compileInModule(name, source.c_str(), false, true);
+    ObjClosure* moduleClosure = this->env->compileInModule(name, source.c_str(), false, true);
     // this->config.moduleLoader->onComplete(AS_CSTRING(name));
     if (moduleClosure == nullptr) {
         this->fiber->setError(std::format("Could not compile module '{}'.", AS_CSTRING(name)));
-        this->popRoot();  // name.
+        this->env->popRoot();  // name.
         return NULL_VAL;
     }
-    this->popRoot();  // name.
+    this->env->popRoot();  // name.
     // Return the closure that executes the module.
     return OBJ_VAL(moduleClosure);
 }
@@ -409,7 +234,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     // but assigned less frequently. Keeping them in locals and updating them when
     // a call frame has been pushed or popped gives a large speed boost.
     Arguments args = {nullptr, 0};
-    MethodHandler handle = {this, &args};
+    MethodHandler handle = {this->env, &args};
     CallFrame* frame;
     Value* stackStart;
     u8* ip;
@@ -620,7 +445,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 symbol = READ_SHORT();
                 // The receiver is the first argument.
                 args = fiber->getStackTop() - numArgs;
-                classObj = this->getClass(args[0]);
+                classObj = this->env->getClass(args[0]);
                 goto completeCall;
             CASE_CODE(SUPER_0) : 
             CASE_CODE(SUPER_1) : 
@@ -650,13 +475,13 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 // If the class's method table doesn't include the symbol, bail.
                 if (symbol >= classObj->getMethodCount() ||
                     (method = &classObj->getMethod(symbol))->type == MethodType::METHOD_NONE) {
-                    this->fiber->setError(std::format("{} does not implement '{}'.", classObj->getName(), this->methodNames[symbol]));
+                    this->fiber->setError(std::format("{} does not implement '{}'.", classObj->getName(), this->env->getMethodName(symbol)));
                     RUNTIME_ERROR();
                 }
                 switch (method->type) {
                     case MethodType::METHOD_PRIMITIVE: {
-                        PrimitiveInterface res(this);
-                        res.writeFn = this->config.writeFn;
+                        PrimitiveInterface res(this->env, this->fiber);
+                        res.writeFn = this->env->getWriteFn();
                         args[0] = method->as.primitive(&res, args);
                         if (res.status) {
                             // The result is now in the first arg slot. Discard the other
@@ -666,7 +491,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                             // An error, fiber switch, or call frame change occurred.
                             STORE_FRAME();
                             // If we don't have a fiber to switch to, stop interpreting.
-                            fiber = this->fiber;
+                            fiber = res.fiber;
+                            this->fiber = fiber;
                             if (fiber == NULL) return LangResult::SUCCESS;
                             if (fiber->hasError()) RUNTIME_ERROR();
                             LOAD_FRAME();
@@ -684,8 +510,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                             break;
                         }
                         STORE_FRAME();
-                        PrimitiveInterface res(this);
-                        res.writeFn = this->config.writeFn;
+                        PrimitiveInterface res(this->env, this->fiber);
+                        res.writeFn = this->env->getWriteFn();
                         method->as.primitive(&res, args);
                         LOAD_FRAME();
                         break;
@@ -701,7 +527,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                     }
                     case MethodType::METHOD_BLOCK:
                         STORE_FRAME();
-                        this->callFunction(fiber, (ObjClosure*)method->as.closure, numArgs);
+                        fiber->callFunction((ObjClosure*)method->as.closure, numArgs);
                         LOAD_FRAME();
                         break;
                     case MethodType::METHOD_NONE:
@@ -765,13 +591,13 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(JUMP_IF) : {
             u16 offset = READ_SHORT();
             Value condition = fiber->popStack();
-            if (this->isFalsyValue(condition)) ip += offset;
+            if (ValueUtils::isFalsyValue(condition)) ip += offset;
             DISPATCH();
         }
         CASE_CODE(AND) : {
             u16 offset = READ_SHORT();
             Value condition = PEEK();
-            if (this->isFalsyValue(condition)) {
+            if (ValueUtils::isFalsyValue(condition)) {
                 // Short-circuit the right hand side.
                 ip += offset;
             } else {
@@ -783,7 +609,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         CASE_CODE(OR) : {
             u16 offset = READ_SHORT();
             Value condition = PEEK();
-            if (this->isFalsyValue(condition)) {
+            if (ValueUtils::isFalsyValue(condition)) {
                 // Discard the condition and evaluate the right hand side.
                 fiber->dropStack();
             } else {
@@ -831,7 +657,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         }
         CASE_CODE(CONSTRUCT) : 
             ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
-            stackStart[0] = OBJ_VAL(this->mem.create<ObjInstance>(MemoryTag::OBJ_INSTANCE, this, AS_CLASS(stackStart[0])));
+            stackStart[0] = OBJ_VAL(this->env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->env, AS_CLASS(stackStart[0])));
             DISPATCH();
         CASE_CODE(FOREIGN_CONSTRUCT) : 
             ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
@@ -842,7 +668,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             // Create the closure and push it on the stack before creating upvalues
             // so that it doesn't get collected.
             ObjFn* function = AS_FN(fn->getConstant(READ_SHORT()));
-            ObjClosure* closure = this->mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, this, function);
+            ObjClosure* closure = this->env->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this->env, function);
             fiber->pushStack(OBJ_VAL(closure));
             // Capture upvalues, if any.
             for (int i = 0; i < function->getNumUpvalues(); i++) {
@@ -850,7 +676,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 u8 index = READ_BYTE();
                 if (isLocal) {
                     // Make an new upvalue to close over the parent's local variable.
-                    closure->setUpvalue(i, fiber->captureUpvalue(this, frame->stackStart + index));
+                    closure->setUpvalue(i, fiber->captureUpvalue(*this->env, frame->stackStart + index));
                 } else {
                     // Use the same upvalue as the current call frame.
                     closure->setUpvalue(i, frame->closure->getUpvalue(index));
@@ -895,7 +721,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             if (IS_CLOSURE(PEEK())) {
                 STORE_FRAME();
                 ObjClosure* closure = AS_CLOSURE(PEEK());
-                this->callFunction(fiber, closure, 1);
+                fiber->callFunction(closure, 1);
                 LOAD_FRAME();
             } else {
                 // The module has already been loaded. Remember it so we can import
