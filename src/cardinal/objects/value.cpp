@@ -347,7 +347,7 @@ CRD_CODE int ObjModule::defineVariable(Environment& env, const char* name, size_
         // Brand new variable.
         symbol = this->m_variableNames.add(env, name, length);
         this->m_variables.push_back(value);
-    } else if (IS_NUM(this->m_variables[symbol])) {
+    } else if (this->m_variables[symbol].isNum()) {
         // An implicitly declared variable's value will always be a number.
         // Now we have a real definition.
         if (line) *line = (int)AS_NUM(this->m_variables[symbol]);

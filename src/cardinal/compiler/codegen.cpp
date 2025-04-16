@@ -155,7 +155,7 @@ CRD_CODE int CodeGenerator::addConstant(Value constant) {
     // See if we already have a constant for the value. If so, reuse it.
     if (this->m_constants != nullptr) {
         Value existing = this->m_constants->get(constant);
-        if (IS_NUM(existing)) return (int)AS_NUM(existing);
+        if (existing.isNum()) return (int)AS_NUM(existing);
     }
     // It's a new constant.
     if (this->m_fn->getConstantCount() < CodeGenerator::s_MAX_CONSTANTS) {

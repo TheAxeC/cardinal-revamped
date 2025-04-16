@@ -24,7 +24,7 @@ CRD_CODE bool Validation::validateFn(PrimitiveInterface* vm, Value arg, const ch
 }
 
 CRD_CODE bool Validation::validateNum(PrimitiveInterface* vm, Value arg, const char* argName) {
-    if (IS_NUM(arg)) return true;
+    if (arg.isNum()) return true;
     vm->setError(std::string(argName) + " must be a number.");
     return false;
 }

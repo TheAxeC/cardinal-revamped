@@ -43,7 +43,7 @@ CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool is
     // got an explicit definition. They will have values that are numbers
     // indicating the line where the variable was first used.
     for (int i = numExistingVariables; i < this->m_emit.getModule()->getVariableCount(); i++) {
-        if (IS_NUM(this->m_emit.getModule()->getVariable(i))) {
+        if (this->m_emit.getModule()->getVariable(i).isNum()) {
             // Synthesize a token for the original use site.
             this->m_parser->seePrevious().type = TokenType::NAME;
             this->m_parser->seePrevious().start = this->m_emit.getModule()->getVariableName(i).c_str();

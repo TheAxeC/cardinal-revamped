@@ -533,7 +533,7 @@ CRD_CODE primitiveMap listMethods[] = {
     }},
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = AS_LIST(args[0]);
-        if (IS_NUM(args[1])) {
+        if (args[1].isNum()) {
             u32 index = Validation::validateIndex(meth, args[1], list->count(),
                                                 "Subscript");
             if (index == u32_max) return NULL_VAL;
@@ -782,11 +782,11 @@ CRD_CODE primitiveMap numMethods[] = {
         return NUM_VAL(atan2(AS_NUM(args[0]), AS_NUM(args[1])));
     }},
     {"==(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!IS_NUM(args[1])) return FALSE_VAL;
+        if (!args[1].isNum()) return FALSE_VAL;
         return BOOL_VAL(AS_NUM(args[0]) == AS_NUM(args[1]));
     }},
     {"!=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!IS_NUM(args[1])) return TRUE_VAL;
+        if (!args[1].isNum()) return TRUE_VAL;
         return BOOL_VAL(AS_NUM(args[0]) != AS_NUM(args[1]));
     }},
     {"~", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -1100,7 +1100,7 @@ CRD_CODE primitiveMap stringMethods[] = {
     }},
     {"[_]", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjString* string = AS_STRING(args[0]);
-        if (IS_NUM(args[1])) {
+        if (args[1].isNum()) {
             int index = Validation::validateIndex(meth, args[1], string->length(), "Subscript");
             if (index == -1) return NULL_VAL;
             int codePoint = UTF8Coder::decode((u8*)string->value().c_str() + index, string->length() - index);

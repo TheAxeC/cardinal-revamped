@@ -252,6 +252,18 @@ public:
     inline bool isObjType(ObjType type) const {
         return this->isObj() && this->asObj()->type == type;
     }
+
+    inline bool isClass() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_CLASS; }
+    inline bool isClosure() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_CLOSURE; }
+    inline bool isFiber() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_FIBER; }
+    inline bool isFn() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_FN; }
+    inline bool isForeign() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_FOREIGN; }
+    inline bool isInstance() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_INSTANCE; }
+    inline bool isList() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_LIST; }
+    inline bool isMap() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_MAP; }
+    inline bool isModule() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_MODULE; }
+    inline bool isRange() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_RANGE; }
+    inline bool isString() const { return this->isObj() && this->asObj()->type == ObjType::OBJ_STRING; }
 };
 
 #if NAN_TAGGING
@@ -260,10 +272,10 @@ public:
     static_assert(sizeof(Value) == 8, "Value must be 8 bytes");
 #endif
 
-#if NAN_TAGGING
 
-// If the NaN bits are set, it's not a number.
-#define IS_NUM(value) (value.isNum())
+
+
+#if NAN_TAGGING
 
 // An object pointer is a NaN with a set sign bit.
 #define IS_OBJ(value) (value.isObj())
@@ -922,7 +934,7 @@ public:
     // it is and returns false otherwise. Use validateKey usually, for a runtime error.
     // This separation exists to aid the API in surfacing errors to the developer as well.
     static inline bool isValidKey(Value arg) {
-        return IS_BOOL(arg) || IS_CLASS(arg) || IS_NULL(arg) || IS_NUM(arg) || IS_RANGE(arg) || IS_STRING(arg);
+        return arg.isBool() || arg.isClass() || arg.isNil() || arg.isNum() || arg.isRange() || arg.isString();
     }
     // Looks up [key] in [map]. If found, returns the value. Otherwise, returns `UNDEFINED_VAL`.
     Value get(Value key);
@@ -1003,7 +1015,7 @@ public:
     }
 
     inline void addModule(Value name, ObjModule* module) {
-        this->m_modules->set(name, OBJ_VAL(module));
+        this->m_modules->set(name, Value(module));
     }
 
     inline std::string resolveModule(const char* importer, const char* name) {
@@ -1081,30 +1093,14 @@ public:
 
     inline ObjClass* getBaseClass(ObjType type) {
         switch (type) {
-            case ObjType::OBJ_CLASS:
-                return this->m_classClass;
-            // case ObjType::VAL_BOOL:
-            //     return this->boolClass;
-            case ObjType::OBJ_FIBER:
-                return this->m_fiberClass;
-            case ObjType::OBJ_FN:
-                return this->m_fnClass;
-            case ObjType::OBJ_LIST:
-                return this->m_listClass;
-            case ObjType::OBJ_MAP:
-                return this->m_mapClass;
-            // case ObjType::VAL_NULL:
-            //     return this->nullClass;
-            // case ObjType::VAL_NUM:
-            //     return this->numClass;
-            // case ObjType::VAL_OBJ:
-            //     return this->objectClass;
-            case ObjType::OBJ_RANGE:
-                return this->m_rangeClass;
-            case ObjType::OBJ_STRING:
-                return this->m_stringClass;
-            default:
-                UNREACHABLE();
+            case ObjType::OBJ_CLASS: return this->m_classClass;
+            case ObjType::OBJ_FIBER: return this->m_fiberClass;
+            case ObjType::OBJ_FN: return this->m_fnClass;
+            case ObjType::OBJ_LIST: return this->m_listClass;
+            case ObjType::OBJ_MAP: return this->m_mapClass;
+            case ObjType::OBJ_RANGE: return this->m_rangeClass;
+            case ObjType::OBJ_STRING: return this->m_stringClass;
+            default: UNREACHABLE();
         }
         return nullptr;
     }
@@ -1114,8 +1110,8 @@ public:
     // inlined. That means it must be defined in the header, but the value.h
     // header doesn't have a full definitely of CardinalInterpreter yet.
     inline ObjClass* getClass(Value value) {
-        if (IS_NUM(value)) return this->m_numClass;
-        if (IS_OBJ(value)) return AS_OBJ(value)->classObj;
+        if (value.isNum()) return this->m_numClass;
+        if (value.isObj()) return AS_OBJ(value)->classObj;
         switch (value.getType()) {
             case ValueType::TAG_FALSE: return this->m_boolClass;
             case ValueType::TAG_NIL: return this->m_nullClass;
@@ -1207,7 +1203,7 @@ public:
     Value setError(std::string msg) {
         this->fiber->setError(msg);
         this->status = false;
-        return NULL_VAL;
+        return Value::Nil();
     }
     bool hasError() { return this->status; }
     ObjClass* getClass(Value val) { return this->env->getClass(val); }
