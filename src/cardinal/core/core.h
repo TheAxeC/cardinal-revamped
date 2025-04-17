@@ -1,6 +1,6 @@
 #pragma once
 
-#include "runtime/vm.h"
+#include "value.h"
 
 namespace Cardinal {
 

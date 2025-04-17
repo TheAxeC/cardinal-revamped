@@ -1,10 +1,7 @@
 #pragma once
 
-#include <cstring>
-
 #include "common.h"
 #include "cardinal.h"
-#include "runtime/default.h"
 
 #include <unordered_map>
 #include <vector>
@@ -114,6 +111,7 @@ enum class ValueType {
     TAG_MASK = 7
 };
 
+extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
 
 /**********************************************************
  * OBJ
@@ -935,7 +933,7 @@ public:
         return m_methodNames.size() - 1;
     }
 
-    inline i32 findMethodName(std::string_view name) {
+    inline int findMethodName(std::string_view name) {
         auto it = std::find(m_methodNames.begin(), m_methodNames.end(), name);
         if (it != m_methodNames.end()) return it - m_methodNames.begin();
         return -1;
@@ -948,12 +946,13 @@ public:
 
     template <class T, class... Args>
     T* create(MemoryTag tag, Args&&...p_args) {
-        return this->m_mem.create<T>(tag, p_args...);
+        return new (static_cast<T*>(this->m_reallocateFn(nullptr, sizeof(T), this->m_config.userData))) T(p_args...);
     }
 
     template <class T>
     void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {
-        this->m_mem.destroy(p_class, tag);
+        p_class->~T();
+        this->m_reallocateFn(p_class, 0, this->m_config.userData);
     }
 
     Handle* makeHandle(Value value);
@@ -977,6 +976,8 @@ public:
     Obj* getFirstObject();
 
     void setClass(ObjClass* cls, ObjType type);
+
+    inline bool isInitialised() { return this->m_initialised; }
 
     inline ObjClass* getBaseClass(ObjType type) {
         switch (type) {
@@ -1031,7 +1032,7 @@ private:
 
     // Memory management data:
     GarbageCollector* m_gc;
-    Memory m_mem;
+    ReallocateFn m_reallocateFn;
 
     std::vector<ObjFiber*> m_fibers;
 

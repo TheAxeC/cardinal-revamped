@@ -8,6 +8,7 @@
 #include "value.h"
 
 #include "garbage.h"
+#include "default.h"
 
 #include "core/core.h"
 #include "compiler/compiler.h"
@@ -29,6 +30,20 @@ static inline int powerOf2Ceil(int n) {
     n++;
     return n;
 }
+
+// The behavior of realloc() when the size is 0 is implementation defined. It
+// may return a non-NULL pointer which must not be dereferenced but nevertheless
+// should be freed. To prevent that, we avoid calling realloc() with a zero
+// size.
+CRD_CODE extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
+    if (newSize == 0) {
+        free(ptr);
+        return NULL;
+    } 
+    if (ptr == nullptr) return malloc(newSize);
+    return realloc(ptr, newSize);
+}
+
 
 /**********************************************************
  * VALUE
@@ -739,7 +754,7 @@ CRD_CODE ObjRange::ObjRange(Environment& env, double from, double to, bool isInc
 */
 
 CRD_CODE Environment::Environment(Configuration& config): m_config(config) {
-    this->m_mem.setReallocateFn(config.reallocateFn);
+    this->m_reallocateFn = config.reallocateFn;
     this->m_gc = this->create<GarbageCollector>(MemoryTag::UNKNOWN);
     this->m_gc->configure(config.reallocateFn, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, config.userData);
     this->m_config.writeFn = config.writeFn ? config.writeFn : defaultWriter;
@@ -827,7 +842,7 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
     ObjClosure* closure = this->compileSource(module, source, false, true);
     if (closure == NULL) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
-    ObjFiber* fiber = this->m_mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    ObjFiber* fiber = this->create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
     this->popRoot();  // closure.
     return this->runFiber(fiber);
 }
@@ -835,7 +850,7 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
 CRD_CODE ObjClosure* Environment::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
     Value nameValue = Value::Nil();
     if (module != NULL) {
-        nameValue = Value(this->m_mem.create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
+        nameValue = Value(this->create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
         this->pushRoot(nameValue.asObj());
     }
     ObjClosure* closure = this->compileInModule(nameValue, source, isExpression, printErrors);
@@ -861,7 +876,7 @@ CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source
     if (fn == NULL) return NULL;
     // Functions are always wrapped in closures.
     this->pushRoot((Obj*)fn);
-    ObjClosure* closure = this->m_mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
+    ObjClosure* closure = this->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
     this->popRoot();  // fn.
     return closure;
 }
@@ -869,7 +884,7 @@ CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source
 CRD_CODE ObjModule* Environment::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
-        module = this->m_mem.create<ObjModule>(MemoryTag::OBJ_MODULE, *this, name.as<ObjString>()->value());
+        module = this->create<ObjModule>(MemoryTag::OBJ_MODULE, *this, name.as<ObjString>()->value());
         // It's possible for the set below to resize the modules map,
         // and trigger a GC while doing so. When this happens it will collect
         // the module we've just created. Once in the map it is safe.
@@ -910,11 +925,11 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
     int method = this->ensureMethodName(std::string_view(signature, signatureLength));
     // Create a little stub function that assumes the arguments are on the stack
     // and calls the method.
-    ObjFn* fn = this->m_mem.create<ObjFn>(MemoryTag::OBJ_FN, *this, nullptr, numParams + 1);
+    ObjFn* fn = this->create<ObjFn>(MemoryTag::OBJ_FN, *this, nullptr, numParams + 1);
     // Wrap the function in a closure and then in a handle. Do this here so it
     // doesn't get collected as we fill it in.
     this->pushRoot((Obj*) fn);
-    ObjClosure* closure = this->m_mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
+    ObjClosure* closure = this->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
     this->pushRoot((Obj*) closure);
     fn->pushInstruction((u8)Opcode::CALL_0+numParams, 0);
     fn->pushInstruction((u8)(method >> 8) & 0xff, 0);
@@ -922,7 +937,7 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
     fn->pushInstruction((u8)Opcode::RETURN, 0);
     fn->pushInstruction((u8)Opcode::END, 0);
     fn->setName(std::string(signature, signatureLength));
-    ObjFiber* fiber = this->m_mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    ObjFiber* fiber = this->create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
     this->popRoot();
     this->popRoot();
     return fiber;

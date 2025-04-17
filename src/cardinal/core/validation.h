@@ -1,6 +1,6 @@
 #pragma once
 
-#include "runtime/vm.h"
+#include "value.h"
 
 namespace Cardinal {
 class Validation {
@@ -35,8 +35,7 @@ public:
     // Also allows negative indices which map backwards from the end. Returns the
     // valid positive index value. If invalid, reports an error and returns
     // `UINT32_MAX`.
-    static u32 validateIndex(PrimitiveInterface* vm, Value arg, u32 count,
-                    const char* argName);
+    static u32 validateIndex(PrimitiveInterface* vm, Value arg, u32 count, const char* argName);
 
     // Validates that the given [arg] is a String. Returns true if it is. If not,
     // reports an error and returns false.
@@ -51,7 +50,6 @@ public:
     // elements in the resulting sequence. [step] will be direction that the range
     // is going: `1` if the range is increasing from the start index or `-1` if the
     // range is decreasing.
-    static u32 calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length,
-                    int* step);
+    static u32 calculateRange(PrimitiveInterface* vm, ObjRange* range, u32* length, int* step);
 };
 } // namespace Cardinal

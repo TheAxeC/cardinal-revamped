@@ -662,88 +662,6 @@ enum class MemoryTag {
 
     MAX_TAGS ///< Maximum number of memory tags.
 };// END FILE "common.h"
-// BEGIN FILE "default.h"
-
-#include <string>
-
-namespace Cardinal {
-
-extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
-
-extern void defaultWriter(std::string& str);
-
-extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message);
-
-class DefaultModuleLoader: public ModuleLoader {
-public:
-    std::string resolveModule(const char* importer, const char* name);
-    std::string loadModule(const char* name, bool& error);
-};
-
-/**
- * @brief A class that provides functions for memory management.
- * 
- * Alignment:  ↓ max_align_t        ↓ u64               ↓ max_align_t
- *             ┌─────────────────┬──┬────────────────┬──┬───────────...
- *             │ u64             │░░│ u64            │░░│ T[]
- *             │ alloc size      │░░│ element count  │░░│ data
- *             └─────────────────┴──┴────────────────┴──┴───────────...
- * Offset:     ↑ SIZE_OFFSET        ↑ ELEMENT_OFFSET    ↑ DATA_OFFSET
- */
-class Memory {
-private:
-    u64 m_memUsage = 0; ///< SafeNumeric object to track memory usage.
-    u64 m_maxUsage = 0; ///< SafeNumeric object to track maximum memory usage.
-    u64 m_taggedAllocations[static_cast<u64>(MemoryTag::MAX_TAGS)]; ///< Array to track tagged allocations.
-
-    u64 m_allocCount = 0; ///< SafeNumeric object to track allocation count.
-    u64 m_totalAlloc = 0; ///< SafeNumeric object to track allocation count.
-    u64 m_totalRealloc = 0; ///< SafeNumeric object to track allocation count.
-    u64 m_totalFree = 0; ///< SafeNumeric object to track allocation count.
-    ReallocateFn m_reallocateFn; ///< The reallocate function.
-
-    static constexpr u64 SIZE_OFFSET = 0; ///< The offset of the size.
-    static constexpr u64 ELEMENT_OFFSET = ((SIZE_OFFSET + sizeof(u64)) % alignof(u64) == 0) ? (SIZE_OFFSET + sizeof(u64)) : ((SIZE_OFFSET + sizeof(u64)) + alignof(u64) - ((SIZE_OFFSET + sizeof(u64)) % alignof(u64))); ///< The offset of the element count.
-
-    static constexpr u64 DATA_OFFSET = ((ELEMENT_OFFSET + sizeof(u64)) % alignof(max_align_t) == 0) ? (ELEMENT_OFFSET + sizeof(u64)) : ((ELEMENT_OFFSET + sizeof(u64)) + alignof(max_align_t) - ((ELEMENT_OFFSET + sizeof(u64)) % alignof(max_align_t))); ///< The offset of the data.
-public:
-    void setReallocateFn(ReallocateFn p_reallocate_fn) { this->m_reallocateFn = p_reallocate_fn; }
-
-    void* alloc(u64 size, MemoryTag tag = MemoryTag::UNKNOWN, bool p_pad_align = false);
-
-    void* realloc(void* memory, u64 newSize, MemoryTag tag = MemoryTag::UNKNOWN, bool p_pad_align = false);
-
-    void free(void* memory, MemoryTag tag = MemoryTag::UNKNOWN, bool p_pad_align = false);
-
-    template <class T>
-    T* alloc(MemoryTag tag = MemoryTag::UNKNOWN, u32 cnt = 1) {
-        return static_cast<T*>(this->alloc(sizeof(T)*cnt, tag, false));
-    }
-
-    template <class T, class A>
-    T* allocateFlex(u32 count, MemoryTag tag = MemoryTag::UNKNOWN) { return (T*) this->alloc(sizeof(T) + sizeof(A) * count, tag); }
-
-    template <class T, class... Args>
-    T* create(MemoryTag tag, Args&&...p_args) { return new (this->alloc<T>(tag)) T(p_args...); }
-
-    template <class T>
-    void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {
-        p_class->~T();
-        this->free(p_class, tag, false);
-    }
-
-    // class Memory : public std::pmr::memory_resource {
-    // void* do_allocate(std::size_t bytes, std::size_t alignment) { return this->alloc(bytes, MemoryTag::PMR, false); }
-
-    // void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) { this->free(p, MemoryTag::PMR, false); }
-
-    // bool do_is_equal(const std::pmr::memory_resource& other) const noexcept {
-    //     if (auto* ptr = dynamic_cast<const Memory*>(&other); ptr != nullptr) return true;
-    //     return false;
-    // } 
-};
-
-} // namespace Cardinal// END FILE "default.h"
 
 #include <unordered_map>
 #include <vector>
@@ -853,6 +771,7 @@ enum class ValueType {
     TAG_MASK = 7
 };
 
+extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _);
 
 /**********************************************************
  * OBJ
@@ -1687,12 +1606,13 @@ public:
 
     template <class T, class... Args>
     T* create(MemoryTag tag, Args&&...p_args) {
-        return this->m_mem.create<T>(tag, p_args...);
+        return new (static_cast<T*>(this->m_reallocateFn(nullptr, sizeof(T), this->m_config.userData))) T(p_args...);
     }
 
     template <class T>
     void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {
-        this->m_mem.destroy(p_class, tag);
+        p_class->~T();
+        this->m_reallocateFn(p_class, 0, this->m_config.userData);
     }
 
     Handle* makeHandle(Value value);
@@ -1716,6 +1636,8 @@ public:
     Obj* getFirstObject();
 
     void setClass(ObjClass* cls, ObjType type);
+
+    inline bool isInitialised() { return this->m_initialised; }
 
     inline ObjClass* getBaseClass(ObjType type) {
         switch (type) {
@@ -1770,7 +1692,7 @@ private:
 
     // Memory management data:
     GarbageCollector* m_gc;
-    Memory m_mem;
+    ReallocateFn m_reallocateFn;
 
     std::vector<ObjFiber*> m_fibers;
 
@@ -1910,15 +1832,15 @@ public:
     // Used when a fiber throws a runtime error which is not caught.
     static void debugPrintStackTrace(ObjFiber* fiber, ErrorFn errorFn);
     // Prints a representation of [object] to stdout.
-    static void dumpObject(Obj* obj);
+    static std::string dumpObject(Obj* obj);
     // Prints a representation of [value] to stdout.
-    static void dumpValue(Value value);
+    static std::string dumpValue(Value value);
     // Prints a representation of the bytecode for [fn] at instruction [i].
-    static int dumpInstruction(Environment* env, ObjFn* fn, int i, int* lastLine = nullptr);
+    static std::string dumpInstruction(Environment* env, ObjFn* fn, int i, int* offset = nullptr, int* lastLine = nullptr);
     // Prints the disassembled code for [fn] to stdout.
-    static void dumpCode(Environment* env, ObjFn* fn);
+    static std::string dumpCode(Environment* env, ObjFn* fn);
     // Prints the contents of the current stack for [fiber] to stdout.
-    static void dumpStack(ObjFiber* fiber);
+    static std::string dumpStack(ObjFiber* fiber);
 };
 } // namespace Cardinal// END FILE "debug.h"
 // BEGIN FILE "validation.cpp"
@@ -3897,160 +3819,7 @@ CRD_CODE void CoreFunctionality::initialize_core_meta() {
 }
 
 } // namespace Cardinal// END FILE "core.cpp"
-// BEGIN FILE "default.cpp"
-
-#include <filesystem>
-#include <fstream>
-#include <sstream>
-#include <iostream>
-
-namespace Cardinal {
-
-// The behavior of realloc() when the size is 0 is implementation defined. It
-// may return a non-NULL pointer which must not be dereferenced but nevertheless
-// should be freed. To prevent that, we avoid calling realloc() with a zero
-// size.
-CRD_CODE extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
-    if (newSize == 0) {
-        free(ptr);
-        return NULL;
-    } 
-    if (ptr == nullptr) return malloc(newSize);
-    return realloc(ptr, newSize);
-}
-
-CRD_CODE extern void defaultWriter(std::string& str) {
-    std::cout << str.c_str();
-}
-
-CRD_CODE extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message) {
-    switch (type) {
-        case LangResult::COMPILE_ERROR:
-            std::cerr << "[" << module << " line " << line << "] " << message << std::endl;
-            break;
-        case LangResult::RUNTIME_ERROR:
-            std::cerr << message << std::endl;
-            break;
-        case LangResult::ERROR_STACK_TRACE:
-            std::cerr << "[" << module << " line " << line << "] in " << message << std::endl;
-            break;
-        case LangResult::SUCCESS:
-        default:
-            break;
-    }
-}
-
-CRD_CODE std::string DefaultModuleLoader::resolveModule(const char* importer, const char* name) {
-    std::filesystem::path importerPath(importer);
-    std::filesystem::path dir = importerPath.parent_path();
-    // Add the relative import path.
-    std::filesystem::path modulePath = dir / name;
-    modulePath = modulePath.lexically_normal();
-    return modulePath.string();
-}
-
-CRD_CODE std::string DefaultModuleLoader::loadModule(const char* module, bool& error) {
-    std::filesystem::path filePath(module);
-    filePath.replace_extension(FILE_EXTENSION);
-    std::ifstream fileStream(filePath);
-    if (fileStream) {
-        std::stringstream buffer;
-        buffer << fileStream.rdbuf();
-        return buffer.str();
-    } else {
-        error = true;
-        return "";
-    }
-}
-
-CRD_CODE void* Memory::alloc(u64 p_bytes, MemoryTag tag, bool p_pad_align) {
-	#if DEBUG_TRACE_MEMORY
-		bool prepad = true;
-	#else
-		bool prepad = p_pad_align;
-	#endif
-		void* mem = this->m_reallocateFn(nullptr, p_bytes + (prepad ? DATA_OFFSET : 0), nullptr);
-		this->m_allocCount++;
-		this->m_totalAlloc++;
-		if (prepad) {
-			u8* s8 = (u8* )mem;
-			u64 *s = (u64 *)(s8 + SIZE_OFFSET);
-			*s = p_bytes;
-	#if DEBUG_TRACE_MEMORY
-			u64 new_mem_usage = this->m_memUsage += p_bytes;
-			this->m_maxUsage = this->m_maxUsage >= new_mem_usage ? this->m_maxUsage : new_mem_usage;
-			this->m_taggedAllocations[static_cast<u64>(tag)] += p_bytes;
-	#endif
-			return s8 + DATA_OFFSET;
-		} else {
-			return mem;
-		}
-}
-
-CRD_CODE void* Memory::realloc(void* p_memory, u64 p_bytes, MemoryTag tag, bool p_pad_align) {
-    if (p_memory == nullptr) return this->alloc(p_bytes, tag, p_pad_align);
-    u8* mem = (u8* )p_memory;
-#if DEBUG_TRACE_MEMORY
-    bool prepad = true;
-#else
-    bool prepad = p_pad_align;
-#endif
-    this->m_totalRealloc++;
-    if (prepad) {
-        mem -= DATA_OFFSET;
-        u64 *s = (u64 *)(mem + SIZE_OFFSET);
-#if DEBUG_TRACE_MEMORY
-        if (p_bytes > *s) {
-            u64 new_mem_usage = this->m_memUsage += p_bytes - *s;
-            this->m_taggedAllocations[static_cast<u64>(tag)] += p_bytes - *s;
-            this->m_maxUsage = this->m_maxUsage >= new_mem_usage ? this->m_maxUsage : new_mem_usage;
-        } else {
-            this->m_memUsage -= *s - p_bytes;
-            this->m_taggedAllocations[static_cast<u64>(tag)] -= *s - p_bytes;
-        }
-#endif
-        if (p_bytes == 0) {
-            this->m_reallocateFn(mem, 0, nullptr);
-            return nullptr;
-        } else {
-            *s = p_bytes;
-            mem = (u8*) this->m_reallocateFn(mem, p_bytes+ DATA_OFFSET, nullptr);
-            s = (u64 *)(mem + SIZE_OFFSET);
-            *s = p_bytes;
-            return mem + DATA_OFFSET;
-        }
-    } else {
-        mem = (u8*) this->m_reallocateFn(mem, p_bytes, nullptr);
-        return mem;
-    }
-}
-
-CRD_CODE void Memory::free(void* p_ptr, MemoryTag tag, bool p_pad_align) {
-    u8* mem = (u8* )p_ptr;
-#if DEBUG_TRACE_MEMORY
-    bool prepad = true;
-#else
-    bool prepad = p_pad_align;
-#endif
-    this->m_allocCount--;
-    this->m_totalFree++;
-    if (prepad) {
-        mem -= DATA_OFFSET;
-#if DEBUG_TRACE_MEMORY
-        u64 *s = (u64 *)(mem + SIZE_OFFSET);
-        this->m_memUsage -= *s;
-        this->m_taggedAllocations[static_cast<u64>(tag)] -= *s;
-#endif
-        this->m_reallocateFn(mem, 0, nullptr);
-    } else {
-        this->m_reallocateFn(mem, 0, nullptr);
-    }
-}
-
-} // namespace Cardinal// END FILE "default.cpp"
 // BEGIN FILE "vm.cpp"
-#include <new>
-
 
 // BEGIN FILE "opcodes.h"
 
@@ -4223,6 +3992,19 @@ enum class Opcode {
     END
 };
 
+enum class OpcodeType {
+    SIMPLE,
+    BYTE_ARG,
+    MODULE_VAR,
+    CALL,
+    SUPER,
+    JUMP,
+    CLOSURE,
+    CLASS,
+    METHOD,
+    CONSTANT
+};
+
 // Information about each opcode. 
 struct OpcodeInfo {
     // The opcode.
@@ -4233,6 +4015,8 @@ struct OpcodeInfo {
     int argCount;
     // The name of the opcode.
     const char* name;
+    // The type of opcode.
+    OpcodeType type;
 };
 
 // Information about each opcode.
@@ -4244,87 +4028,1190 @@ struct OpcodeInfo {
 // that is the number of arguments to pass to the function.
 // The compiler uses this to know how many bytes to read after the opcode.
 // The order of the opcodes here must match the order of the opcodes in the
-// enum in the header.s
+// enum in the header.
 constexpr OpcodeInfo opcodeInfos[] = {
-    {Opcode::CONSTANT, 1, 2, "CONSTANT"},
-    {Opcode::NIL, 1, 0, "NULL"},
-    {Opcode::FALSE, 1, 0, "FALSE"},
-    {Opcode::TRUE, 1, 0, "TRUE"},
-    {Opcode::LOAD_LOCAL_0, 1, 0, "LOAD_LOCAL_0"},
-    {Opcode::LOAD_LOCAL_1, 1, 0, "LOAD_LOCAL_1"},
-    {Opcode::LOAD_LOCAL_2, 1, 0, "LOAD_LOCAL_2"},
-    {Opcode::LOAD_LOCAL_3, 1, 0, "LOAD_LOCAL_3"},
-    {Opcode::LOAD_LOCAL_4, 1, 0, "LOAD_LOCAL_4"},
-    {Opcode::LOAD_LOCAL_5, 1, 0, "LOAD_LOCAL_5"},
-    {Opcode::LOAD_LOCAL_6, 1, 0, "LOAD_LOCAL_6"},
-    {Opcode::LOAD_LOCAL_7, 1, 0, "LOAD_LOCAL_7"},
-    {Opcode::LOAD_LOCAL_8, 1, 0, "LOAD_LOCAL_8"},
-    {Opcode::LOAD_LOCAL, 1, 1, "LOAD_LOCAL"},
-    {Opcode::STORE_LOCAL, 0, 1, "STORE_LOCAL"},
-    {Opcode::LOAD_UPVALUE, 1, 1, "LOAD_UPVALUE"},
-    {Opcode::STORE_UPVALUE, 0, 1, "STORE_UPVALUE"},
-    {Opcode::LOAD_MODULE_VAR, 1, 2, "LOAD_MODULE_VAR"},
-    {Opcode::STORE_MODULE_VAR, 0, 2, "STORE_MODULE_VAR"},
-    {Opcode::LOAD_FIELD_THIS, 1, 1, "LOAD_FIELD_THIS"},
-    {Opcode::STORE_FIELD_THIS, 0, 1, "STORE_FIELD_THIS"},
-    {Opcode::LOAD_FIELD, 0, 1, "LOAD_FIELD"},
-    {Opcode::STORE_FIELD, -1, 1, "STORE_FIELD"},
-    {Opcode::POP, -1, 0, "POP"},
-    {Opcode::CALL_0, 0, 2, "CALL_0"},
-    {Opcode::CALL_1, -1, 2, "CALL_1"},
-    {Opcode::CALL_2, -2, 2, "CALL_2"},
-    {Opcode::CALL_3, -3, 2, "CALL_3"},
-    {Opcode::CALL_4, -4, 2, "CALL_4"},
-    {Opcode::CALL_5, -5, 2, "CALL_5"},
-    {Opcode::CALL_6, -6, 2, "CALL_6"},
-    {Opcode::CALL_7, -7, 2, "CALL_7"},
-    {Opcode::CALL_8, -8, 2, "CALL_8"},
-    {Opcode::CALL_9, -9, 2, "CALL_9"},
-    {Opcode::CALL_10, -10, 2, "CALL_10"},
-    {Opcode::CALL_11, -11, 2, "CALL_11"},
-    {Opcode::CALL_12, -12, 2, "CALL_12"},
-    {Opcode::CALL_13, -13, 2, "CALL_13"},
-    {Opcode::CALL_14, -14, 2, "CALL_14"},
-    {Opcode::CALL_15, -15, 2, "CALL_15"},
-    {Opcode::CALL_16, -16, 2, "CALL_16"},
-    {Opcode::SUPER_0, 0, 4, "SUPER_0"},
-    {Opcode::SUPER_1, -1, 4, "SUPER_1"},
-    {Opcode::SUPER_2, -2, 4, "SUPER_2"},
-    {Opcode::SUPER_3, -3, 4, "SUPER_3"},
-    {Opcode::SUPER_4, -4, 4, "SUPER_4"},
-    {Opcode::SUPER_5, -5, 4, "SUPER_5"},
-    {Opcode::SUPER_6, -6, 4, "SUPER_6"},
-    {Opcode::SUPER_7, -7, 4, "SUPER_7"},
-    {Opcode::SUPER_8, -8, 4, "SUPER_8"},
-    {Opcode::SUPER_9, -9, 4, "SUPER_9"},
-    {Opcode::SUPER_10, -10, 4, "SUPER_10"},
-    {Opcode::SUPER_11, -11, 4, "SUPER_11"},
-    {Opcode::SUPER_12, -12, 4, "SUPER_12"},
-    {Opcode::SUPER_13, -13, 4, "SUPER_13"},
-    {Opcode::SUPER_14, -14, 4, "SUPER_14"},
-    {Opcode::SUPER_15, -15, 4, "SUPER_15"},
-    {Opcode::SUPER_16, -16, 4, "SUPER_16"},
-    {Opcode::JUMP, 0, 2, "JUMP"},
-    {Opcode::LOOP, 0, 2, "LOOP"},
-    {Opcode::JUMP_IF, -1, 2, "JUMP_IF"},
-    {Opcode::AND, -1, 2, "AND"},
-    {Opcode::OR, -1, 2, "OR"},
-    {Opcode::CLOSE_UPVALUE, -1, 0, "CLOSE_UPVALUE"},
-    {Opcode::RETURN, 0, 0, "RETURN"},
-    {Opcode::CLOSURE, 1, -1, "CLOSURE"},
-    {Opcode::CONSTRUCT, 0, 0, "CONSTRUCT"},
-    {Opcode::FOREIGN_CONSTRUCT, 0, 0, "FOREIGN_CONSTRUCT"},
-    {Opcode::CLASS, -1, 1, "CLASS"},
-    {Opcode::FOREIGN_CLASS, -1, 0, "FOREIGN_CLASS"},
-    {Opcode::METHOD_INSTANCE, -2, 2, "METHOD_INSTANCE"},
-    {Opcode::METHOD_STATIC, -2, 2, "METHOD_STATIC"},
-    {Opcode::END_MODULE, 1, 0, "END_MODULE"},
-    {Opcode::IMPORT_MODULE, 1, 2, "IMPORT_MODULE"},
-    {Opcode::IMPORT_VARIABLE, 1, 2, "IMPORT_VARIABLE"},
-    {Opcode::END, 0, 0, "END"}
+    {Opcode::CONSTANT, 1, 2, "CONSTANT", OpcodeType::CONSTANT},
+    {Opcode::NIL, 1, 0, "NULL", OpcodeType::SIMPLE},
+    {Opcode::FALSE, 1, 0, "FALSE", OpcodeType::SIMPLE},
+    {Opcode::TRUE, 1, 0, "TRUE", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_0, 1, 0, "LOAD_LOCAL_0", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_1, 1, 0, "LOAD_LOCAL_1", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_2, 1, 0, "LOAD_LOCAL_2", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_3, 1, 0, "LOAD_LOCAL_3", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_4, 1, 0, "LOAD_LOCAL_4", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_5, 1, 0, "LOAD_LOCAL_5", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_6, 1, 0, "LOAD_LOCAL_6", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_7, 1, 0, "LOAD_LOCAL_7", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL_8, 1, 0, "LOAD_LOCAL_8", OpcodeType::SIMPLE},
+    {Opcode::LOAD_LOCAL, 1, 1, "LOAD_LOCAL", OpcodeType::BYTE_ARG},
+    {Opcode::STORE_LOCAL, 0, 1, "STORE_LOCAL", OpcodeType::BYTE_ARG},
+    {Opcode::LOAD_UPVALUE, 1, 1, "LOAD_UPVALUE", OpcodeType::BYTE_ARG},
+    {Opcode::STORE_UPVALUE, 0, 1, "STORE_UPVALUE", OpcodeType::BYTE_ARG},
+    {Opcode::LOAD_MODULE_VAR, 1, 2, "LOAD_MODULE_VAR", OpcodeType::MODULE_VAR},
+    {Opcode::STORE_MODULE_VAR, 0, 2, "STORE_MODULE_VAR", OpcodeType::MODULE_VAR},
+    {Opcode::LOAD_FIELD_THIS, 1, 1, "LOAD_FIELD_THIS", OpcodeType::BYTE_ARG},
+    {Opcode::STORE_FIELD_THIS, 0, 1, "STORE_FIELD_THIS", OpcodeType::BYTE_ARG},
+    {Opcode::LOAD_FIELD, 0, 1, "LOAD_FIELD", OpcodeType::BYTE_ARG},
+    {Opcode::STORE_FIELD, -1, 1, "STORE_FIELD", OpcodeType::BYTE_ARG},
+    {Opcode::POP, -1, 0, "POP", OpcodeType::SIMPLE},
+    {Opcode::CALL_0, 0, 2, "CALL_0", OpcodeType::CALL},
+    {Opcode::CALL_1, -1, 2, "CALL_1", OpcodeType::CALL},
+    {Opcode::CALL_2, -2, 2, "CALL_2", OpcodeType::CALL},
+    {Opcode::CALL_3, -3, 2, "CALL_3", OpcodeType::CALL},
+    {Opcode::CALL_4, -4, 2, "CALL_4", OpcodeType::CALL},
+    {Opcode::CALL_5, -5, 2, "CALL_5", OpcodeType::CALL},
+    {Opcode::CALL_6, -6, 2, "CALL_6", OpcodeType::CALL},
+    {Opcode::CALL_7, -7, 2, "CALL_7", OpcodeType::CALL},
+    {Opcode::CALL_8, -8, 2, "CALL_8", OpcodeType::CALL},
+    {Opcode::CALL_9, -9, 2, "CALL_9", OpcodeType::CALL},
+    {Opcode::CALL_10, -10, 2, "CALL_10", OpcodeType::CALL},
+    {Opcode::CALL_11, -11, 2, "CALL_11", OpcodeType::CALL},
+    {Opcode::CALL_12, -12, 2, "CALL_12", OpcodeType::CALL},
+    {Opcode::CALL_13, -13, 2, "CALL_13", OpcodeType::CALL},
+    {Opcode::CALL_14, -14, 2, "CALL_14", OpcodeType::CALL},
+    {Opcode::CALL_15, -15, 2, "CALL_15", OpcodeType::CALL},
+    {Opcode::CALL_16, -16, 2, "CALL_16", OpcodeType::CALL},
+    {Opcode::SUPER_0, 0, 4, "SUPER_0", OpcodeType::SUPER},
+    {Opcode::SUPER_1, -1, 4, "SUPER_1", OpcodeType::SUPER},
+    {Opcode::SUPER_2, -2, 4, "SUPER_2", OpcodeType::SUPER},
+    {Opcode::SUPER_3, -3, 4, "SUPER_3", OpcodeType::SUPER},
+    {Opcode::SUPER_4, -4, 4, "SUPER_4", OpcodeType::SUPER},
+    {Opcode::SUPER_5, -5, 4, "SUPER_5", OpcodeType::SUPER},
+    {Opcode::SUPER_6, -6, 4, "SUPER_6", OpcodeType::SUPER},
+    {Opcode::SUPER_7, -7, 4, "SUPER_7", OpcodeType::SUPER},
+    {Opcode::SUPER_8, -8, 4, "SUPER_8", OpcodeType::SUPER},
+    {Opcode::SUPER_9, -9, 4, "SUPER_9", OpcodeType::SUPER},
+    {Opcode::SUPER_10, -10, 4, "SUPER_10", OpcodeType::SUPER},
+    {Opcode::SUPER_11, -11, 4, "SUPER_11", OpcodeType::SUPER},
+    {Opcode::SUPER_12, -12, 4, "SUPER_12", OpcodeType::SUPER},
+    {Opcode::SUPER_13, -13, 4, "SUPER_13", OpcodeType::SUPER},
+    {Opcode::SUPER_14, -14, 4, "SUPER_14", OpcodeType::SUPER},
+    {Opcode::SUPER_15, -15, 4, "SUPER_15", OpcodeType::SUPER},
+    {Opcode::SUPER_16, -16, 4, "SUPER_16", OpcodeType::SUPER},
+    {Opcode::JUMP, 0, 2, "JUMP", OpcodeType::JUMP},
+    {Opcode::LOOP, 0, 2, "LOOP", OpcodeType::JUMP},
+    {Opcode::JUMP_IF, -1, 2, "JUMP_IF", OpcodeType::JUMP},
+    {Opcode::AND, -1, 2, "AND", OpcodeType::JUMP},
+    {Opcode::OR, -1, 2, "OR", OpcodeType::JUMP},
+    {Opcode::CLOSE_UPVALUE, -1, 0, "CLOSE_UPVALUE", OpcodeType::SIMPLE},
+    {Opcode::RETURN, 0, 0, "RETURN", OpcodeType::SIMPLE},
+    {Opcode::CLOSURE, 1, -1, "CLOSURE", OpcodeType::CLOSURE},
+    {Opcode::CONSTRUCT, 0, 0, "CONSTRUCT", OpcodeType::SIMPLE},
+    {Opcode::FOREIGN_CONSTRUCT, 0, 0, "FOREIGN_CONSTRUCT", OpcodeType::SIMPLE},
+    {Opcode::CLASS, -1, 1, "CLASS", OpcodeType::CLASS},
+    {Opcode::FOREIGN_CLASS, -1, 0, "FOREIGN_CLASS", OpcodeType::SIMPLE},
+    {Opcode::METHOD_INSTANCE, -2, 2, "METHOD_INSTANCE", OpcodeType::METHOD},
+    {Opcode::METHOD_STATIC, -2, 2, "METHOD_STATIC", OpcodeType::METHOD},
+    {Opcode::END_MODULE, 1, 0, "END_MODULE", OpcodeType::SIMPLE},
+    {Opcode::IMPORT_MODULE, 1, 2, "IMPORT_MODULE", OpcodeType::CONSTANT},
+    {Opcode::IMPORT_VARIABLE, 1, 2, "IMPORT_VARIABLE", OpcodeType::CONSTANT},
+    {Opcode::END, 0, 0, "END", OpcodeType::SIMPLE}
 };
 
 } // namespace // END FILE "opcodes.h"
+#include <format>
+
+#if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC || DEBUG_RUNTIME_ERROR_STACK_TRACE
+#endif
+
+namespace Cardinal {
+
+/**********************************************************
+ * VIRTUALMACHINE
+ **********************************************************
+*/
+
+CRD_CODE VirtualMachine::VirtualMachine(): VirtualMachine(Configuration()) {}
+
+CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
+    config.reallocateFn = config.reallocateFn ? config.reallocateFn : defaultReallocate;
+    this->env = new (config.reallocateFn(nullptr, sizeof(*this->env), config.userData)) Environment(config);
+}
+
+CRD_CODE VirtualMachine::~VirtualMachine() {
+    ReallocateFn reallocate = this->env->getReallocateFn();
+    this->env->~Environment();
+    reallocate(this->env, 0, this->env->getUserData());
+}
+
+CRD_CODE LangResult VirtualMachine::interpret(const char* module, const char* source) {
+    return env->runSource(module, source);
+}
+
+CRD_CODE void VirtualMachine::collectGarbage() {
+    this->env->collectGarbage();
+}
+
+CRD_CODE int VirtualMachine::getVersion() {
+    return VirtualMachine::VERSION;
+}
+
+CRD_CODE ForeignInterface VirtualMachine::getForeignInterface() {
+    return {this->env};
+}
+
+/**********************************************************
+ * INTERPRETER
+ **********************************************************
+*/
+
+// CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
+//     // If new bytes are being allocated, add them to the total count. If objects
+//     // are being completely deallocated, we don't track that (since we don't
+//     // track the original size). Instead, that will be handled while marking
+//     // during the next GC.
+//     this->gc.addBytes(newSize - oldSize);
+// #if DEBUG_GC_STRESS
+//     // Since collecting calls this function to free things, make sure we don't
+//     // recurse.
+//     if (newSize > 0) this->gc.collectGarbage(this);
+// #else
+//     if (newSize > 0) this->gc.checkCollect(this);
+// #endif
+// #if DEBUG_TRACE_MEMORY
+//     void* ptr = this->config.reallocateFn(memory, newSize, this->config.userData);
+//     std::cout << "reallocate " << memory << " -> " << ptr << " (" << oldSize << " -> " << newSize << ")" << std::endl;
+//     return ptr;
+// #else
+//     return this->config.reallocateFn(memory, newSize, this->config.userData);
+// #endif
+// }
+
+CRD_CODE std::string Interpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
+    // Make sure the superclass is a class.
+    if (!superclassValue.is<ObjType::CLASS>()) {
+        return std::format("Class '{}' cannot inherit from a non-class object.", name.as<ObjString>()->value());
+    }
+    // Make sure it doesn't inherit from a sealed built-in type. Primitive methods
+    // on these classes assume the instance is one of the other Obj___ types and
+    // will fail horribly if it's actually an ObjInstance.
+    ObjClass* superclass = superclassValue.as<ObjClass>();
+    if (this->m_env->isBuiltin(superclass)) {
+        return std::format("Class '{}' cannot inherit from built-in class '{}'.", name.as<ObjString>()->value(), superclass->getName());
+    }
+    if (superclass->getNumFields() == -1) {
+        return std::format("Class '{}' cannot inherit from foreign class '{}'.", name.as<ObjString>()->value(), superclass->getName());
+    }
+    if (numFields == -1 && superclass->getNumFields() > 0) {
+        return std::format("Foreign class '{}' may not inherit from a class with fields.", name.as<ObjString>()->value());
+    }
+    if (superclass->getNumFields() + numFields > ObjClass::MAX_FIELDS) {
+        return std::format("Class '{}' may not have more than 255 fields, including inherited ones.", name.as<ObjString>()->value());
+    }
+    return "";
+}
+
+CRD_CODE void Interpreter::runtimeError() {
+    ASSERT(this->m_fiber->hasError(), "Should only call this after an error.");
+    ObjFiber* current = this->m_fiber;
+    std::string error = current->getError();
+    while (current != nullptr) {
+        // Every fiber along the call chain gets aborted with the same error.
+        current->setError(error);
+        // If the caller ran this fiber using "try", give it the error and stop.
+        if (current->getState() == FiberState::TRY) {
+            // Make the caller's try method return the error message.
+            current->getCaller()->returnValue(Value(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, this->m_fiber->getError())));
+            this->m_fiber = current->getCaller();
+            return;
+        }
+        // Otherwise, unhook the caller since we will never resume and return to it.
+        ObjFiber* caller = current->getCaller();
+        current->resetCaller();
+        current = caller;
+    }
+    // If we got here, nothing caught the error, so show the stack trace.
+    #if DEBUG_RUNTIME_ERROR_STACK_TRACE
+        Debug::debugPrintStackTrace(this->m_fiber, this->m_env->getErrorFn());
+    #endif
+    this->m_fiber = nullptr;
+}
+
+CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
+    std::string name(classObj->getName());
+    if (methodType == (u8)Opcode::METHOD_STATIC) classObj = classObj->classObj;
+    Method method;
+    if (methodValue.is<ObjType::STRING>()) {
+        method.type = MethodType::FOREIGN;
+        method.as.foreign = nullptr;
+        ForeignClassData* cls = module->getForeignClass(*this->m_env, name);
+        if (cls != nullptr) {
+            method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
+        }
+        if (method.type != MethodType::FOREIGN || method.as.foreign == nullptr) {
+            this->m_fiber->setError("Could not find foreign method '" + methodValue.as<ObjString>()->value() + "' for class "+classObj->getName()+" in module '"+module->getName()+"'.");
+            return;
+        }
+    } else {
+        method.as.closure = methodValue.as<ObjClosure>();
+        method.type = MethodType::BLOCK;
+        // Patch up the bytecode now that we know the superclass.
+        method.as.closure->getFunction()->bindMethodCode(classObj);
+        
+    }
+    classObj->bindMethod(*this->m_env, symbol, method);
+}
+
+CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
+    // Pull the name and superclass off the stack.
+    Value name = this->m_fiber->peekValue(2);
+    Value superclass = this->m_fiber->peekValue(1);
+    // We have two values on the stack and we are going to leave one, so discard
+    // the other slot.
+    this->m_fiber->dropStack();
+    this->m_fiber->setError(this->validateSuperclass(name, superclass, numFields));
+    if (this->m_fiber->hasError()) return;
+    std::string nameStr = name.as<ObjString>()->value();
+    ObjClass* classObj = ObjClass::create(*this->m_env, superclass.as<ObjClass>(), numFields, nameStr);
+    this->m_fiber->returnValue(Value(classObj));
+    if (numFields == -1) {
+        ForeignClassData* cls = module->getForeignClass(*this->m_env, classObj->getName());
+        if (cls == nullptr) return;
+        cls->bindForeignClass(*this->m_env, classObj);
+    }
+}
+
+CRD_CODE void Interpreter::createForeign(Value* stack) {
+    ObjClass* classObj = stack[0].as<ObjClass>();
+    ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
+    int symbol = this->m_env->findMethodName("<allocate>");
+    ASSERT(symbol != -1, "Should have defined <allocate> symbol.");
+    ASSERT(classObj->getMethodCount() > symbol, "Class should have allocator.");
+    Method* method = &classObj->getMethod(symbol);
+    ASSERT(method->type == MethodType::FOREIGN, "Allocator should be foreign.");
+    // Wrap arguments into a foreign-friendly buffer
+    int numArgs = m_fiber->getStackTop() - stack;
+    Arguments args = {stack, numArgs};
+    MethodHandler handle = {this->m_env, &args};
+    method->as.foreign(&handle);
+}
+
+CRD_CODE Value Interpreter::resolveModule(Value name) {
+    ObjFiber* fiber = this->m_fiber;
+    ObjFn* fn = fiber->getTopFrame().closure->getFunction();
+    std::string& importer = fn->getModuleName();
+    std::string resolved = this->m_env->resolveModule(importer.c_str(), name.as<ObjString>()->value().c_str());
+    // If they resolved to the exact same string, we don't need to copy it.
+    if (resolved == name.as<ObjString>()->value()) return name;
+    // Copy the string into a String object.
+    return Value(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, resolved));
+}
+
+CRD_CODE Value Interpreter::importModule(Value name) {
+    name = this->resolveModule(name);
+    // If the module is already loaded, we don't need to do anything.
+    ObjModule* existingMod = this->m_env->getModule(name);
+    if (existingMod != nullptr) return Value(existingMod);
+    this->m_env->pushRoot(name.asObj());
+    bool error = false;
+    std::string source = this->m_env->loadModule(name.as<ObjString>()->value().c_str(), error);
+    if (error) {
+        this->m_fiber->setError(std::format("Could not load module '{}'.", name.as<ObjString>()->value()));
+        this->m_env->popRoot();  // name.
+        return Value::Nil();
+    }
+    ObjClosure* moduleClosure = this->m_env->compileInModule(name, source.c_str(), false, true);
+    if (moduleClosure == nullptr) {
+        this->m_fiber->setError(std::format("Could not compile module '{}'.", name.as<ObjString>()->value()));
+        this->m_env->popRoot();  // name.
+        return Value::Nil();
+    }
+    this->m_env->popRoot();  // name.
+    // Return the closure that executes the module.
+    return Value(moduleClosure);
+}
+
+// The main bytecode interpreter loop. This is where the magic happens. It is
+// also, as you can imagine, highly performance critical.
+CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
+    // Remember the current fiber so we can find it if a GC happens.
+    this->m_fiber = fiber;
+    fiber->setState(FiberState::ROOT);
+    // Hoist these into local variables. They are accessed frequently in the loop
+    // but assigned less frequently. Keeping them in locals and updating them when
+    // a call frame has been pushed or popped gives a large speed boost.
+    Arguments args = {nullptr, 0};
+    MethodHandler handle = {this->m_env, &args};
+    CallFrame* frame;
+    Value* stackStart;
+    u8* ip;
+    ObjFn* fn;
+    Opcode instruction;
+
+    #if DEBUG_TRACE_INSTRUCTIONS
+        // Prints the stack and instruction before each instruction is executed.
+        auto debugTraceInstructions = [&fiber, this, &ip, &fn]() {
+            if (!this->m_env->getWriteFn()) return;
+            if (!this->m_env->isInitialised()) return;
+            std::string stack = Debug::dumpStack(fiber);
+            std::string instruction = Debug::dumpInstruction(this->m_env, fn, (int)(ip - fn->getCode().data()));
+            this->m_env->getWriteFn()(stack);
+            this->m_env->getWriteFn()(instruction);
+        };
+        #define DEBUG_TRACE_INSTRUCTIONS_CODE() debugTraceInstructions();
+    #else
+        #define DEBUG_TRACE_INSTRUCTIONS_CODE() \
+            do {                                \
+            } while (false)
+    #endif
+    #if COMPUTED_GOTO
+        static void* dispatchTable[] = {
+            &&GOTO_CONSTANT,
+            &&GOTO_NIL,
+            &&GOTO_FALSE,
+            &&GOTO_TRUE,
+            &&GOTO_LOAD_LOCAL_0,
+            &&GOTO_LOAD_LOCAL_1,
+            &&GOTO_LOAD_LOCAL_2,
+            &&GOTO_LOAD_LOCAL_3,
+            &&GOTO_LOAD_LOCAL_4,
+            &&GOTO_LOAD_LOCAL_5,
+            &&GOTO_LOAD_LOCAL_6,
+            &&GOTO_LOAD_LOCAL_7,
+            &&GOTO_LOAD_LOCAL_8,
+            &&GOTO_LOAD_LOCAL,
+            &&GOTO_STORE_LOCAL,
+            &&GOTO_LOAD_UPVALUE,
+            &&GOTO_STORE_UPVALUE,
+            &&GOTO_LOAD_MODULE_VAR,
+            &&GOTO_STORE_MODULE_VAR,
+            &&GOTO_LOAD_FIELD_THIS,
+            &&GOTO_STORE_FIELD_THIS,
+            &&GOTO_LOAD_FIELD,
+            &&GOTO_STORE_FIELD,
+            &&GOTO_POP,
+            &&GOTO_CALL_0,
+            &&GOTO_CALL_1,
+            &&GOTO_CALL_2,
+            &&GOTO_CALL_3,
+            &&GOTO_CALL_4,
+            &&GOTO_CALL_5,
+            &&GOTO_CALL_6,
+            &&GOTO_CALL_7,
+            &&GOTO_CALL_8,
+            &&GOTO_CALL_9,
+            &&GOTO_CALL_10,
+            &&GOTO_CALL_11,
+            &&GOTO_CALL_12,
+            &&GOTO_CALL_13,
+            &&GOTO_CALL_14,
+            &&GOTO_CALL_15,
+            &&GOTO_CALL_16,
+            &&GOTO_SUPER_0,
+            &&GOTO_SUPER_1,
+            &&GOTO_SUPER_2,
+            &&GOTO_SUPER_3,
+            &&GOTO_SUPER_4,
+            &&GOTO_SUPER_5,
+            &&GOTO_SUPER_6,
+            &&GOTO_SUPER_7,
+            &&GOTO_SUPER_8,
+            &&GOTO_SUPER_9,
+            &&GOTO_SUPER_10,
+            &&GOTO_SUPER_11,
+            &&GOTO_SUPER_12,
+            &&GOTO_SUPER_13,
+            &&GOTO_SUPER_14,
+            &&GOTO_SUPER_15,
+            &&GOTO_SUPER_16,
+            &&GOTO_JUMP,
+            &&GOTO_LOOP,
+            &&GOTO_JUMP_IF,
+            &&GOTO_AND,
+            &&GOTO_OR,
+            &&GOTO_CLOSE_UPVALUE,
+            &&GOTO_RETURN,
+            &&GOTO_CLOSURE,
+            &&GOTO_CONSTRUCT,
+            &&GOTO_FOREIGN_CONSTRUCT,
+            &&GOTO_CLASS,
+            &&GOTO_FOREIGN_CLASS,
+            &&GOTO_METHOD_INSTANCE,
+            &&GOTO_METHOD_STATIC,
+            &&GOTO_END_MODULE,
+            &&GOTO_IMPORT_MODULE,
+            &&GOTO_IMPORT_VARIABLE,
+            &&GOTO_END
+        };
+        #define INTERPRET_LOOP DISPATCH();
+        #define CASE_CODE(name) GOTO_##name
+        #define DISPATCH() {\
+            DEBUG_TRACE_INSTRUCTIONS_CODE();\
+            goto* dispatchTable[static_cast<u8>(instruction = (Opcode)readByte())];\
+            }
+    #else
+        #define INTERPRET_LOOP               \
+            loop:                            \
+            DEBUG_TRACE_INSTRUCTIONS_CODE(); \
+            switch (instruction = (Opcode)readByte())
+        #define CASE_CODE(name) case Opcode::name
+        #define DISPATCH() goto loop
+    #endif
+
+    auto readByte = [&ip]() -> u8 { return *ip++; };
+    auto readShort = [&ip]() -> u16 {
+        ip += 2;
+        return (u16)((ip[-2] << 8) | ip[-1]);
+    };
+
+    auto storeFrame = [&frame, &ip]() {
+        frame->ip = ip;
+    };
+
+    auto loadFrame = [&frame, &fiber, &stackStart, &ip, &fn]() {
+        frame = &fiber->getTopFrame();
+        stackStart = frame->stackStart;
+        ip = frame->ip;
+        fn = frame->closure->getFunction();
+    };
+
+    auto runtimeError = [&]() {
+        storeFrame();
+        this->runtimeError();
+        if (this->m_fiber == nullptr) return false;
+        fiber = this->m_fiber;
+        loadFrame();
+        return true;
+    };      
+
+    loadFrame();
+    INTERPRET_LOOP {
+        CASE_CODE(CONSTANT) : 
+            fiber->pushStack(fn->getConstant(readShort()));
+            DISPATCH();
+        CASE_CODE(NIL) : fiber->pushStack(Value::Nil()); DISPATCH();
+        CASE_CODE(FALSE) : fiber->pushStack(Value::False()); DISPATCH();
+        CASE_CODE(TRUE) : fiber->pushStack(Value::True()); DISPATCH();
+        CASE_CODE(LOAD_LOCAL_0): 
+        CASE_CODE(LOAD_LOCAL_1) : 
+        CASE_CODE(LOAD_LOCAL_2) : 
+        CASE_CODE(LOAD_LOCAL_3) : 
+        CASE_CODE(LOAD_LOCAL_4) : 
+        CASE_CODE(LOAD_LOCAL_5) :
+        CASE_CODE(LOAD_LOCAL_6) : 
+        CASE_CODE(LOAD_LOCAL_7) : 
+        CASE_CODE(LOAD_LOCAL_8) : 
+            fiber->pushStack(stackStart[(u8)instruction - (u8)Opcode::LOAD_LOCAL_0]);
+            DISPATCH();
+        CASE_CODE(LOAD_LOCAL) : 
+            fiber->pushStack(stackStart[readByte()]);
+            DISPATCH();
+        CASE_CODE(STORE_LOCAL) : 
+            stackStart[readByte()] = fiber->peekValue(1);
+            DISPATCH();
+        
+        CASE_CODE(LOAD_UPVALUE) : {
+            fiber->pushStack(*frame->closure->getUpvalue(readByte())->value());
+            DISPATCH();
+        }
+        CASE_CODE(STORE_UPVALUE) : {
+            *frame->closure->getUpvalue(readByte())->value() = fiber->peekValue(1);
+            DISPATCH();
+        }
+        CASE_CODE(LOAD_MODULE_VAR) : 
+            fiber->pushStack(fn->getModule()->getVariable(readShort()));
+            DISPATCH();
+        CASE_CODE(STORE_MODULE_VAR) : 
+            fn->getModule()->getVariable(readShort()) = fiber->peekValue(1);
+            DISPATCH();
+        CASE_CODE(LOAD_FIELD_THIS) : {
+            u8 field = readByte();
+            Value receiver = stackStart[0];
+            ASSERT(receiver.is<ObjType::INSTANCE>(), "Receiver should be instance.");
+            ObjInstance* instance = receiver.as<ObjInstance>();
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
+            fiber->pushStack((*instance)[field]);
+            DISPATCH();
+        }
+        CASE_CODE(STORE_FIELD_THIS) : {
+            u8 field = readByte();
+            Value receiver = stackStart[0];
+            ASSERT(receiver.is<ObjType::INSTANCE>(), "Receiver should be instance.");
+            ObjInstance* instance = receiver.as<ObjInstance>();
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
+            (*instance)[field] = fiber->peekValue(1);
+            DISPATCH();
+        }
+        CASE_CODE(LOAD_FIELD) : {
+            u8 field = readByte();
+            Value receiver = fiber->popStack();
+            ASSERT(receiver.is<ObjType::INSTANCE>(), "Receiver should be instance.");
+            ObjInstance* instance = receiver.as<ObjInstance>();
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
+            fiber->pushStack((*instance)[field]);
+            DISPATCH();
+        }
+        CASE_CODE(STORE_FIELD) : {
+            u8 field = readByte();
+            Value receiver = fiber->popStack();
+            ASSERT(receiver.is<ObjType::INSTANCE>(), "Receiver should be instance.");
+            ObjInstance* instance = receiver.as<ObjInstance>();
+            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
+            (*instance)[field] = fiber->peekValue(1);
+            DISPATCH();
+        }
+        CASE_CODE(POP) :  fiber->dropStack(); DISPATCH();
+        {
+            // The opcodes for doing method and superclass calls share a lot of code.
+            // However, doing an if() test in the middle of the instruction sequence
+            // to handle the bit that is special to super calls makes the non-super
+            // call path noticeably slower.
+            // Instead, we do this old school using an explicit goto to share code for
+            // everything at the tail end of the call-handling code that is the same
+            // between normal and superclass calls.
+            int numArgs;
+            int symbol;
+            Value* args;
+            ObjClass* classObj;
+            Method* method;
+            CASE_CODE(CALL_0) : 
+            CASE_CODE(CALL_1) : 
+            CASE_CODE(CALL_2) : 
+            CASE_CODE(CALL_3) : 
+            CASE_CODE(CALL_4) : 
+            CASE_CODE(CALL_5) : 
+            CASE_CODE(CALL_6) : 
+            CASE_CODE(CALL_7) : 
+            CASE_CODE(CALL_8) : 
+            CASE_CODE(CALL_9) : 
+            CASE_CODE(CALL_10) : 
+            CASE_CODE(CALL_11) : 
+            CASE_CODE(CALL_12) : 
+            CASE_CODE(CALL_13) : 
+            CASE_CODE(CALL_14) : 
+            CASE_CODE(CALL_15) : 
+            CASE_CODE(CALL_16) :  // Add one for the implicit receiver argument.
+                numArgs = (u8)instruction - (u8)Opcode::CALL_0 + 1;
+                symbol = readShort();
+                // The receiver is the first argument.
+                args = fiber->getStackTop() - numArgs;
+                classObj = this->m_env->getClass(args[0]);
+                goto completeCall;
+            CASE_CODE(SUPER_0) : 
+            CASE_CODE(SUPER_1) : 
+            CASE_CODE(SUPER_2) : 
+            CASE_CODE(SUPER_3) : 
+            CASE_CODE(SUPER_4) : 
+            CASE_CODE(SUPER_5) : 
+            CASE_CODE(SUPER_6) : 
+            CASE_CODE(SUPER_7) : 
+            CASE_CODE(SUPER_8) : 
+            CASE_CODE(SUPER_9) : 
+            CASE_CODE(SUPER_10) : 
+            CASE_CODE(SUPER_11) : 
+            CASE_CODE(SUPER_12) : 
+            CASE_CODE(SUPER_13) : 
+            CASE_CODE(SUPER_14) : 
+            CASE_CODE(SUPER_15) : 
+            CASE_CODE(SUPER_16) :  // Add one for the implicit receiver argument.
+                numArgs = (u8) instruction - (u8)Opcode::SUPER_0 + 1;
+                symbol = readShort();
+                // The receiver is the first argument.
+                args = fiber->getStackTop() - numArgs;
+                // The superclass is stored in a constant.
+                classObj = fn->getConstant(readShort()).as<ObjClass>();
+                goto completeCall;
+            completeCall:
+                // If the class's method table doesn't include the symbol, bail.
+                if (symbol >= classObj->getMethodCount() ||
+                    (method = &classObj->getMethod(symbol))->type == MethodType::NONE) {
+                    this->m_fiber->setError(std::format("{} does not implement '{}'.", classObj->getName(), this->m_env->getMethodName(symbol)));
+                    if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                    DISPATCH();
+                }
+                switch (method->type) {
+                    case MethodType::PRIMITIVE: {
+                        PrimitiveInterface res(this->m_env, this->m_fiber);
+                        res.writeFn = this->m_env->getWriteFn();
+                        args[0] = method->as.primitive(&res, args);
+                        if (res.status) {
+                            // The result is now in the first arg slot. Discard the other
+                            // stack slots.
+                            fiber->dropStack(numArgs - 1);
+                        } else {
+                            // An error, fiber switch, or call frame change occurred.
+                            storeFrame();
+                            // If we don't have a fiber to switch to, stop interpreting.
+                            fiber = res.fiber;
+                            this->m_fiber = fiber;
+                            if (fiber == NULL) return LangResult::SUCCESS;
+                            if (fiber->hasError()) {
+                                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                                DISPATCH();
+                            }
+                            loadFrame();
+                        }
+                        break;
+                    }
+                    case MethodType::FUNCTION_CALL: {
+                        ASSERT(args[0].is<ObjType::CLOSURE>(), "Receiver must be a closure.");
+                        // We only care about missing arguments, not extras. The "- 1" is because
+                        // numArgs includes the receiver, the function itself, which we don't want to
+                        // count.
+                        if (numArgs - 1 < args[0].as<ObjClosure>()->getArity()) {
+                            this->m_fiber->setError("Function expects more arguments.");
+                            if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                            break;
+                        }
+                        storeFrame();
+                        PrimitiveInterface res(this->m_env, this->m_fiber);
+                        res.writeFn = this->m_env->getWriteFn();
+                        method->as.primitive(&res, args);
+                        loadFrame();
+                        break;
+                    }
+                    case MethodType::FOREIGN: {
+                        handle.args->args = fiber->getStackTop() - numArgs;
+                        method->as.foreign(&handle);
+                        // Discard the stack slots for the arguments and temporaries but leave one
+                        // for the result.
+                        fiber->dropStack(numArgs - 1);
+                        if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
+                        break;
+                    }
+                    case MethodType::BLOCK:
+                        storeFrame();
+                        fiber->callFunction((ObjClosure*)method->as.closure, numArgs);
+                        loadFrame();
+                        break;
+                    case MethodType::NONE:
+                        UNREACHABLE();
+                        break;
+            }
+            DISPATCH();
+        }
+        CASE_CODE(JUMP) : {
+            u16 offset = readShort();
+            ip += offset;
+            DISPATCH();
+        }
+        CASE_CODE(LOOP) : {
+            // Jump back to the top of the loop.
+            u16 offset = readShort();
+            ip -= offset;
+            DISPATCH();
+        }
+        CASE_CODE(JUMP_IF) : {
+            u16 offset = readShort();
+            Value condition = fiber->popStack();
+            if (condition.isFalsy()) ip += offset;
+            DISPATCH();
+        }
+        CASE_CODE(AND) : {
+            u16 offset = readShort();
+            Value condition = fiber->peekValue(1);
+            if (condition.isFalsy()) {
+                // Short-circuit the right hand side.
+                ip += offset;
+            } else {
+                // Discard the condition and evaluate the right hand side.
+                fiber->dropStack();
+            }
+            DISPATCH();
+        }
+        CASE_CODE(OR) : {
+            u16 offset = readShort();
+            Value condition = fiber->peekValue(1);
+            if (condition.isFalsy()) {
+                // Discard the condition and evaluate the right hand side.
+                fiber->dropStack();
+            } else {
+                // Short-circuit the right hand side.
+                ip += offset;
+            }
+            DISPATCH();
+        }
+        CASE_CODE(CLOSE_UPVALUE) :  // Close the upvalue for the local if we have one.
+            fiber->closeUpvalues(fiber->getStackTop() - 1);
+            fiber->dropStack();
+            DISPATCH();
+        CASE_CODE(RETURN) : {
+            Value result = fiber->popStack();
+            // Close any upvalues still in scope.
+            fiber->closeUpvalues(stackStart);
+            // If the fiber is complete, end it.
+            if (fiber->getFrameCount() == 1) {
+                // See if there's another fiber to return to. If not, we're done.
+                if (fiber->getCaller() == nullptr) {
+                    // Store the final result value at the beginning of the stack so the
+                    // C API can get it.
+                    fiber->getStack()[1] = result;
+                    fiber->setStackTop(fiber->getStack() + 1);
+                    return LangResult::SUCCESS;
+                }
+                fiber->popFrame();
+                ObjFiber* resumingFiber = fiber->getCaller();
+                fiber->resetCaller();
+                fiber = resumingFiber;
+                this->m_fiber = resumingFiber;
+                // Store the result in the resuming fiber.
+                fiber->returnValue(result);
+            } else {
+                fiber->popFrame();
+                // Store the result of the block in the first slot, which is where the
+                // caller expects it.
+                stackStart[0] = result;
+                // Discard the stack slots for the call frame (leaving one slot for the
+                // result).
+                fiber->setStackTop(frame->stackStart + 1);
+            }
+            loadFrame();
+            DISPATCH();
+        }
+        CASE_CODE(CLOSURE) : {
+            // Create the closure and push it on the stack before creating upvalues
+            // so that it doesn't get collected.
+            ObjFn* function = fn->getConstant(readShort()).as<ObjFn>();
+            ObjClosure* closure = this->m_env->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this->m_env, function);
+            fiber->pushStack(Value(closure));
+            // Capture upvalues, if any.
+            for (int i = 0; i < function->getNumUpvalues(); i++) {
+                u8 isLocal = readByte();
+                u8 index = readByte();
+                if (isLocal) {
+                    // Make an new upvalue to close over the parent's local variable.
+                    closure->setUpvalue(i, fiber->captureUpvalue(*this->m_env, frame->stackStart + index));
+                } else {
+                    // Use the same upvalue as the current call frame.
+                    closure->setUpvalue(i, frame->closure->getUpvalue(index));
+                }
+            }
+            DISPATCH();
+        }
+        CASE_CODE(CONSTRUCT) : 
+            ASSERT(stackStart[0].is<ObjType::CLASS>(), "'this' should be a class.");
+            stackStart[0] = Value(this->m_env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->m_env, stackStart[0].as<ObjClass>()));
+            DISPATCH();
+        CASE_CODE(FOREIGN_CONSTRUCT) : 
+            ASSERT(stackStart[0].is<ObjType::CLASS>(), "'this' should be a class.");
+            this->createForeign(stackStart);
+            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
+            DISPATCH();
+        CASE_CODE(CLASS) : {
+            this->createClass(readByte(), NULL);
+            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
+            DISPATCH();
+        }
+        CASE_CODE(FOREIGN_CLASS) : {
+            this->createClass(-1, fn->getModule());
+            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
+            DISPATCH();
+        }
+        CASE_CODE(METHOD_INSTANCE) : 
+        CASE_CODE(METHOD_STATIC) : {
+            u16 symbol = readShort();
+            ObjClass* classObj = fiber->peekValue(1).as<ObjClass>();
+            Value method = fiber->peekValue(2);
+            this->bindMethod((u8)instruction, symbol, fn->getModule(), classObj, method);
+            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
+            if (!fiber->hasError()) {
+                fiber->dropStack();
+                fiber->dropStack();
+            }
+            DISPATCH();
+        }
+        CASE_CODE(END_MODULE) : {
+            this->m_lastModule = fn->getModule();
+            fiber->pushStack(Value::Nil());
+            DISPATCH();
+        }
+        CASE_CODE(IMPORT_MODULE) : {
+            // Make a slot on the stack for the module's fiber to place the return
+            // value. It will be popped after this fiber is resumed. Store the
+            // imported module's closure in the slot in case a GC happens when
+            // invoking the closure.
+            fiber->pushStack(this->importModule(fn->getConstant(readShort())));
+            if (fiber->hasError()) {
+                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                DISPATCH();
+            }
+            // If we get a closure, call it to execute the module body.
+            if (fiber->peekValue(1).is<ObjType::CLOSURE>()) {
+                storeFrame();
+                ObjClosure* closure = fiber->peekValue(1).as<ObjClosure>();
+                fiber->callFunction(closure, 1);
+                loadFrame();
+            } else {
+                // The module has already been loaded. Remember it so we can import
+                // variables from it if needed.
+                this->m_lastModule = fiber->peekValue(1).as<ObjModule>();
+            }
+            DISPATCH();
+        }
+        CASE_CODE(IMPORT_VARIABLE) : {
+            Value variable = fn->getConstant(readShort());
+            ASSERT(this->m_lastModule != NULL, "Should have already imported module.");
+            ObjString* variableStr = variable.as<ObjString>();
+            u32 variableEntry = this->m_lastModule->getVariableSymbol(variableStr->value());
+            // It's a runtime error if the imported variable does not exist.
+            if (variableEntry != u32_max) {
+                fiber->pushStack(this->m_lastModule->getVariable(variableEntry));
+            } else {
+                this->m_fiber->setError("Could not find a variable named '" + variableStr->value() + "' in module '" + this->m_lastModule->getName() + "'.");
+                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
+                DISPATCH();
+            }
+            DISPATCH();
+        }
+        CASE_CODE(END) : 
+            // A Opcode::END should always be preceded by a Opcode::RETURN. If we get here,
+            // the compiler generated wrong code.
+            UNREACHABLE();
+    }
+    // We should only exit this function from an explicit return from Opcode::RETURN
+    // or a runtime error.
+    UNREACHABLE();
+    return LangResult::RUNTIME_ERROR;
+}
+}  // namespace Cardinal// END FILE "vm.cpp"
+// BEGIN FILE "foreign.cpp"
+
+
+namespace Cardinal {
+/**********************************************************
+ * FOREIGN INTERFACE 
+ *      [CALLING C FROM CARDINAL]
+ *      [STORING C DATA]
+ **********************************************************
+*/
+
+CRD_CODE static ObjModule* getCheckedModule(Environment* env, std::string module) {
+    if (module == "") return env->getModule(Value::Nil());
+    Value moduleName = Value(env->create<ObjString>(MemoryTag::OBJ_STRING, *env, module));
+    ObjModule* moduleObj = env->getModule(moduleName);
+    ASSERT(moduleObj != nullptr, "Could not find module.");
+    return moduleObj;
+}
+
+CRD_CODE void ForeignInterface::foreignClass(std::string module, std::string className, ForeignClassMethods methods) {
+    ObjModule* mod = getCheckedModule(this->env, module.c_str());
+    mod->defineForeignClass(*this->env, className, methods);
+}
+
+CRD_CODE void ForeignInterface::foreignMethod(std::string module, std::string className, bool isStatic, std::string signature, ForeignMethodFn func) {
+    int symbol = this->env->ensureMethodName(signature);
+    ObjModule* mod = getCheckedModule(this->env, module.c_str());
+    mod->defineForeignMethod(*this->env, className, symbol, isStatic, func);
+}
+
+/**********************************************************
+ * FOREIGN INTERFACE 
+ *      [CALLING CARDINAL FROM C]
+ **********************************************************
+*/
+
+CRD_CODE Function MethodHandler::createCallHandle(const char* signature) {
+    ASSERT(signature != nullptr, "Signature cannot be nullptr.");
+    Handle* handle = this->env->makeHandle(Value(this->env->createFunctionCall(signature)));
+    return Function(this->env, handle);
+}
+
+CRD_CODE bool MethodHandler::hasModule(const char* module) {
+    return getCheckedModule(this->env, module) != nullptr;
+}
+
+CRD_CODE bool MethodHandler::hasVariable(const char* module, const char* name) {
+    ObjModule* moduleObj = getCheckedModule(this->env, module);
+    int variableSlot = moduleObj->getVariableSymbol(name, strlen(name));
+    return variableSlot != -1;
+}
+
+CRD_CODE ExternalValue MethodHandler::getVariable(const char* module, const char* name) {
+    ObjModule* moduleObj = getCheckedModule(this->env, module);
+    int variableSlot = moduleObj->getVariableSymbol(name, strlen(name));
+    ASSERT(variableSlot != -1, "Could not find variable.");
+    return {this->env->makeHandle(moduleObj->getVariable(variableSlot)), this->env};
+}
+
+CRD_CODE double MethodHandler::getSlotNum(int slot) {
+    return this->args->args[slot].asNum();
+}
+
+CRD_CODE bool MethodHandler::getSlotBool(int slot) {
+    return this->args->args[slot].asBool();
+}
+
+CRD_CODE ExternalValue MethodHandler::getSlotValue(int slot) {
+    return {this->env->makeHandle(this->args->args[slot]), this->env};
+}
+
+CRD_CODE void MethodHandler::setReturn(double val) {
+    this->args->args[0] = Value(val);
+}
+
+CRD_CODE void MethodHandler::setReturn(bool val) {
+    this->args->args[0] = Value(val);
+}
+
+CRD_CODE void MethodHandler::setReturn() {
+    this->args->args[0] = Value::Nil();
+}
+
+CRD_CODE void MethodHandler::setReturn(const char* param, int length) {
+    this->args->args[0] = Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, param, length));
+}
+
+CRD_CODE void MethodHandler::setReturn(ExternalValue* param) {
+    this->args->args[0] = param->obj->value;
+}
+
+CRD_CODE ExternalValue MethodHandler::initForeign(int size) {
+    ObjClass* classObj = this->args->args[0].as<ObjClass>();
+    ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
+    ObjForeign* foreign = this->env->create<ObjForeign>(MemoryTag::OBJ_FOREIGN, *this->env, classObj, size);
+    return {this->env->makeHandle(Value(foreign)), this->env};
+}
+
+CRD_CODE void MethodHandler::interpret(const char* sourcePath, const char* source) {
+    this->env->runSource(sourcePath, source);
+}
+
+/**********************************************************
+ * CARDINAL VALUE
+ **********************************************************
+*/
+
+CRD_CODE void ExternalValue::release() {
+    if (this->obj == nullptr) return;
+    this->env->freeHandle(this->obj);
+    this->obj = nullptr;
+}
+
+CRD_CODE bool ExternalValue::getBool() {
+    return this->obj->value.asBool();
+}
+
+CRD_CODE const char* ExternalValue::getBytes(int* length) {
+    *length = this->obj->value.as<ObjString>()->length();
+    return this->obj->value.as<ObjString>()->value().c_str();
+}
+
+CRD_CODE double ExternalValue::getNum() {
+    return this->obj->value.asNum();
+}
+
+CRD_CODE void* ExternalValue::getForeign() {
+    return this->obj->value.as<ObjForeign>()->getData();
+}
+
+CRD_CODE void ExternalValue::makeList(int size) {
+    this->obj->value = Value(this->env->create<ObjList>(MemoryTag::OBJ_LIST, *this->env, size));
+}
+
+CRD_CODE void ExternalValue::makeMap() {
+    this->obj->value = Value(this->env->create<ObjMap>(MemoryTag::OBJ_MAP, *this->env));
+}
+
+/**********************************************************
+ * CARDINAL FUNCTION
+ **********************************************************
+*/
+
+CRD_CODE Function::Function(Environment* env, Handle* val) {
+    this->obj = val;
+    this->env = env;
+}
+
+CRD_CODE LangResult Function::call() {
+    ObjFiber* handle = this->obj->value.as<ObjFiber>();
+    LangResult result = this->env->runFiber(handle);
+    if (handle->hasError()) {
+        handle->returnArgument(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, handle->getError())));
+        handle->emptyUpvalues();
+        handle->resetCaller();
+        handle->clearError();
+        handle->setState(FiberState::OTHER);
+    }
+    // handle->numFrames = 1;
+    // CallFrame& frame = handle->frames.emplace_back();
+    handle->getFrame(0).ip = handle->getStack()[0].as<ObjClosure>()->getCode().data();
+    // The first slot always holds the closure.
+    handle->setStackTop(handle->getStack()+1);
+    return result;
+}
+
+CRD_CODE void Function::pushSlot(double param) {
+    this->obj->value.as<ObjFiber>()->pushStack(Value(param));
+}
+
+CRD_CODE void Function::pushSlot(bool param) {
+    this->obj->value.as<ObjFiber>()->pushStack(Value(param));
+}
+
+CRD_CODE void Function::pushSlot() {
+    this->obj->value.as<ObjFiber>()->pushStack(Value::Nil());
+}
+
+CRD_CODE void Function::pushSlot(const char* bytes, int length) {
+    this->obj->value.as<ObjFiber>()->pushStack(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, bytes, length)));
+}
+
+CRD_CODE void Function::pushSlot(ExternalValue* param) {
+    this->obj->value.as<ObjFiber>()->pushStack(param->obj->value);
+}
+
+CRD_CODE ExternalValue Function::getResult() {
+    Handle* handle = this->env->makeHandle(this->obj->value.as<ObjFiber>()->getStackTop()[0]);
+    return {handle, this->env};
+}
+
+CRD_CODE double Function::getResultNum() {
+    return this->obj->value.as<ObjFiber>()->getStackTop()[0].asNum();
+}
+
+CRD_CODE bool Function::getResultBool() {
+    return this->obj->value.as<ObjFiber>()->getStackTop()[0].asBool();
+}
+} // namespace Cardinal// END FILE "foreign.cpp"
+// BEGIN FILE "default.cpp"
+// BEGIN FILE "default.h"
+
+
+namespace Cardinal {
+
+extern void defaultWriter(std::string& str);
+
+extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message);
+
+class DefaultModuleLoader: public ModuleLoader {
+public:
+    std::string resolveModule(const char* importer, const char* name);
+    std::string loadModule(const char* name, bool& error);
+};
+
+} // namespace Cardinal// END FILE "default.h"
+
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <iostream>
+
+namespace Cardinal {
+
+CRD_CODE extern void defaultWriter(std::string& str) { std::cout << str; }
+
+CRD_CODE extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message) {
+    switch (type) {
+        case LangResult::COMPILE_ERROR: std::cerr << std::format("[{} line {}] {}\n", module, line, message); break;
+        case LangResult::RUNTIME_ERROR: std::cerr << std::format("{}\n", message); break;
+        case LangResult::ERROR_STACK_TRACE: std::cerr << std::format("[{} line {}] in {}\n", module, line, message); break;
+        case LangResult::SUCCESS: break;
+        default: break;
+    }
+}
+
+CRD_CODE std::string DefaultModuleLoader::resolveModule(const char* importer, const char* name) {
+    return (std::filesystem::path(importer).parent_path() / name).lexically_normal().string();
+}
+
+CRD_CODE std::string DefaultModuleLoader::loadModule(const char* module, bool& error) {
+    std::ifstream fileStream(std::filesystem::path(module).replace_extension(FILE_EXTENSION));
+    if (fileStream) {
+        std::stringstream buffer;
+        buffer << fileStream.rdbuf();
+        return buffer.str();
+    } else {
+        error = true;
+        return "";
+    }
+}
+
+} // namespace Cardinal// END FILE "default.cpp"
+// BEGIN FILE "garbage.cpp"
+// BEGIN FILE "garbage.h"
+
+namespace Cardinal {
+
+class GarbageCollector {
+public:
+    // Configures the garbage collector with the given [minHeapSize], [heapGrowthPercent], and [initialHeapSize].
+    void configure(ReallocateFn reallocate, u64 minHeapSize, u64 heapGrowthPercent, u64 initialHeapSize, void* userData);
+
+    // Add [obj] to the list of objects managed by the garbage collector.
+    void add(Obj* obj);
+    void addBytes(u64 bytes);
+    void checkCollect(Environment& env);
+    Obj* getFirst() { return this->m_first; }
+
+    void collectGarbage(Environment& env);
+    // Mark [obj] as reachable and still in use. This should only be called
+    // during the sweep phase of a garbage collection.
+    void grayObj(Environment& env, Obj* obj);
+    void freeAll(Environment& env);
+
+private:
+    // Reaches all of the heap-allocated objects in use by [compiler] (and all of
+    // its parents) so that they are not collected by the GC.
+    void markCompiler(Environment& env);
+    // Mark [value] as reachable and still in use. This should only be called
+    // during the sweep phase of a garbage collection.
+    void grayValue(Environment& env, Value value);
+    void grayRootObjects(Environment& env);
+    void whiteOrFreeObjects(Environment& env);
+
+    // Processes every object in the gray stack until all reachable objects have
+    // been marked. After that, all objects are either white (freeable) or black
+    // (in use and fully traversed).
+    void blackenObjects(Environment& env);
+    // Releases all memory owned by [obj], including [obj] itself.
+    void freeObj(Environment& env, Obj* obj);
+
+    void blackenObject(Environment& env, Obj* obj);
+    void blackenUpvalue(Environment& env, ObjUpvalue* upvalue);
+    void blackenString(Environment& env, ObjString* string);
+    void blackenRange(Environment& env, ObjRange* range);
+    void blackenModule(Environment& env, ObjModule* module);
+    void blackenMap(Environment& env, ObjMap* map);
+    void blackenList(Environment& env, ObjList* list);
+    void blackenInstance(Environment& env, ObjInstance* instance);
+    void blackenForeign(Environment& env, ObjForeign* foreign);
+    void blackenFn(Environment& env, ObjFn* fn);
+    void blackenFiber(Environment& env, ObjFiber* fiber);
+    void blackenClosure(Environment& env, ObjClosure* closure);
+    void blackenClass(Environment& env, ObjClass* classObj);
+
+    // The number of bytes that are known to be currently allocated. Includes all
+    // memory that was proven live after the last GC, as well as any new bytes
+    // that were allocated since then. Does *not* include bytes for objects that
+    // were freed since the last GC.
+    u64 m_bytesAllocated = 0;
+
+    // The number of total allocated bytes that will trigger the next GC.
+    u64 m_nextGC;
+
+    // The first object in the linked list of all currently allocated objects.
+    Obj* m_first = nullptr;
+
+    // The "gray" set for the garbage collector. This is the stack of unprocessed
+    // objects while a garbage collection pass is in process.
+    Obj** m_gray;
+    int m_grayCount = 0;
+    int m_grayCapacity = 4;
+
+    // After a collection occurs, the threshold for the next collection is
+    // determined based on the number of bytes remaining in use. This allows us
+    // to shrink its memory usage automatically after reclaiming a large amount
+    // of memory.
+    // This can be used to ensure that the heap does not get too small, which can
+    // in turn lead to a large number of collections afterwards as the heap grows
+    // back to a usable size.
+    // If zero, defaults to 1MB.
+    u64 m_minHeapSize;
+    
+    // We will resize the heap automatically as the number of bytes
+    // remaining in use after a collection changes. This number determines the
+    // amount of additional memory we will use after a collection, as a
+    // percentage of the current heap size.
+    // For example, say that this is 50. After a garbage collection, when there
+    // are 400 bytes of memory still in use, the next collection will be triggered
+    // after a total of 600 bytes are allocated (including the 400 already in
+    // use.)
+    // Setting this to a smaller number wastes less memory, but triggers more
+    // frequent garbage collections.
+    // If zero, defaults to 50.
+    u64 m_heapGrowthPercent;
+};
+} // namespace Cardinal// END FILE "garbage.h"
 
 // BEGIN FILE "compiler.h"
 
@@ -5244,1053 +6131,6 @@ private:
 
 }  // namespace Cardinal// END FILE "compiler.h"
 
-
-#if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC || DEBUG_RUNTIME_ERROR_STACK_TRACE
-    #include <iostream>
-#endif
-
-namespace Cardinal {
-
-/**********************************************************
- * VIRTUALMACHINE
- **********************************************************
-*/
-
-CRD_CODE VirtualMachine::VirtualMachine(): VirtualMachine(Configuration()) {}
-
-CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
-    config.reallocateFn = config.reallocateFn ? config.reallocateFn : defaultReallocate;
-    this->env = new (config.reallocateFn(nullptr, sizeof(*this->env), config.userData)) Environment(config);
-}
-
-CRD_CODE VirtualMachine::~VirtualMachine() {
-    ReallocateFn reallocate = this->env->getReallocateFn();
-    this->env->~Environment();
-    reallocate(this->env, 0, this->env->getUserData());
-}
-
-CRD_CODE LangResult VirtualMachine::interpret(const char* module, const char* source) {
-    return env->runSource(module, source);
-}
-
-CRD_CODE void VirtualMachine::collectGarbage() {
-    this->env->collectGarbage();
-}
-
-CRD_CODE int VirtualMachine::getVersion() {
-    return VirtualMachine::VERSION;
-}
-
-CRD_CODE ForeignInterface VirtualMachine::getForeignInterface() {
-    return {this->env};
-}
-
-/**********************************************************
- * INTERPRETER
- **********************************************************
-*/
-
-// CRD_CODE void* Interpreter::reallocate(void* memory, size_t oldSize, size_t newSize) {
-//     // If new bytes are being allocated, add them to the total count. If objects
-//     // are being completely deallocated, we don't track that (since we don't
-//     // track the original size). Instead, that will be handled while marking
-//     // during the next GC.
-//     this->gc.addBytes(newSize - oldSize);
-// #if DEBUG_GC_STRESS
-//     // Since collecting calls this function to free things, make sure we don't
-//     // recurse.
-//     if (newSize > 0) this->gc.collectGarbage(this);
-// #else
-//     if (newSize > 0) this->gc.checkCollect(this);
-// #endif
-// #if DEBUG_TRACE_MEMORY
-//     void* ptr = this->config.reallocateFn(memory, newSize, this->config.userData);
-//     std::cout << "reallocate " << memory << " -> " << ptr << " (" << oldSize << " -> " << newSize << ")" << std::endl;
-//     return ptr;
-// #else
-//     return this->config.reallocateFn(memory, newSize, this->config.userData);
-// #endif
-// }
-
-CRD_CODE std::string Interpreter::validateSuperclass(Value name, Value superclassValue, int numFields) {
-    // Make sure the superclass is a class.
-    if (!superclassValue.is<ObjType::CLASS>()) {
-        return std::format("Class '{}' cannot inherit from a non-class object.", name.as<ObjString>()->value());
-    }
-    // Make sure it doesn't inherit from a sealed built-in type. Primitive methods
-    // on these classes assume the instance is one of the other Obj___ types and
-    // will fail horribly if it's actually an ObjInstance.
-    ObjClass* superclass = superclassValue.as<ObjClass>();
-    if (this->m_env->isBuiltin(superclass)) {
-        return std::format("Class '{}' cannot inherit from built-in class '{}'.", name.as<ObjString>()->value(), superclass->getName());
-    }
-    if (superclass->getNumFields() == -1) {
-        return std::format("Class '{}' cannot inherit from foreign class '{}'.", name.as<ObjString>()->value(), superclass->getName());
-    }
-    if (numFields == -1 && superclass->getNumFields() > 0) {
-        return std::format("Foreign class '{}' may not inherit from a class with fields.", name.as<ObjString>()->value());
-    }
-    if (superclass->getNumFields() + numFields > ObjClass::MAX_FIELDS) {
-        return std::format("Class '{}' may not have more than 255 fields, including inherited ones.", name.as<ObjString>()->value());
-    }
-    return "";
-}
-
-CRD_CODE void Interpreter::runtimeError() {
-    ASSERT(this->m_fiber->hasError(), "Should only call this after an error.");
-    ObjFiber* current = this->m_fiber;
-    std::string error = current->getError();
-    while (current != nullptr) {
-        // Every fiber along the call chain gets aborted with the same error.
-        current->setError(error);
-        // If the caller ran this fiber using "try", give it the error and stop.
-        if (current->getState() == FiberState::TRY) {
-            // Make the caller's try method return the error message.
-            current->getCaller()->returnValue(Value(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, this->m_fiber->getError())));
-            this->m_fiber = current->getCaller();
-            return;
-        }
-        // Otherwise, unhook the caller since we will never resume and return to it.
-        ObjFiber* caller = current->getCaller();
-        current->resetCaller();
-        current = caller;
-    }
-    // If we got here, nothing caught the error, so show the stack trace.
-    #if DEBUG_RUNTIME_ERROR_STACK_TRACE
-        Debug::debugPrintStackTrace(this->m_fiber, this->m_env->getErrorFn());
-    #endif
-    this->m_fiber = nullptr;
-}
-
-CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* module, ObjClass* classObj, Value methodValue) {
-    std::string name(classObj->getName());
-    if (methodType == (u8)Opcode::METHOD_STATIC) classObj = classObj->classObj;
-    Method method;
-    if (methodValue.is<ObjType::STRING>()) {
-        method.type = MethodType::FOREIGN;
-        method.as.foreign = nullptr;
-        ForeignClassData* cls = module->getForeignClass(*this->m_env, name);
-        if (cls != nullptr) {
-            method.as.foreign = cls->getMethod(methodType == (u8)Opcode::METHOD_STATIC, symbol);
-        }
-        if (method.type != MethodType::FOREIGN || method.as.foreign == nullptr) {
-            this->m_fiber->setError("Could not find foreign method '" + methodValue.as<ObjString>()->value() + "' for class "+classObj->getName()+" in module '"+module->getName()+"'.");
-            return;
-        }
-    } else {
-        method.as.closure = methodValue.as<ObjClosure>();
-        method.type = MethodType::BLOCK;
-        // Patch up the bytecode now that we know the superclass.
-        method.as.closure->getFunction()->bindMethodCode(classObj);
-        
-    }
-    classObj->bindMethod(*this->m_env, symbol, method);
-}
-
-CRD_CODE void Interpreter::createClass(int numFields, ObjModule* module) {
-    // Pull the name and superclass off the stack.
-    Value name = this->m_fiber->peekValue(2);
-    Value superclass = this->m_fiber->peekValue(1);
-    // We have two values on the stack and we are going to leave one, so discard
-    // the other slot.
-    this->m_fiber->dropStack();
-    this->m_fiber->setError(this->validateSuperclass(name, superclass, numFields));
-    if (this->m_fiber->hasError()) return;
-    std::string nameStr = name.as<ObjString>()->value();
-    ObjClass* classObj = ObjClass::create(*this->m_env, superclass.as<ObjClass>(), numFields, nameStr);
-    this->m_fiber->returnValue(Value(classObj));
-    if (numFields == -1) {
-        ForeignClassData* cls = module->getForeignClass(*this->m_env, classObj->getName());
-        if (cls == nullptr) return;
-        cls->bindForeignClass(*this->m_env, classObj);
-    }
-}
-
-CRD_CODE void Interpreter::createForeign(Value* stack) {
-    ObjClass* classObj = stack[0].as<ObjClass>();
-    ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
-    int symbol = this->m_env->findMethodName("<allocate>");
-    ASSERT(symbol != -1, "Should have defined <allocate> symbol.");
-    ASSERT(classObj->getMethodCount() > symbol, "Class should have allocator.");
-    Method* method = &classObj->getMethod(symbol);
-    ASSERT(method->type == MethodType::FOREIGN, "Allocator should be foreign.");
-    // Wrap arguments into a foreign-friendly buffer
-    int numArgs = m_fiber->getStackTop() - stack;
-    Arguments args = {stack, numArgs};
-    MethodHandler handle = {this->m_env, &args};
-    method->as.foreign(&handle);
-}
-
-CRD_CODE Value Interpreter::resolveModule(Value name) {
-    ObjFiber* fiber = this->m_fiber;
-    ObjFn* fn = fiber->getTopFrame().closure->getFunction();
-    std::string& importer = fn->getModuleName();
-    std::string resolved = this->m_env->resolveModule(importer.c_str(), name.as<ObjString>()->value().c_str());
-    // If they resolved to the exact same string, we don't need to copy it.
-    if (resolved == name.as<ObjString>()->value()) return name;
-    // Copy the string into a String object.
-    return Value(this->m_env->create<ObjString>(MemoryTag::OBJ_STRING, *this->m_env, resolved));
-}
-
-CRD_CODE Value Interpreter::importModule(Value name) {
-    name = this->resolveModule(name);
-    // If the module is already loaded, we don't need to do anything.
-    ObjModule* existingMod = this->m_env->getModule(name);
-    if (existingMod != nullptr) return Value(existingMod);
-    this->m_env->pushRoot(name.asObj());
-    bool error = false;
-    std::string source = this->m_env->loadModule(name.as<ObjString>()->value().c_str(), error);
-    if (error) {
-        this->m_fiber->setError(std::format("Could not load module '{}'.", name.as<ObjString>()->value()));
-        this->m_env->popRoot();  // name.
-        return Value::Nil();
-    }
-    ObjClosure* moduleClosure = this->m_env->compileInModule(name, source.c_str(), false, true);
-    if (moduleClosure == nullptr) {
-        this->m_fiber->setError(std::format("Could not compile module '{}'.", name.as<ObjString>()->value()));
-        this->m_env->popRoot();  // name.
-        return Value::Nil();
-    }
-    this->m_env->popRoot();  // name.
-    // Return the closure that executes the module.
-    return Value(moduleClosure);
-}
-
-// The main bytecode interpreter loop. This is where the magic happens. It is
-// also, as you can imagine, highly performance critical.
-CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
-    // Remember the current fiber so we can find it if a GC happens.
-    this->m_fiber = fiber;
-    fiber->setState(FiberState::ROOT);
-    // Hoist these into local variables. They are accessed frequently in the loop
-    // but assigned less frequently. Keeping them in locals and updating them when
-    // a call frame has been pushed or popped gives a large speed boost.
-    Arguments args = {nullptr, 0};
-    MethodHandler handle = {this->m_env, &args};
-    CallFrame* frame;
-    Value* stackStart;
-    u8* ip;
-    ObjFn* fn;
-    Opcode instruction;
-
-    #if DEBUG_TRACE_INSTRUCTIONS
-        // Prints the stack and instruction before each instruction is executed.
-        auto debugTraceInstructions = [&fiber, this, &ip, &fn]() {
-            Debug::dumpStack(fiber);
-            Debug::dumpInstruction(this->env, fn, (int)(ip - fn->getCode().data()));
-        };
-        #define DEBUG_TRACE_INSTRUCTIONS_CODE() debugTraceInstructions();
-    #else
-        #define DEBUG_TRACE_INSTRUCTIONS_CODE() \
-            do {                                \
-            } while (false)
-    #endif
-    #if COMPUTED_GOTO
-        static void* dispatchTable[] = {
-            &&GOTO_CONSTANT,
-            &&GOTO_NIL,
-            &&GOTO_FALSE,
-            &&GOTO_TRUE,
-            &&GOTO_LOAD_LOCAL_0,
-            &&GOTO_LOAD_LOCAL_1,
-            &&GOTO_LOAD_LOCAL_2,
-            &&GOTO_LOAD_LOCAL_3,
-            &&GOTO_LOAD_LOCAL_4,
-            &&GOTO_LOAD_LOCAL_5,
-            &&GOTO_LOAD_LOCAL_6,
-            &&GOTO_LOAD_LOCAL_7,
-            &&GOTO_LOAD_LOCAL_8,
-            &&GOTO_LOAD_LOCAL,
-            &&GOTO_STORE_LOCAL,
-            &&GOTO_LOAD_UPVALUE,
-            &&GOTO_STORE_UPVALUE,
-            &&GOTO_LOAD_MODULE_VAR,
-            &&GOTO_STORE_MODULE_VAR,
-            &&GOTO_LOAD_FIELD_THIS,
-            &&GOTO_STORE_FIELD_THIS,
-            &&GOTO_LOAD_FIELD,
-            &&GOTO_STORE_FIELD,
-            &&GOTO_POP,
-            &&GOTO_CALL_0,
-            &&GOTO_CALL_1,
-            &&GOTO_CALL_2,
-            &&GOTO_CALL_3,
-            &&GOTO_CALL_4,
-            &&GOTO_CALL_5,
-            &&GOTO_CALL_6,
-            &&GOTO_CALL_7,
-            &&GOTO_CALL_8,
-            &&GOTO_CALL_9,
-            &&GOTO_CALL_10,
-            &&GOTO_CALL_11,
-            &&GOTO_CALL_12,
-            &&GOTO_CALL_13,
-            &&GOTO_CALL_14,
-            &&GOTO_CALL_15,
-            &&GOTO_CALL_16,
-            &&GOTO_SUPER_0,
-            &&GOTO_SUPER_1,
-            &&GOTO_SUPER_2,
-            &&GOTO_SUPER_3,
-            &&GOTO_SUPER_4,
-            &&GOTO_SUPER_5,
-            &&GOTO_SUPER_6,
-            &&GOTO_SUPER_7,
-            &&GOTO_SUPER_8,
-            &&GOTO_SUPER_9,
-            &&GOTO_SUPER_10,
-            &&GOTO_SUPER_11,
-            &&GOTO_SUPER_12,
-            &&GOTO_SUPER_13,
-            &&GOTO_SUPER_14,
-            &&GOTO_SUPER_15,
-            &&GOTO_SUPER_16,
-            &&GOTO_JUMP,
-            &&GOTO_LOOP,
-            &&GOTO_JUMP_IF,
-            &&GOTO_AND,
-            &&GOTO_OR,
-            &&GOTO_CLOSE_UPVALUE,
-            &&GOTO_RETURN,
-            &&GOTO_CLOSURE,
-            &&GOTO_CONSTRUCT,
-            &&GOTO_FOREIGN_CONSTRUCT,
-            &&GOTO_CLASS,
-            &&GOTO_FOREIGN_CLASS,
-            &&GOTO_METHOD_INSTANCE,
-            &&GOTO_METHOD_STATIC,
-            &&GOTO_END_MODULE,
-            &&GOTO_IMPORT_MODULE,
-            &&GOTO_IMPORT_VARIABLE,
-            &&GOTO_END
-        };
-        #define INTERPRET_LOOP DISPATCH();
-        #define CASE_CODE(name) GOTO_##name
-        #define DISPATCH() {\
-            DEBUG_TRACE_INSTRUCTIONS_CODE();\
-            goto* dispatchTable[static_cast<u8>(instruction = (Opcode)readByte())];\
-            }
-    #else
-        #define INTERPRET_LOOP               \
-            loop:                            \
-            DEBUG_TRACE_INSTRUCTIONS_CODE(); \
-            switch (instruction = (Opcode)readByte())
-        #define CASE_CODE(name) case Opcode::name
-        #define DISPATCH() goto loop
-    #endif
-
-    auto readByte = [&ip]() -> u8 { return *ip++; };
-    auto readShort = [&ip]() -> u16 {
-        ip += 2;
-        return (u16)((ip[-2] << 8) | ip[-1]);
-    };
-
-    auto storeFrame = [&frame, &ip]() {
-        frame->ip = ip;
-    };
-
-    auto loadFrame = [&frame, &fiber, &stackStart, &ip, &fn]() {
-        frame = &fiber->getTopFrame();
-        stackStart = frame->stackStart;
-        ip = frame->ip;
-        fn = frame->closure->getFunction();
-    };
-
-    auto runtimeError = [&]() {
-        storeFrame();
-        this->runtimeError();
-        if (this->m_fiber == nullptr) return false;
-        fiber = this->m_fiber;
-        loadFrame();
-        return true;
-    };      
-
-    loadFrame();
-    INTERPRET_LOOP {
-        CASE_CODE(CONSTANT) : 
-            fiber->pushStack(fn->getConstant(readShort()));
-            DISPATCH();
-        CASE_CODE(NIL) : fiber->pushStack(Value::Nil()); DISPATCH();
-        CASE_CODE(FALSE) : fiber->pushStack(Value::False()); DISPATCH();
-        CASE_CODE(TRUE) : fiber->pushStack(Value::True()); DISPATCH();
-        CASE_CODE(LOAD_LOCAL_0): 
-        CASE_CODE(LOAD_LOCAL_1) : 
-        CASE_CODE(LOAD_LOCAL_2) : 
-        CASE_CODE(LOAD_LOCAL_3) : 
-        CASE_CODE(LOAD_LOCAL_4) : 
-        CASE_CODE(LOAD_LOCAL_5) :
-        CASE_CODE(LOAD_LOCAL_6) : 
-        CASE_CODE(LOAD_LOCAL_7) : 
-        CASE_CODE(LOAD_LOCAL_8) : 
-            fiber->pushStack(stackStart[(u8)instruction - (u8)Opcode::LOAD_LOCAL_0]);
-            DISPATCH();
-        CASE_CODE(LOAD_LOCAL) : 
-            fiber->pushStack(stackStart[readByte()]);
-            DISPATCH();
-        CASE_CODE(STORE_LOCAL) : 
-            stackStart[readByte()] = fiber->peekValue(1);
-            DISPATCH();
-        
-        CASE_CODE(LOAD_UPVALUE) : {
-            fiber->pushStack(*frame->closure->getUpvalue(readByte())->value());
-            DISPATCH();
-        }
-        CASE_CODE(STORE_UPVALUE) : {
-            *frame->closure->getUpvalue(readByte())->value() = fiber->peekValue(1);
-            DISPATCH();
-        }
-        CASE_CODE(LOAD_MODULE_VAR) : 
-            fiber->pushStack(fn->getModule()->getVariable(readShort()));
-            DISPATCH();
-        CASE_CODE(STORE_MODULE_VAR) : 
-            fn->getModule()->getVariable(readShort()) = fiber->peekValue(1);
-            DISPATCH();
-        CASE_CODE(LOAD_FIELD_THIS) : {
-            u8 field = readByte();
-            Value receiver = stackStart[0];
-            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = receiver.as<ObjInstance>();
-            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
-            fiber->pushStack((*instance)[field]);
-            DISPATCH();
-        }
-        CASE_CODE(STORE_FIELD_THIS) : {
-            u8 field = readByte();
-            Value receiver = stackStart[0];
-            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = receiver.as<ObjInstance>();
-            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
-            (*instance)[field] = fiber->peekValue(1);
-            DISPATCH();
-        }
-        CASE_CODE(LOAD_FIELD) : {
-            u8 field = readByte();
-            Value receiver = fiber->popStack();
-            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = receiver.as<ObjInstance>();
-            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
-            fiber->pushStack((*instance)[field]);
-            DISPATCH();
-        }
-        CASE_CODE(STORE_FIELD) : {
-            u8 field = readByte();
-            Value receiver = fiber->popStack();
-            ASSERT(IS_INSTANCE(receiver), "Receiver should be instance.");
-            ObjInstance* instance = receiver.as<ObjInstance>();
-            ASSERT(field < instance->classObj->getNumFields(), "Out of bounds field.");
-            (*instance)[field] = fiber->peekValue(1);
-            DISPATCH();
-        }
-        CASE_CODE(POP) :  fiber->dropStack(); DISPATCH();
-        {
-            // The opcodes for doing method and superclass calls share a lot of code.
-            // However, doing an if() test in the middle of the instruction sequence
-            // to handle the bit that is special to super calls makes the non-super
-            // call path noticeably slower.
-            // Instead, we do this old school using an explicit goto to share code for
-            // everything at the tail end of the call-handling code that is the same
-            // between normal and superclass calls.
-            int numArgs;
-            int symbol;
-            Value* args;
-            ObjClass* classObj;
-            Method* method;
-            CASE_CODE(CALL_0) : 
-            CASE_CODE(CALL_1) : 
-            CASE_CODE(CALL_2) : 
-            CASE_CODE(CALL_3) : 
-            CASE_CODE(CALL_4) : 
-            CASE_CODE(CALL_5) : 
-            CASE_CODE(CALL_6) : 
-            CASE_CODE(CALL_7) : 
-            CASE_CODE(CALL_8) : 
-            CASE_CODE(CALL_9) : 
-            CASE_CODE(CALL_10) : 
-            CASE_CODE(CALL_11) : 
-            CASE_CODE(CALL_12) : 
-            CASE_CODE(CALL_13) : 
-            CASE_CODE(CALL_14) : 
-            CASE_CODE(CALL_15) : 
-            CASE_CODE(CALL_16) :  // Add one for the implicit receiver argument.
-                numArgs = (u8)instruction - (u8)Opcode::CALL_0 + 1;
-                symbol = readShort();
-                // The receiver is the first argument.
-                args = fiber->getStackTop() - numArgs;
-                classObj = this->m_env->getClass(args[0]);
-                goto completeCall;
-            CASE_CODE(SUPER_0) : 
-            CASE_CODE(SUPER_1) : 
-            CASE_CODE(SUPER_2) : 
-            CASE_CODE(SUPER_3) : 
-            CASE_CODE(SUPER_4) : 
-            CASE_CODE(SUPER_5) : 
-            CASE_CODE(SUPER_6) : 
-            CASE_CODE(SUPER_7) : 
-            CASE_CODE(SUPER_8) : 
-            CASE_CODE(SUPER_9) : 
-            CASE_CODE(SUPER_10) : 
-            CASE_CODE(SUPER_11) : 
-            CASE_CODE(SUPER_12) : 
-            CASE_CODE(SUPER_13) : 
-            CASE_CODE(SUPER_14) : 
-            CASE_CODE(SUPER_15) : 
-            CASE_CODE(SUPER_16) :  // Add one for the implicit receiver argument.
-                numArgs = (u8) instruction - (u8)Opcode::SUPER_0 + 1;
-                symbol = readShort();
-                // The receiver is the first argument.
-                args = fiber->getStackTop() - numArgs;
-                // The superclass is stored in a constant.
-                classObj = fn->getConstant(readShort()).as<ObjClass>();
-                goto completeCall;
-            completeCall:
-                // If the class's method table doesn't include the symbol, bail.
-                if (symbol >= classObj->getMethodCount() ||
-                    (method = &classObj->getMethod(symbol))->type == MethodType::NONE) {
-                    this->m_fiber->setError(std::format("{} does not implement '{}'.", classObj->getName(), this->m_env->getMethodName(symbol)));
-                    if (!runtimeError()) return LangResult::RUNTIME_ERROR;
-                    DISPATCH();
-                }
-                switch (method->type) {
-                    case MethodType::PRIMITIVE: {
-                        PrimitiveInterface res(this->m_env, this->m_fiber);
-                        res.writeFn = this->m_env->getWriteFn();
-                        args[0] = method->as.primitive(&res, args);
-                        if (res.status) {
-                            // The result is now in the first arg slot. Discard the other
-                            // stack slots.
-                            fiber->dropStack(numArgs - 1);
-                        } else {
-                            // An error, fiber switch, or call frame change occurred.
-                            storeFrame();
-                            // If we don't have a fiber to switch to, stop interpreting.
-                            fiber = res.fiber;
-                            this->m_fiber = fiber;
-                            if (fiber == NULL) return LangResult::SUCCESS;
-                            if (fiber->hasError()) {
-                                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
-                                DISPATCH();
-                            }
-                            loadFrame();
-                        }
-                        break;
-                    }
-                    case MethodType::FUNCTION_CALL: {
-                        ASSERT(args[0].is<ObjType::CLOSURE>(), "Receiver must be a closure.");
-                        // We only care about missing arguments, not extras. The "- 1" is because
-                        // numArgs includes the receiver, the function itself, which we don't want to
-                        // count.
-                        if (numArgs - 1 < args[0].as<ObjClosure>()->getArity()) {
-                            this->m_fiber->setError("Function expects more arguments.");
-                            if (!runtimeError()) return LangResult::RUNTIME_ERROR;
-                            break;
-                        }
-                        storeFrame();
-                        PrimitiveInterface res(this->m_env, this->m_fiber);
-                        res.writeFn = this->m_env->getWriteFn();
-                        method->as.primitive(&res, args);
-                        loadFrame();
-                        break;
-                    }
-                    case MethodType::FOREIGN: {
-                        handle.args->args = fiber->getStackTop() - numArgs;
-                        method->as.foreign(&handle);
-                        // Discard the stack slots for the arguments and temporaries but leave one
-                        // for the result.
-                        fiber->dropStack(numArgs - 1);
-                        if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
-                        break;
-                    }
-                    case MethodType::BLOCK:
-                        storeFrame();
-                        fiber->callFunction((ObjClosure*)method->as.closure, numArgs);
-                        loadFrame();
-                        break;
-                    case MethodType::NONE:
-                        UNREACHABLE();
-                        break;
-            }
-            DISPATCH();
-        }
-        CASE_CODE(JUMP) : {
-            u16 offset = readShort();
-            ip += offset;
-            DISPATCH();
-        }
-        CASE_CODE(LOOP) : {
-            // Jump back to the top of the loop.
-            u16 offset = readShort();
-            ip -= offset;
-            DISPATCH();
-        }
-        CASE_CODE(JUMP_IF) : {
-            u16 offset = readShort();
-            Value condition = fiber->popStack();
-            if (condition.isFalsy()) ip += offset;
-            DISPATCH();
-        }
-        CASE_CODE(AND) : {
-            u16 offset = readShort();
-            Value condition = fiber->peekValue(1);
-            if (condition.isFalsy()) {
-                // Short-circuit the right hand side.
-                ip += offset;
-            } else {
-                // Discard the condition and evaluate the right hand side.
-                fiber->dropStack();
-            }
-            DISPATCH();
-        }
-        CASE_CODE(OR) : {
-            u16 offset = readShort();
-            Value condition = fiber->peekValue(1);
-            if (condition.isFalsy()) {
-                // Discard the condition and evaluate the right hand side.
-                fiber->dropStack();
-            } else {
-                // Short-circuit the right hand side.
-                ip += offset;
-            }
-            DISPATCH();
-        }
-        CASE_CODE(CLOSE_UPVALUE) :  // Close the upvalue for the local if we have one.
-            fiber->closeUpvalues(fiber->getStackTop() - 1);
-            fiber->dropStack();
-            DISPATCH();
-        CASE_CODE(RETURN) : {
-            Value result = fiber->popStack();
-            // Close any upvalues still in scope.
-            fiber->closeUpvalues(stackStart);
-            // If the fiber is complete, end it.
-            if (fiber->getFrameCount() == 1) {
-                // See if there's another fiber to return to. If not, we're done.
-                if (fiber->getCaller() == nullptr) {
-                    // Store the final result value at the beginning of the stack so the
-                    // C API can get it.
-                    fiber->getStack()[1] = result;
-                    fiber->setStackTop(fiber->getStack() + 1);
-                    return LangResult::SUCCESS;
-                }
-                fiber->popFrame();
-                ObjFiber* resumingFiber = fiber->getCaller();
-                fiber->resetCaller();
-                fiber = resumingFiber;
-                this->m_fiber = resumingFiber;
-                // Store the result in the resuming fiber.
-                fiber->returnValue(result);
-            } else {
-                fiber->popFrame();
-                // Store the result of the block in the first slot, which is where the
-                // caller expects it.
-                stackStart[0] = result;
-                // Discard the stack slots for the call frame (leaving one slot for the
-                // result).
-                fiber->setStackTop(frame->stackStart + 1);
-            }
-            loadFrame();
-            DISPATCH();
-        }
-        CASE_CODE(CLOSURE) : {
-            // Create the closure and push it on the stack before creating upvalues
-            // so that it doesn't get collected.
-            ObjFn* function = fn->getConstant(readShort()).as<ObjFn>();
-            ObjClosure* closure = this->m_env->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this->m_env, function);
-            fiber->pushStack(Value(closure));
-            // Capture upvalues, if any.
-            for (int i = 0; i < function->getNumUpvalues(); i++) {
-                u8 isLocal = readByte();
-                u8 index = readByte();
-                if (isLocal) {
-                    // Make an new upvalue to close over the parent's local variable.
-                    closure->setUpvalue(i, fiber->captureUpvalue(*this->m_env, frame->stackStart + index));
-                } else {
-                    // Use the same upvalue as the current call frame.
-                    closure->setUpvalue(i, frame->closure->getUpvalue(index));
-                }
-            }
-            DISPATCH();
-        }
-        CASE_CODE(CONSTRUCT) : 
-            ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
-            stackStart[0] = Value(this->m_env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *this->m_env, stackStart[0].as<ObjClass>()));
-            DISPATCH();
-        CASE_CODE(FOREIGN_CONSTRUCT) : 
-            ASSERT(IS_CLASS(stackStart[0]), "'this' should be a class.");
-            this->createForeign(stackStart);
-            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
-            DISPATCH();
-        CASE_CODE(CLASS) : {
-            this->createClass(readByte(), NULL);
-            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
-            DISPATCH();
-        }
-        CASE_CODE(FOREIGN_CLASS) : {
-            this->createClass(-1, fn->getModule());
-            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
-            DISPATCH();
-        }
-        CASE_CODE(METHOD_INSTANCE) : 
-        CASE_CODE(METHOD_STATIC) : {
-            u16 symbol = readShort();
-            ObjClass* classObj = fiber->peekValue(1).as<ObjClass>();
-            Value method = fiber->peekValue(2);
-            this->bindMethod((u8)instruction, symbol, fn->getModule(), classObj, method);
-            if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
-            if (!fiber->hasError()) {
-                fiber->dropStack();
-                fiber->dropStack();
-            }
-            DISPATCH();
-        }
-        CASE_CODE(END_MODULE) : {
-            this->m_lastModule = fn->getModule();
-            fiber->pushStack(Value::Nil());
-            DISPATCH();
-        }
-        CASE_CODE(IMPORT_MODULE) : {
-            // Make a slot on the stack for the module's fiber to place the return
-            // value. It will be popped after this fiber is resumed. Store the
-            // imported module's closure in the slot in case a GC happens when
-            // invoking the closure.
-            fiber->pushStack(this->importModule(fn->getConstant(readShort())));
-            if (fiber->hasError()) {
-                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
-                DISPATCH();
-            }
-            // If we get a closure, call it to execute the module body.
-            if (fiber->peekValue(1).is<ObjType::CLOSURE>()) {
-                storeFrame();
-                ObjClosure* closure = fiber->peekValue(1).as<ObjClosure>();
-                fiber->callFunction(closure, 1);
-                loadFrame();
-            } else {
-                // The module has already been loaded. Remember it so we can import
-                // variables from it if needed.
-                this->m_lastModule = fiber->peekValue(1).as<ObjModule>();
-            }
-            DISPATCH();
-        }
-        CASE_CODE(IMPORT_VARIABLE) : {
-            Value variable = fn->getConstant(readShort());
-            ASSERT(this->m_lastModule != NULL, "Should have already imported module.");
-            ObjString* variableStr = variable.as<ObjString>();
-            u32 variableEntry = this->m_lastModule->getVariableSymbol(variableStr->value());
-            // It's a runtime error if the imported variable does not exist.
-            if (variableEntry != u32_max) {
-                fiber->pushStack(this->m_lastModule->getVariable(variableEntry));
-            } else {
-                this->m_fiber->setError("Could not find a variable named '" + variableStr->value() + "' in module '" + this->m_lastModule->getName() + "'.");
-                if (!runtimeError()) return LangResult::RUNTIME_ERROR;
-                DISPATCH();
-            }
-            DISPATCH();
-        }
-        CASE_CODE(END) : 
-            // A Opcode::END should always be preceded by a Opcode::RETURN. If we get here,
-            // the compiler generated wrong code.
-            UNREACHABLE();
-    }
-    // We should only exit this function from an explicit return from Opcode::RETURN
-    // or a runtime error.
-    UNREACHABLE();
-    return LangResult::RUNTIME_ERROR;
-}
-}  // namespace Cardinal// END FILE "vm.cpp"
-// BEGIN FILE "foreign.cpp"
-
-
-namespace Cardinal {
-/**********************************************************
- * FOREIGN INTERFACE 
- *      [CALLING C FROM CARDINAL]
- *      [STORING C DATA]
- **********************************************************
-*/
-
-CRD_CODE static ObjModule* getCheckedModule(Environment* env, std::string module) {
-    if (module == "") return env->getModule(Value::Nil());
-    Value moduleName = Value(env->create<ObjString>(MemoryTag::OBJ_STRING, *env, module));
-    ObjModule* moduleObj = env->getModule(moduleName);
-    ASSERT(moduleObj != nullptr, "Could not find module.");
-    return moduleObj;
-}
-
-CRD_CODE void ForeignInterface::foreignClass(std::string module, std::string className, ForeignClassMethods methods) {
-    ObjModule* mod = getCheckedModule(this->env, module.c_str());
-    mod->defineForeignClass(*this->env, className, methods);
-}
-
-CRD_CODE void ForeignInterface::foreignMethod(std::string module, std::string className, bool isStatic, std::string signature, ForeignMethodFn func) {
-    int symbol = this->env->ensureMethodName(signature);
-    ObjModule* mod = getCheckedModule(this->env, module.c_str());
-    mod->defineForeignMethod(*this->env, className, symbol, isStatic, func);
-}
-
-/**********************************************************
- * FOREIGN INTERFACE 
- *      [CALLING CARDINAL FROM C]
- **********************************************************
-*/
-
-CRD_CODE Function MethodHandler::createCallHandle(const char* signature) {
-    ASSERT(signature != nullptr, "Signature cannot be nullptr.");
-    Handle* handle = this->env->makeHandle(Value(this->env->createFunctionCall(signature)));
-    return Function(this->env, handle);
-}
-
-CRD_CODE bool MethodHandler::hasModule(const char* module) {
-    return getCheckedModule(this->env, module) != nullptr;
-}
-
-CRD_CODE bool MethodHandler::hasVariable(const char* module, const char* name) {
-    ObjModule* moduleObj = getCheckedModule(this->env, module);
-    int variableSlot = moduleObj->getVariableSymbol(name, strlen(name));
-    return variableSlot != -1;
-}
-
-CRD_CODE ExternalValue MethodHandler::getVariable(const char* module, const char* name) {
-    ObjModule* moduleObj = getCheckedModule(this->env, module);
-    int variableSlot = moduleObj->getVariableSymbol(name, strlen(name));
-    ASSERT(variableSlot != -1, "Could not find variable.");
-    return {this->env->makeHandle(moduleObj->getVariable(variableSlot)), this->env};
-}
-
-CRD_CODE double MethodHandler::getSlotNum(int slot) {
-    return this->args->args[slot].asNum();
-}
-
-CRD_CODE bool MethodHandler::getSlotBool(int slot) {
-    return this->args->args[slot].asBool();
-}
-
-CRD_CODE ExternalValue MethodHandler::getSlotValue(int slot) {
-    return {this->env->makeHandle(this->args->args[slot]), this->env};
-}
-
-CRD_CODE void MethodHandler::setReturn(double val) {
-    this->args->args[0] = Value(val);
-}
-
-CRD_CODE void MethodHandler::setReturn(bool val) {
-    this->args->args[0] = Value(val);
-}
-
-CRD_CODE void MethodHandler::setReturn() {
-    this->args->args[0] = Value::Nil();
-}
-
-CRD_CODE void MethodHandler::setReturn(const char* param, int length) {
-    this->args->args[0] = Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, param, length));
-}
-
-CRD_CODE void MethodHandler::setReturn(ExternalValue* param) {
-    this->args->args[0] = param->obj->value;
-}
-
-CRD_CODE ExternalValue MethodHandler::initForeign(int size) {
-    ObjClass* classObj = this->args->args[0].as<ObjClass>();
-    ASSERT(classObj->getNumFields() == -1, "Class must be a foreign class.");
-    ObjForeign* foreign = this->env->create<ObjForeign>(MemoryTag::OBJ_FOREIGN, *this->env, classObj, size);
-    return {this->env->makeHandle(Value(foreign)), this->env};
-}
-
-CRD_CODE void MethodHandler::interpret(const char* sourcePath, const char* source) {
-    this->env->runSource(sourcePath, source);
-}
-
-/**********************************************************
- * CARDINAL VALUE
- **********************************************************
-*/
-
-CRD_CODE void ExternalValue::release() {
-    if (this->obj == nullptr) return;
-    this->env->freeHandle(this->obj);
-    this->obj = nullptr;
-}
-
-CRD_CODE bool ExternalValue::getBool() {
-    return this->obj->value.asBool();
-}
-
-CRD_CODE const char* ExternalValue::getBytes(int* length) {
-    *length = this->obj->value.as<ObjString>()->length();
-    return this->obj->value.as<ObjString>()->value().c_str();
-}
-
-CRD_CODE double ExternalValue::getNum() {
-    return this->obj->value.asNum();
-}
-
-CRD_CODE void* ExternalValue::getForeign() {
-    return this->obj->value.as<ObjForeign>()->getData();
-}
-
-CRD_CODE void ExternalValue::makeList(int size) {
-    this->obj->value = Value(this->env->create<ObjList>(MemoryTag::OBJ_LIST, *this->env, size));
-}
-
-CRD_CODE void ExternalValue::makeMap() {
-    this->obj->value = Value(this->env->create<ObjMap>(MemoryTag::OBJ_MAP, *this->env));
-}
-
-/**********************************************************
- * CARDINAL FUNCTION
- **********************************************************
-*/
-
-CRD_CODE Function::Function(Environment* env, Handle* val) {
-    this->obj = val;
-    this->env = env;
-}
-
-CRD_CODE LangResult Function::call() {
-    ObjFiber* handle = this->obj->value.as<ObjFiber>();
-    LangResult result = this->env->runFiber(handle);
-    if (handle->hasError()) {
-        handle->returnArgument(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, handle->getError())));
-        handle->emptyUpvalues();
-        handle->resetCaller();
-        handle->clearError();
-        handle->setState(FiberState::OTHER);
-    }
-    // handle->numFrames = 1;
-    // CallFrame& frame = handle->frames.emplace_back();
-    handle->getFrame(0).ip = handle->getStack()[0].as<ObjClosure>()->getCode().data();
-    // The first slot always holds the closure.
-    handle->setStackTop(handle->getStack()+1);
-    return result;
-}
-
-CRD_CODE void Function::pushSlot(double param) {
-    this->obj->value.as<ObjFiber>()->pushStack(Value(param));
-}
-
-CRD_CODE void Function::pushSlot(bool param) {
-    this->obj->value.as<ObjFiber>()->pushStack(Value(param));
-}
-
-CRD_CODE void Function::pushSlot() {
-    this->obj->value.as<ObjFiber>()->pushStack(Value::Nil());
-}
-
-CRD_CODE void Function::pushSlot(const char* bytes, int length) {
-    this->obj->value.as<ObjFiber>()->pushStack(Value(this->env->create<ObjString>(MemoryTag::OBJ_STRING, *this->env, bytes, length)));
-}
-
-CRD_CODE void Function::pushSlot(ExternalValue* param) {
-    this->obj->value.as<ObjFiber>()->pushStack(param->obj->value);
-}
-
-CRD_CODE ExternalValue Function::getResult() {
-    Handle* handle = this->env->makeHandle(this->obj->value.as<ObjFiber>()->getStackTop()[0]);
-    return {handle, this->env};
-}
-
-CRD_CODE double Function::getResultNum() {
-    return this->obj->value.as<ObjFiber>()->getStackTop()[0].asNum();
-}
-
-CRD_CODE bool Function::getResultBool() {
-    return this->obj->value.as<ObjFiber>()->getStackTop()[0].asBool();
-}
-} // namespace Cardinal// END FILE "foreign.cpp"
-// BEGIN FILE "garbage.cpp"
-// BEGIN FILE "garbage.h"
-
-namespace Cardinal {
-
-class GarbageCollector {
-public:
-    // Configures the garbage collector with the given [minHeapSize], [heapGrowthPercent], and [initialHeapSize].
-    void configure(ReallocateFn reallocate, u64 minHeapSize, u64 heapGrowthPercent, u64 initialHeapSize, void* userData);
-
-    // Add [obj] to the list of objects managed by the garbage collector.
-    void add(Obj* obj);
-    void addBytes(u64 bytes);
-    void checkCollect(Environment& env);
-    Obj* getFirst() { return this->m_first; }
-
-    void collectGarbage(Environment& env);
-    // Mark [obj] as reachable and still in use. This should only be called
-    // during the sweep phase of a garbage collection.
-    void grayObj(Environment& env, Obj* obj);
-    void freeAll(Environment& env);
-
-private:
-    // Reaches all of the heap-allocated objects in use by [compiler] (and all of
-    // its parents) so that they are not collected by the GC.
-    void markCompiler(Environment& env);
-    // Mark [value] as reachable and still in use. This should only be called
-    // during the sweep phase of a garbage collection.
-    void grayValue(Environment& env, Value value);
-    void grayRootObjects(Environment& env);
-    void whiteOrFreeObjects(Environment& env);
-
-    // Processes every object in the gray stack until all reachable objects have
-    // been marked. After that, all objects are either white (freeable) or black
-    // (in use and fully traversed).
-    void blackenObjects(Environment& env);
-    // Releases all memory owned by [obj], including [obj] itself.
-    void freeObj(Environment& env, Obj* obj);
-
-    void blackenObject(Environment& env, Obj* obj);
-    void blackenUpvalue(Environment& env, ObjUpvalue* upvalue);
-    void blackenString(Environment& env, ObjString* string);
-    void blackenRange(Environment& env, ObjRange* range);
-    void blackenModule(Environment& env, ObjModule* module);
-    void blackenMap(Environment& env, ObjMap* map);
-    void blackenList(Environment& env, ObjList* list);
-    void blackenInstance(Environment& env, ObjInstance* instance);
-    void blackenForeign(Environment& env, ObjForeign* foreign);
-    void blackenFn(Environment& env, ObjFn* fn);
-    void blackenFiber(Environment& env, ObjFiber* fiber);
-    void blackenClosure(Environment& env, ObjClosure* closure);
-    void blackenClass(Environment& env, ObjClass* classObj);
-
-    // The number of bytes that are known to be currently allocated. Includes all
-    // memory that was proven live after the last GC, as well as any new bytes
-    // that were allocated since then. Does *not* include bytes for objects that
-    // were freed since the last GC.
-    u64 m_bytesAllocated = 0;
-
-    // The number of total allocated bytes that will trigger the next GC.
-    u64 m_nextGC;
-
-    // The first object in the linked list of all currently allocated objects.
-    Obj* m_first = nullptr;
-
-    // The "gray" set for the garbage collector. This is the stack of unprocessed
-    // objects while a garbage collection pass is in process.
-    Obj** m_gray;
-    int m_grayCount = 0;
-    int m_grayCapacity = 4;
-
-    // After a collection occurs, the threshold for the next collection is
-    // determined based on the number of bytes remaining in use. This allows us
-    // to shrink its memory usage automatically after reclaiming a large amount
-    // of memory.
-    // This can be used to ensure that the heap does not get too small, which can
-    // in turn lead to a large number of collections afterwards as the heap grows
-    // back to a usable size.
-    // If zero, defaults to 1MB.
-    u64 m_minHeapSize;
-    
-    // We will resize the heap automatically as the number of bytes
-    // remaining in use after a collection changes. This number determines the
-    // amount of additional memory we will use after a collection, as a
-    // percentage of the current heap size.
-    // For example, say that this is 50. After a garbage collection, when there
-    // are 400 bytes of memory still in use, the next collection will be triggered
-    // after a total of 600 bytes are allocated (including the 400 already in
-    // use.)
-    // Setting this to a smaller number wastes less memory, but triggers more
-    // frequent garbage collections.
-    // If zero, defaults to 50.
-    u64 m_heapGrowthPercent;
-};
-} // namespace Cardinal// END FILE "garbage.h"
-
-
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
     #include <iostream>
 #endif
@@ -6615,6 +6455,20 @@ static inline int powerOf2Ceil(int n) {
     n++;
     return n;
 }
+
+// The behavior of realloc() when the size is 0 is implementation defined. It
+// may return a non-NULL pointer which must not be dereferenced but nevertheless
+// should be freed. To prevent that, we avoid calling realloc() with a zero
+// size.
+CRD_CODE extern void* defaultReallocate(void* ptr, unsigned int newSize, void* _) {
+    if (newSize == 0) {
+        free(ptr);
+        return NULL;
+    } 
+    if (ptr == nullptr) return malloc(newSize);
+    return realloc(ptr, newSize);
+}
+
 
 /**********************************************************
  * VALUE
@@ -7325,7 +7179,7 @@ CRD_CODE ObjRange::ObjRange(Environment& env, double from, double to, bool isInc
 */
 
 CRD_CODE Environment::Environment(Configuration& config): m_config(config) {
-    this->m_mem.setReallocateFn(config.reallocateFn);
+    this->m_reallocateFn = config.reallocateFn;
     this->m_gc = this->create<GarbageCollector>(MemoryTag::UNKNOWN);
     this->m_gc->configure(config.reallocateFn, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, config.userData);
     this->m_config.writeFn = config.writeFn ? config.writeFn : defaultWriter;
@@ -7413,7 +7267,7 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
     ObjClosure* closure = this->compileSource(module, source, false, true);
     if (closure == NULL) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
-    ObjFiber* fiber = this->m_mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    ObjFiber* fiber = this->create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
     this->popRoot();  // closure.
     return this->runFiber(fiber);
 }
@@ -7421,7 +7275,7 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
 CRD_CODE ObjClosure* Environment::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
     Value nameValue = Value::Nil();
     if (module != NULL) {
-        nameValue = Value(this->m_mem.create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
+        nameValue = Value(this->create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
         this->pushRoot(nameValue.asObj());
     }
     ObjClosure* closure = this->compileInModule(nameValue, source, isExpression, printErrors);
@@ -7447,7 +7301,7 @@ CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source
     if (fn == NULL) return NULL;
     // Functions are always wrapped in closures.
     this->pushRoot((Obj*)fn);
-    ObjClosure* closure = this->m_mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
+    ObjClosure* closure = this->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
     this->popRoot();  // fn.
     return closure;
 }
@@ -7455,7 +7309,7 @@ CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source
 CRD_CODE ObjModule* Environment::makeModule(Value name) {
     ObjModule* module = this->getModule(name);
     if (module == NULL) {
-        module = this->m_mem.create<ObjModule>(MemoryTag::OBJ_MODULE, *this, name.as<ObjString>()->value());
+        module = this->create<ObjModule>(MemoryTag::OBJ_MODULE, *this, name.as<ObjString>()->value());
         // It's possible for the set below to resize the modules map,
         // and trigger a GC while doing so. When this happens it will collect
         // the module we've just created. Once in the map it is safe.
@@ -7496,11 +7350,11 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
     int method = this->ensureMethodName(std::string_view(signature, signatureLength));
     // Create a little stub function that assumes the arguments are on the stack
     // and calls the method.
-    ObjFn* fn = this->m_mem.create<ObjFn>(MemoryTag::OBJ_FN, *this, nullptr, numParams + 1);
+    ObjFn* fn = this->create<ObjFn>(MemoryTag::OBJ_FN, *this, nullptr, numParams + 1);
     // Wrap the function in a closure and then in a handle. Do this here so it
     // doesn't get collected as we fill it in.
     this->pushRoot((Obj*) fn);
-    ObjClosure* closure = this->m_mem.create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
+    ObjClosure* closure = this->create<ObjClosure>(MemoryTag::OBJ_CLOSURE, *this, fn);
     this->pushRoot((Obj*) closure);
     fn->pushInstruction((u8)Opcode::CALL_0+numParams, 0);
     fn->pushInstruction((u8)(method >> 8) & 0xff, 0);
@@ -7508,7 +7362,7 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
     fn->pushInstruction((u8)Opcode::RETURN, 0);
     fn->pushInstruction((u8)Opcode::END, 0);
     fn->setName(std::string(signature, signatureLength));
-    ObjFiber* fiber = this->m_mem.create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    ObjFiber* fiber = this->create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
     this->popRoot();
     this->popRoot();
     return fiber;
@@ -7569,264 +7423,143 @@ CRD_CODE void Debug::debugPrintStackTrace(ObjFiber* fiber, ErrorFn errorFn) {
     }
 }
 
-CRD_CODE void Debug::dumpObject(Obj* obj) {
+CRD_CODE std::string Debug::dumpObject(Obj* obj) {
     switch (obj->type) {
-        case ObjType::CLASS:
-            std::cout << "[class " << ((ObjClass*)obj)->getName() << " " << obj << "]";
-            break;
-        case ObjType::CLOSURE: std::cout << "[closure " << obj << "]"; break;
-        case ObjType::FIBER: std::cout << "[fiber " << obj << "]"; break;
-        case ObjType::FN: std::cout << "[fn " << obj << "]"; break;
-        case ObjType::FOREIGN: std::cout << "[foreign " << obj << "]"; break;
-        case ObjType::INSTANCE: std::cout << "[instance " << obj << "]"; break;
-        case ObjType::LIST: std::cout << "[list " << obj << "]"; break;
-        case ObjType::MAP: std::cout << "[map " << obj << "]"; break;
-        case ObjType::MODULE: std::cout << "[module " << obj << "]"; break;
-        case ObjType::RANGE: std::cout << "[range " << obj << "]"; break;
-        case ObjType::STRING: std::cout << "\"" << ((ObjString*)obj)->value() << "\""; break;
-        case ObjType::UPVALUE: std::cout << "[upvalue " << obj << "]"; break;
-        default: std::cout << "[unknown object " << static_cast<int>(obj->type) << "]"; break;
+        case ObjType::CLASS: return std::format("[class {} {:p}]", ((ObjClass*)obj)->getName(), static_cast<void*>(obj));
+        case ObjType::CLOSURE: return std::format("[closure {:p}]", static_cast<void*>(obj));
+        case ObjType::FIBER: return std::format("[fiber {:p}]", static_cast<void*>(obj));
+        case ObjType::FN: return std::format("[fn {:p}]", static_cast<void*>(obj));
+        case ObjType::FOREIGN: return std::format("[foreign {:p}]", static_cast<void*>(obj));
+        case ObjType::INSTANCE: return std::format("[instance {:p}]", static_cast<void*>(obj));
+        case ObjType::LIST: return std::format("[list {:p}]", static_cast<void*>(obj));
+        case ObjType::MAP: return std::format("[map {:p}]", static_cast<void*>(obj));
+        case ObjType::MODULE: return std::format("[module {:p}]", static_cast<void*>(obj));
+        case ObjType::RANGE: return std::format("[range {:p}]", static_cast<void*>(obj));
+        case ObjType::STRING: return std::format("\"{}\"", ((ObjString*)obj)->value());
+        case ObjType::UPVALUE: return std::format("[upvalue {:p}]", static_cast<void*>(obj));
+        default: return std::format("[unknown object {}]", static_cast<int>(obj->type));
     }
 }
 
-CRD_CODE void Debug::dumpValue(Value value) {
+CRD_CODE std::string Debug::dumpValue(Value value) {
     switch (value.getType()) {
-        case ValueType::TAG_FALSE:     std::cout << "false"; break;
-        case ValueType::TAG_NIL:      std::cout << "null"; break;
-        case ValueType::TAG_NUM:       std::cout << std::format("{:.14g}", value.asNum()); break;
-        case ValueType::TAG_TRUE:      std::cout << "true"; break;
-        case ValueType::TAG_NAN:       std::cout << "NaN"; break;
-        case ValueType::TAG_OBJ:       Debug::dumpObject(value.asObj()); break;
+        case ValueType::TAG_FALSE:     return "false";
+        case ValueType::TAG_NIL:       return "null";
+        case ValueType::TAG_NUM:       return std::format("{:.14g}", value.asNum());
+        case ValueType::TAG_TRUE:      return "true";
+        case ValueType::TAG_NAN:       return "NaN";
+        case ValueType::TAG_OBJ:       return Debug::dumpObject(value.asObj());
         case ValueType::TAG_UNDEFINED: UNREACHABLE();
         case ValueType::TAG_MASK:      UNREACHABLE();
     }
+    return "";
 }
 
-CRD_CODE int Debug::dumpInstruction(Environment* env, ObjFn* fn, int i, int* lastLine) {
+CRD_CODE std::string Debug::dumpInstruction(Environment* env, ObjFn* fn, int i, int* offset, int* lastLine) {
     int start = i;
     u8* bytecode = fn->getCode().data();
     Opcode code = (Opcode)bytecode[i];
     int line = fn->getLine(i);
+    std::string output;
     if (lastLine == nullptr || *lastLine != line) {
-        std::cout << std::format("{:4d}:", line);
+        output += std::format("{:4d}:", line);
         if (lastLine != nullptr) *lastLine = line;
-    } else std::cout << "     ";
-    std::cout << std::format(" {:04d}  ", i++);
-    #define READ_BYTE() (bytecode[i++])
-    #define READ_SHORT() (i += 2, (bytecode[i - 2] << 8) | bytecode[i - 1])
-    #define BYTE_INSTRUCTION(name)                                               \
-        std::cout << std::format("{:<16} {:5d}\n", name, READ_BYTE());           \
-        break
-    switch (code) {
-        case Opcode::CONSTANT: {
-            int constant = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '", "CONSTANT", constant);
-            Debug::dumpValue(fn->getConstant(constant));
-            std::cout << "'\n";
+    } else output += "     ";
+    output += std::format(" {:04d}  ", i++);
+    auto readByte = [&]() { return bytecode[i++]; };
+    auto readShort = [&]() {
+        i += 2;
+        return (bytecode[i - 2] << 8) | bytecode[i - 1];
+    };
+    std::string name = opcodeInfos[(int)code].name;
+    OpcodeType type = opcodeInfos[(int)code].type;
+    switch (type) {
+        case OpcodeType::SIMPLE: output += name + "\n"; break;
+        case OpcodeType::BYTE_ARG: output += std::format("{:<16} {:5d}\n", name, readByte()); break;
+        case OpcodeType::MODULE_VAR: {
+            int slot = readShort();
+            output += std::format("{:<16} {:5d} '{}'\n", name, slot, fn->getModule()->getVariableName(slot));
             break;
         }
-        case Opcode::NIL:  std::cout << "NULL\n"; break;
-        case Opcode::FALSE: std::cout << "FALSE\n"; break;
-        case Opcode::TRUE:  std::cout << "TRUE\n"; break;
-        case Opcode::LOAD_LOCAL_0: std::cout << "LOAD_LOCAL_0\n"; break;
-        case Opcode::LOAD_LOCAL_1: std::cout << "LOAD_LOCAL_1\n"; break;
-        case Opcode::LOAD_LOCAL_2: std::cout << "LOAD_LOCAL_2\n"; break;
-        case Opcode::LOAD_LOCAL_3: std::cout << "LOAD_LOCAL_3\n"; break;
-        case Opcode::LOAD_LOCAL_4: std::cout << "LOAD_LOCAL_4\n"; break;
-        case Opcode::LOAD_LOCAL_5: std::cout << "LOAD_LOCAL_5\n"; break;
-        case Opcode::LOAD_LOCAL_6: std::cout << "LOAD_LOCAL_6\n"; break;
-        case Opcode::LOAD_LOCAL_7: std::cout << "LOAD_LOCAL_7\n"; break;
-        case Opcode::LOAD_LOCAL_8: std::cout << "LOAD_LOCAL_8\n"; break;
-
-        case Opcode::LOAD_LOCAL: BYTE_INSTRUCTION("LOAD_LOCAL");
-        case Opcode::STORE_LOCAL: BYTE_INSTRUCTION("STORE_LOCAL");
-        case Opcode::LOAD_UPVALUE: BYTE_INSTRUCTION("LOAD_UPVALUE");
-        case Opcode::STORE_UPVALUE: BYTE_INSTRUCTION("STORE_UPVALUE");
-        case Opcode::LOAD_MODULE_VAR: {
-        int slot = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '{}'\n", "LOAD_MODULE_VAR", slot, fn->getModule()->getVariableName(slot));
-            break;
-        }
-        case Opcode::STORE_MODULE_VAR: {
-            int slot = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '{}'\n", "STORE_MODULE_VAR", slot, fn->getModule()->getVariableName(slot));
-            break;
-        }
-        case Opcode::LOAD_FIELD_THIS: BYTE_INSTRUCTION("LOAD_FIELD_THIS");
-        case Opcode::STORE_FIELD_THIS: BYTE_INSTRUCTION("STORE_FIELD_THIS");
-        case Opcode::LOAD_FIELD: BYTE_INSTRUCTION("LOAD_FIELD");
-        case Opcode::STORE_FIELD: BYTE_INSTRUCTION("STORE_FIELD");
-        case Opcode::POP: std::cout << "POP\n"; break;
-        case Opcode::CALL_0:
-        case Opcode::CALL_1:
-        case Opcode::CALL_2:
-        case Opcode::CALL_3:
-        case Opcode::CALL_4:
-        case Opcode::CALL_5:
-        case Opcode::CALL_6:
-        case Opcode::CALL_7:
-        case Opcode::CALL_8:
-        case Opcode::CALL_9:
-        case Opcode::CALL_10:
-        case Opcode::CALL_11:
-        case Opcode::CALL_12:
-        case Opcode::CALL_13:
-        case Opcode::CALL_14:
-        case Opcode::CALL_15:
-        case Opcode::CALL_16: {
+        case OpcodeType::CALL: {
             int numArgs = bytecode[i - 1] - (u8)Opcode::CALL_0;
-            int symbol = READ_SHORT();
-            std::cout << std::format("CALL_{:<11d} {:5d} '{}'\n", numArgs, symbol,
-                env->getMethodName(symbol));
+            int symbol = readShort();
+            output += std::format("{}_{:<11d} {:5d} '{}'\n", name, numArgs, symbol, env->getMethodName(symbol));
             break;
         }
-        case Opcode::SUPER_0:
-        case Opcode::SUPER_1:
-        case Opcode::SUPER_2:
-        case Opcode::SUPER_3:
-        case Opcode::SUPER_4:
-        case Opcode::SUPER_5:
-        case Opcode::SUPER_6:
-        case Opcode::SUPER_7:
-        case Opcode::SUPER_8:
-        case Opcode::SUPER_9:
-        case Opcode::SUPER_10:
-        case Opcode::SUPER_11:
-        case Opcode::SUPER_12:
-        case Opcode::SUPER_13:
-        case Opcode::SUPER_14:
-        case Opcode::SUPER_15:
-        case Opcode::SUPER_16: {
+        case OpcodeType::SUPER: {
             int numArgs = bytecode[i - 1] - (u8)Opcode::SUPER_0;
-            int symbol = READ_SHORT();
-            int superclass = READ_SHORT();
-            std::cout << std::format("SUPER_{:<10d} {:5d} '{}' {:5d}\n", numArgs, symbol,
-                env->getMethodName(symbol), superclass);
+            int symbol = readShort();
+            int superclass = readShort();
+            output += std::format("{}_{:<10d} {:5d} '{}' {:5d}\n", name, numArgs, symbol, env->getMethodName(symbol), superclass);
             break;
         }
-        case Opcode::JUMP: {
-            int offset = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} to {:d}\n", "JUMP", offset, i + offset);
+        case OpcodeType::JUMP: {
+            int offset = readShort();
+            output += std::format("{:<16} {:5d} to {:d}\n", name, offset, (code == Opcode::LOOP ? i - offset : i + offset));
             break;
         }
-        case Opcode::LOOP: {
-            int offset = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} to {:d}\n", "LOOP", offset, i - offset);
-            break;
-        }
-        case Opcode::JUMP_IF: {
-            int offset = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} to {:d}\n", "JUMP_IF", offset, i + offset);
-            break;
-        }
-        case Opcode::AND: {
-            int offset = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} to {:d}\n", "AND", offset, i + offset);
-            break;
-        }
-        case Opcode::OR: {
-            int offset = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} to {:d}\n", "OR", offset, i + offset);
-            break;
-        }
-        case Opcode::CLOSE_UPVALUE: std::cout << "CLOSE_UPVALUE\n"; break;
-        case Opcode::RETURN: std::cout << "RETURN\n"; break;
-        case Opcode::CLOSURE: {
-            int constant = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} ", "CLOSURE", constant);
-            Debug::dumpValue(fn->getConstant(constant));
-            std::cout << " ";
+        case OpcodeType::CLOSURE: {
+            int constant = readShort();
+            output += std::format("{:<16} {:5d} ", name, constant);
+            output += Debug::dumpValue(fn->getConstant(constant));
+            output += " ";
             ObjFn* loadedFn = fn->getConstant(constant).as<ObjFn>();
             for (int j = 0; j < loadedFn->getNumUpvalues(); j++) {
-                int isLocal = READ_BYTE();
-                int index = READ_BYTE();
-                if (j > 0) std::cout << ", ";
-                std::cout << (isLocal ? "local" : "upvalue") << " " << index;
+                int isLocal = readByte();
+                int index = readByte();
+                if (j > 0) output += ", ";
+                output += (isLocal ? "local" : "upvalue") + std::to_string(index);
             }
-            std::cout << "\n";
+            output += "\n";
             break;
         }
-        case Opcode::CONSTRUCT:         std::cout << "CONSTRUCT\n"; break;
-        case Opcode::FOREIGN_CONSTRUCT: std::cout << "FOREIGN_CONSTRUCT\n"; break;
-        case Opcode::CLASS: {
-            int numFields = READ_BYTE();
-            std::cout << std::format("{:<16} {:5d} fields\n", "CLASS", numFields);
+        case OpcodeType::CLASS: output += std::format("{:<16} {:5d} fields\n", name, readByte()); break;
+        case OpcodeType::METHOD: {
+            int symbol = readShort();
+            output += std::format("{:<16} {:5d} '{}'\n", name, symbol, env->getMethodName(symbol));
             break;
         }
-        case Opcode::FOREIGN_CLASS: std::cout << "FOREIGN_CLASS\n"; break;
-        case Opcode::METHOD_INSTANCE: {
-            int symbol = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '{}'\n", "METHOD_INSTANCE", symbol,
-                env->getMethodName(symbol));
+        case OpcodeType::CONSTANT: {
+            int variable = readShort();
+            output += std::format("{:<16} {:5d} '{}'\n", name, variable, Debug::dumpValue(fn->getConstant(variable)));
             break;
         }
-        case Opcode::METHOD_STATIC: {
-            int symbol = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '{}'\n", "METHOD_STATIC", symbol,
-                env->getMethodName(symbol));
-            break;
-        }
-        case Opcode::END_MODULE:
-            std::cout << "END_MODULE\n";
-            break;
-        case Opcode::IMPORT_MODULE: {
-            int name = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '", "IMPORT_MODULE", name);
-            Debug::dumpValue(fn->getConstant(name));
-            std::cout << "'\n";
-            break;
-        }
-        case Opcode::IMPORT_VARIABLE: {
-            int variable = READ_SHORT();
-            std::cout << std::format("{:<16} {:5d} '", "IMPORT_VARIABLE", variable);
-            Debug::dumpValue(fn->getConstant(variable));
-            std::cout << "'\n";
-            break;
-        }
-        case Opcode::END:
-            std::cout << "END\n";
-            break;
-        default:
-            std::cout << std::format("UNKNOWN! [{}]\n", bytecode[i - 1]);
-            break;
+        default: output += std::format("UNKNOWN! [{}]\n", bytecode[i - 1]); break;
     }
     // Return how many bytes this instruction takes, or -1 if it's an END.
-    if (code == Opcode::END) return -1;
-    return i - start;
-    #undef READ_BYTE
-    #undef READ_SHORT
+    if (offset == nullptr) return output;
+    if (code == Opcode::END) *offset = -1;
+    else *offset = i - start;
+    return output;
 }
 
-CRD_CODE void Debug::dumpCode(Environment* env, ObjFn* fn) {
-    std::cout << (fn->getModuleName() == "" ? "<core>" : fn->getModuleName()) << ": " << fn->getName() << std::endl;
+CRD_CODE std::string Debug::dumpCode(Environment* env, ObjFn* fn) {
+    std::string code = std::format("{}: {}\n", fn->getModuleName().empty() ? "<core>" : fn->getModuleName(), fn->getName());
     int i = 0;
     int lastLine = -1;
     for (;;) {
-        int offset = Debug::dumpInstruction(env, fn, i, &lastLine);
+        int offset = -1;
+        code += Debug::dumpInstruction(env, fn, i, &offset, &lastLine);
         if (offset == -1) break;
         i += offset;
     }
-    std::cout << std::endl;
+    return code + "\n";
 }
 
-CRD_CODE void Debug::dumpStack(ObjFiber* fiber) {
-    std::cout << "(fiber " << &fiber << ") ";
-    // for (Value* slot = fiber->stack; slot < fiber->stackTop; slot++) {
-    //     Debug::dumpValue(*slot);
-    //     std::cout << " | ";
-    // }
-    // std::cout << std::endl;
+CRD_CODE std::string Debug::dumpStack(ObjFiber* fiber) {
+    std::string stack = std::format("(fiber {:p}) ", static_cast<void*>(fiber));
     for (int i = 0; i < fiber->getFrameCount(); i++) {
         CallFrame& frame = fiber->getFrame(i);
         ObjFn* fn = frame.closure->getFunction();
-        std::cout << "  (frame " << i << " - " << fn->getName() << ") ";
+        stack += std::format("  (frame {} - {}) ", i, fn->getName());
         Value* end = (i == fiber->getFrameCount() - 1) ? fiber->getStackTop() : fiber->getFrame(i + 1).stackStart;
         for (Value* slot = frame.stackStart; slot < end; slot++) {
-            Debug::dumpValue(*slot);
-            std::cout << " | ";
+            stack += Debug::dumpValue(*slot);
+            stack += " | ";
         }
     }
-    std::cout << std::endl;
+    return stack + "\n";
 }
 } // namespace Cardinal// END FILE "debug.cpp"
 // BEGIN FILE "compiler.cpp"
@@ -8112,7 +7845,10 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
     }
     this->m_obj.setCompiler(this->m_parent);
     #if DEBUG_DUMP_COMPILED_CODE
-        if (this->m_obj.initialised) Debug::dumpCode(&this->m_obj, this->m_fn);
+        if (this->m_obj.isInitialised()) {
+            std::string code = Debug::dumpCode(&this->m_obj, this->m_fn);
+            this->m_obj.getWriteFn()(code);
+        }
     #endif
     return this->m_fn;
 }

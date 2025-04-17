@@ -10,7 +10,7 @@ set(CARDINAL_SOURCES
     ${MAINDIR}/src/cardinal/core/validation.cpp
     ${MAINDIR}/src/cardinal/core/core_source.inc
 
-    ${MAINDIR}/src/cardinal/runtime/default.cpp
+    ${MAINDIR}/src/cardinal/objects/default.cpp
     ${MAINDIR}/src/cardinal/objects/foreign.cpp
     ${MAINDIR}/src/cardinal/objects/garbage.cpp
     ${MAINDIR}/src/cardinal/objects/value.cpp
