@@ -794,7 +794,7 @@ enum class ObjType {
     UPVALUE,
 
     VAL_BOOL,
-    VAL_NULL,
+    VAL_NIL,
     VAL_NUM,
     VAL_OBJ
 };
@@ -3283,7 +3283,7 @@ CRD_CODE primitiveFuncList nullFuncs = {
     nullMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_null() {
-    this->m_env->setClass(this->setupBaseClass("Null", nullFuncs, this->m_empty, this->m_empty), ObjType::VAL_NULL);
+    this->m_env->setClass(this->setupBaseClass("Null", nullFuncs, this->m_empty, this->m_empty), ObjType::VAL_NIL);
 }
 
 /**********************************************************
@@ -5871,7 +5871,7 @@ struct Keyword {
 class Lexer {
 public:
     // The table of reserved words and their associated token types.
-    static const Keyword keywords[];
+    static const Keyword s_keywords[];
 
     Lexer(const char* source, bool printErrors, std::string_view name, ErrorFn error);
 
@@ -6372,7 +6372,7 @@ CRD_CODE void GarbageCollector::blackenObject(Environment& env, Obj* obj) {
         case ObjType::STRING: this->blackenString(env, (ObjString*)obj); break;
         case ObjType::UPVALUE: this->blackenUpvalue(env, (ObjUpvalue*)obj); break;
         case ObjType::VAL_BOOL:
-        case ObjType::VAL_NULL:
+        case ObjType::VAL_NIL:
         case ObjType::VAL_NUM:
         case ObjType::VAL_OBJ:
         default:
@@ -6410,7 +6410,7 @@ CRD_CODE void GarbageCollector::freeObj(Environment& env, Obj* obj) {
         case ObjType::STRING: env.destroy<ObjString>((ObjString*)obj, MemoryTag::OBJ_STRING); break;
         case ObjType::UPVALUE: env.destroy<ObjUpvalue>((ObjUpvalue*)obj, MemoryTag::OBJ_UPVALUE); break;
         case ObjType::VAL_BOOL:
-        case ObjType::VAL_NULL:
+        case ObjType::VAL_NIL:
         case ObjType::VAL_NUM:
         case ObjType::VAL_OBJ:
         default:
@@ -7376,7 +7376,7 @@ CRD_CODE void Environment::setClass(ObjClass* classObj, ObjType type) {
         case ObjType::FN: this->m_fnClass = classObj; break;
         case ObjType::LIST: this->m_listClass = classObj; break;
         case ObjType::MAP: this->m_mapClass = classObj; break;
-        case ObjType::VAL_NULL: this->m_nullClass = classObj; break;
+        case ObjType::VAL_NIL: this->m_nullClass = classObj; break;
         case ObjType::VAL_NUM: this->m_numClass = classObj; break;
         case ObjType::VAL_OBJ: this->m_objectClass = classObj; break;
         case ObjType::RANGE: this->m_rangeClass = classObj; break;

@@ -4,7 +4,7 @@ System.print(a.all {|x| x > 0 }) // expect: true
 System.print([].all {|x| false }) // expect: true
 
 // Returns first falsey value.
-System.print(a.all {|x| x < 2 ? null : false }) // expect: null
+System.print(a.all {|x| x < 2 ? nil : false }) // expect: nil
 
 // Returns last truthy value.
 System.print(a.all {|x| x }) // expect: 3

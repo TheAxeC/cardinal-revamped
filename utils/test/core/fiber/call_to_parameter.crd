@@ -3,5 +3,5 @@ var fiber = Fiber.new {|value|
 }
 
 System.print("before") // expect: before
-fiber.call()           // expect: null
+fiber.call()           // expect: nil
 System.print("after")  // expect: after

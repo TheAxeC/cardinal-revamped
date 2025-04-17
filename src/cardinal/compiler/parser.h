@@ -19,16 +19,11 @@ struct Keyword {
 
 class Lexer {
 public:
-    // The table of reserved words and their associated token types.
-    static const Keyword keywords[];
-
     Lexer(const char* source, bool printErrors, std::string_view name, ErrorFn error);
-
     Token& seePrevious() { return m_previous; }
     Token& seeCurrent() { return m_current; }
     Token& seeNext() { return m_next; }
     bool hadError() { return m_hasError; }
-
     // Outputs a compile or syntax error. This also marks the compilation as having
     // an error, which ensures that the resulting code will be discarded and never
     // run. This means that after calling error(), it's fine to generate whatever
@@ -71,8 +66,9 @@ public:
     void readString();
     // Lex the next token and store it in [parser.next].
     void nextToken();
-
 private:
+    // The table of reserved words and their associated token types.
+    static const Keyword s_KEYWORDS[];
     // The beginning of the currently-being-lexed token in [source].
     const char* m_tokenStart;
     // The current character being lexed in [source].
@@ -111,55 +107,37 @@ private:
     int m_numParens = 0;
 };
 
-/************************************************************************
- * PARSING
- ************************************************************************
-*/
-
 // The parser is responsible for syntactic analysis of the source code. It takes
 // a series of tokens from the lexer and groups them into expressions, statements,
 // and declarations.
 class Parser {
 public:
     Parser(const char* source, bool printErrors, std::string_view name, ErrorFn error);
-
     Token& seePrevious() { return this->m_lexer.seePrevious(); }
     Token& seeCurrent() { return this->m_lexer.seeCurrent(); }
     Token& seeNext() { return this->m_lexer.seeNext(); }
-
     // Advances the parser to the next token.
     void nextToken();
-
     // Returns the type of the current token.
     TokenType peek();
-
     // Returns the type of the upcoming token.
     TokenType peekNext();
-
     // Match with a token type.
     bool match(TokenType expected);
-
     // Consumes the current token if it is of the expected type. Emits an error
     void consume(TokenType expected, std::string_view errorMessage);
-
     // Match with a line token.
     bool matchLine();
-
     // Discards any newlines starting at the current token.
     void ignoreNewlines();
-
     // Consumes the current token. Emits an error if it is not a newline. Then discards any duplicate newlines following it.
     void consumeLine(std::string_view errorMessage);
-
     // Allows a newline to appear before a "." in a method call.
     void allowLineBeforeDot();
-
     // Consumes the current token if it is a literal token. Returns the value of the
     LexValue consumeLiteral(std::string_view message);
-
     // Returns the current line number in the source code.
     int getLine();
-
     // Outputs a compile or syntax error. This also marks the compilation as having
     // an error, which ensures that the resulting code will be discarded and never
     // run. This means that after calling error(), it's fine to generate whatever
@@ -168,7 +146,6 @@ public:
     // after that. That's so that we can try to find as many compilation errors in
     // one pass as possible instead of just bailing at the first one.
     void parseError(std::string_view error);
-
     // Outputs a compile or syntax error. This also marks the compilation as having
     bool hasError();
 private:

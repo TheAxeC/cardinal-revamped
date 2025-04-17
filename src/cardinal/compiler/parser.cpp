@@ -1,5 +1,6 @@
 #include "parser.h"
 
+#include "value.h"
 #include <format>
 #include <cstring>
 
@@ -15,50 +16,6 @@ static bool isDigit(char c) {
     return c >= '0' && c <= '9';
 }
 
-static int encodeNumBytesUTF8(int value) {
-    ASSERT(value >= 0, "Cannot encode a negative value.");
-    if (value <= 0x7f) return 1;
-    if (value <= 0x7ff) return 2;
-    if (value <= 0xffff) return 3;
-    if (value <= 0x10ffff) return 4;
-    return 0;
-}
-
-static int encodeUTF8(int value, u8* bytes) {
-    if (value <= 0x7f) {
-        // Single byte (i.e. fits in ASCII).
-        *bytes = value & 0x7f;
-        return 1;
-    } else if (value <= 0x7ff) {
-        // Two byte sequence: 110xxxxx 10xxxxxx.
-        *bytes = 0xc0 | ((value & 0x7c0) >> 6);
-        bytes++;
-        *bytes = 0x80 | (value & 0x3f);
-        return 2;
-    } else if (value <= 0xffff) {
-        // Three byte sequence: 1110xxxx 10xxxxxx 10xxxxxx.
-        *bytes = 0xe0 | ((value & 0xf000) >> 12);
-        bytes++;
-        *bytes = 0x80 | ((value & 0xfc0) >> 6);
-        bytes++;
-        *bytes = 0x80 | (value & 0x3f);
-        return 3;
-    } else if (value <= 0x10ffff) {
-        // Four byte sequence: 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx.
-        *bytes = 0xf0 | ((value & 0x1c0000) >> 18);
-        bytes++;
-        *bytes = 0x80 | ((value & 0x3f000) >> 12);
-        bytes++;
-        *bytes = 0x80 | ((value & 0xfc0) >> 6);
-        bytes++;
-        *bytes = 0x80 | (value & 0x3f);
-        return 4;
-    }
-    // Invalid Unicode value. See: http://tools.ietf.org/html/rfc3629
-    UNREACHABLE();
-    return 0;
-}
-
 /************************************************************************
  * LEXING
  ************************************************************************
@@ -67,7 +24,7 @@ static int encodeUTF8(int value, u8* bytes) {
 CRD_CODE const int Lexer::s_MAX_INTERPOLATION_NESTING = 8;
 
 // The table of reserved words and their associated token types.
-CRD_CODE const Keyword Lexer::keywords[] = {
+CRD_CODE const Keyword Lexer::s_KEYWORDS[] = {
     {"break", 5, TokenType::BREAK},
     {"continue", 8, TokenType::CONTINUE},
     {"class", 5, TokenType::CLASS},
@@ -82,6 +39,7 @@ CRD_CODE const Keyword Lexer::keywords[] = {
     {"in", 2, TokenType::IN},
     {"is", 2, TokenType::IS},
     {"null", 4, TokenType::NIL},
+    {"nil", 3, TokenType::NIL},
     {"return", 6, TokenType::RETURN},
     {"static", 6, TokenType::STATIC},
     {"super", 5, TokenType::SUPER},
@@ -89,12 +47,11 @@ CRD_CODE const Keyword Lexer::keywords[] = {
     {"true", 4, TokenType::TRUE},
     {"var", 3, TokenType::VAR},
     {"while", 5, TokenType::WHILE},
-    {NULL, 0, TokenType::TOKEN_EOF}  // Sentinel to mark the end of the array.
+    {nullptr, 0, TokenType::TOKEN_EOF}  // Sentinel to mark the end of the array.
 };
 
 CRD_CODE Lexer::Lexer(const char* source, bool printErrors, std::string_view name, ErrorFn error): m_tokenStart(source), m_currentChar(source), m_printErrors(printErrors), m_name(name), m_errorFn(error) {
-    for(int i=0; i<Lexer::s_MAX_INTERPOLATION_NESTING; i++) 
-        this->m_parens[i] = 0;
+    for(int i=0; i<Lexer::s_MAX_INTERPOLATION_NESTING; i++) this->m_parens[i] = 0;
     // Skip the UTF-8 BOM if there is one.
     if (strncmp(source, "\xEF\xBB\xBF", 3) == 0) {
         m_currentChar += 3;
@@ -106,7 +63,7 @@ CRD_CODE void Lexer::printError(int line, std::string_view str) {
     this->m_hasError = true;
     if (!this->m_printErrors) return;
     // Only report errors if there is a ErrorFn to handle them.
-    if (this->m_errorFn == NULL) return;
+    if (this->m_errorFn == nullptr) return;
     this->m_errorFn(LangResult::COMPILE_ERROR, this->m_name.data(), line, str.data());
 }
 
@@ -179,9 +136,9 @@ CRD_CODE int Lexer::readHexDigit() {
 CRD_CODE void Lexer::makeNumber(bool isHex) {
     try {
         if (isHex) {
-            this->m_next.value = LexValue(LexValue::LexType::NUMBER, (double) std::stoll(this->m_tokenStart, NULL, 16));
+            this->m_next.value = LexValue(LexValue::LexType::NUMBER, (double) std::stoll(this->m_tokenStart, nullptr, 16));
         } else {
-            this->m_next.value = LexValue(LexValue::LexType::NUMBER, std::stod(this->m_tokenStart, NULL));
+            this->m_next.value = LexValue(LexValue::LexType::NUMBER, std::stod(this->m_tokenStart, nullptr));
         }
     } catch (const std::out_of_range&) {
         this->lexError(std::format("Number literal was too large ({}).", sizeof(long int)));
@@ -226,10 +183,10 @@ CRD_CODE void Lexer::readName(TokenType type, char firstChar) {
     // Update the type if it's a keyword.
     std::string t = std::string(this->m_tokenStart, this->m_currentChar - this->m_tokenStart);
     size_t length = this->m_currentChar - this->m_tokenStart;
-    for (int i = 0; keywords[i].identifier != NULL; i++) {
-        if (length == keywords[i].length &&
-            memcmp(this->m_tokenStart, keywords[i].identifier, length) == 0) {
-            type = keywords[i].tokenType;
+    for (int i = 0; s_KEYWORDS[i].identifier != nullptr; i++) {
+        if (length == s_KEYWORDS[i].length &&
+            memcmp(this->m_tokenStart, s_KEYWORDS[i].identifier, length) == 0) {
+            type = s_KEYWORDS[i].tokenType;
             break;
         }
     }
@@ -242,7 +199,6 @@ CRD_CODE int Lexer::readHexEscape(int digits, const char* description) {
     for (int i = 0; i < digits; i++) {
         if (this->nextChar(true) == '"' || this->nextChar(true) == '\0') {
             this->lexError(std::format("Incomplete {} escape sequence.", description));
-
             // Don't consume it if it isn't expected. Keeps us from reading past the
             // end of an unterminated string.
             this->m_currentChar--;
@@ -261,10 +217,10 @@ CRD_CODE int Lexer::readHexEscape(int digits, const char* description) {
 CRD_CODE void Lexer::readUnicodeEscape(LexValue::str_type& string, int length) {
     int value = this->readHexEscape(length, "Unicode");
     // Grow the buffer enough for the encoded result.
-    int numBytes = encodeNumBytesUTF8(value);
+    int numBytes = UTF8Coder::encodeNumBytes(value);
     if (numBytes != 0) {
         for(int i = 0; i < numBytes; i++) string.push_back('0');
-        encodeUTF8(value, (u8*) string.data() + string.length() - numBytes);
+        UTF8Coder::encode(value, (u8*) string.data() + string.length() - numBytes);
     }
 }
 
@@ -358,22 +314,12 @@ CRD_CODE void Lexer::readString() {
                 case 'r': string.push_back('\r'); break;
                 case 't': string.push_back('\t'); break;
                 case 'v': string.push_back('\v'); break;
-                case 'u':
-                    this->readUnicodeEscape(string, 4);
-                    break;
-                case 'U':
-                    this->readUnicodeEscape(string, 8);
-                    break;
-                case 'x':
-                    string.push_back((u8)this->readHexEscape(2, "byte"));
-                    break;
-                default:
-                    this->lexError(std::format("Invalid escape character '{}'.", *(this->m_currentChar - 1)));
-                    break;
+                case 'u': this->readUnicodeEscape(string, 4); break;
+                case 'U': this->readUnicodeEscape(string, 8); break;
+                case 'x': string.push_back((u8)this->readHexEscape(2, "byte")); break;
+                default: this->lexError(std::format("Invalid escape character '{}'.", *(this->m_currentChar - 1))); break;
             }
-        } else {
-            string.push_back(c);
-        }
+        } else { string.push_back(c); }
     }
     this->m_next.value = LexValue(LexValue::LexType::STRING, string);
     this->makeToken(type);
@@ -431,18 +377,10 @@ CRD_CODE void Lexer::nextToken() {
             case '-': this->makeToken(TokenType::MINUS); return;
             case '~': this->makeToken(TokenType::TILDE); return;
             case '?': this->makeToken(TokenType::QUESTION); return;
-            case '|':
-                this->twoCharToken('|', TokenType::PIPEPIPE, TokenType::PIPE);
-                return;
-            case '&':
-                this->twoCharToken('&', TokenType::AMPAMP, TokenType::AMP);
-                return;
-            case '=':
-                this->twoCharToken('=', TokenType::EQEQ, TokenType::EQ);
-                return;
-            case '!':
-                this->twoCharToken('=', TokenType::BANGEQ, TokenType::BANG);
-                return;
+            case '|': this->twoCharToken('|', TokenType::PIPEPIPE, TokenType::PIPE); return;
+            case '&': this->twoCharToken('&', TokenType::AMPAMP, TokenType::AMP); return;
+            case '=': this->twoCharToken('=', TokenType::EQEQ, TokenType::EQ); return;
+            case '!': this->twoCharToken('=', TokenType::BANGEQ, TokenType::BANG); return;
             case '.':
                 if (this->matchChar('.')) {
                     this->twoCharToken('.', TokenType::DOTDOTDOT, TokenType::DOTDOT);
@@ -465,7 +403,6 @@ CRD_CODE void Lexer::nextToken() {
                 if (this->matchChar('<')) this->makeToken(TokenType::LTLT);
                 else this->twoCharToken('=', TokenType::LTEQ, TokenType::LT);
                 return;
-
             case '>':
                 if (this->matchChar('>')) this->makeToken(TokenType::GTGT);
                 else this->twoCharToken('=', TokenType::GTEQ, TokenType::GT);
@@ -475,9 +412,7 @@ CRD_CODE void Lexer::nextToken() {
             case '\r':
             case '\t':
                 // Skip forward until we run out of whitespace.
-                while (this->nextChar(true) == ' ' ||
-                       this->nextChar(true) == '\r' ||
-                       this->nextChar(true) == '\t') {
+                while (this->nextChar(true) == ' ' || this->nextChar(true) == '\r' || this->nextChar(true) == '\t') {
                     this->nextChar();
                 }
                 break;
@@ -600,8 +535,7 @@ CRD_CODE bool Parser::hasError() {
 
 CRD_CODE void Parser::parseError(std::string_view error) {
     Token* token = &this->m_lexer.seePrevious();
-    // If the parse error was caused by an error token, the lexer has already
-    // reported it.
+    // If the parse error was caused by an error token, the lexer has already reported it.
     if (token->type == TokenType::ERROR) return;
     if (token->type == TokenType::LINE) 
         this->m_lexer.printError(token->line, std::string("Error at newline: ").append(error));

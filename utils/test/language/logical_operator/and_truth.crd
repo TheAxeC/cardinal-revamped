@@ -1,6 +1,6 @@
-// False and null are false.
+// False and nil are false.
 System.print(false && "bad") // expect: false
-System.print(null && "bad") // expect: null
+System.print(nil && "bad") // expect: nil
 
 // Everything else is true.
 System.print(true && "ok") // expect: ok

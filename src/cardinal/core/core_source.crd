@@ -1,7 +1,7 @@
 class Bool {}
 class Fiber {}
 class Fn {}
-class Null {}
+class Nil {}
 class Num {}
 
 class Sequence {

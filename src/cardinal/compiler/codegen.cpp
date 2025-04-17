@@ -10,9 +10,7 @@
 namespace Cardinal {
 
 CRD_CODE const int CodeGenerator::s_MAX_LOCALS = 256;
-
 CRD_CODE const int CodeGenerator::s_MAX_VARIABLE_NAME = 64;
-
 CRD_CODE const int CodeGenerator::s_MAX_CONSTANTS = (1 << 16);;
 
 CRD_CODE CodeGenerator::CodeGenerator(Environment& obj, Parser& parser, bool isMethod, CodeGenerator* parent) : m_obj(obj), m_parser(parser) {
@@ -116,7 +114,6 @@ CRD_CODE void CodeGenerator::patchJump(int offset) {
     // -2 to adjust for the bytecode for the jump offset itself.
     int jump = this->m_fn->getCodeCount() - offset - 2;
     if (jump > CodeGenerator::s_MAX_JUMP) this->m_parser.parseError("Too much code to jump over.");
-
     this->m_fn->setByte(offset, (jump >> 8) & 0xff);
     this->m_fn->setByte(offset + 1, jump & 0xff);
 }
@@ -166,7 +163,6 @@ CRD_CODE int CodeGenerator::addConstant(Value constant) {
         this->m_constants->set(constant, Value((double) (this->m_fn->getConstantCount() - 1)));
     }
     else this->m_parser.parseError(std::format("A function may only contain {} unique constants.", CodeGenerator::s_MAX_CONSTANTS));
-
     return this->m_fn->getConstantCount() - 1;
 }
 
@@ -195,9 +191,7 @@ CRD_CODE int CodeGenerator::declareVariable(Token* token) {
     if (this->m_scopeDepth == -1) {
         int line = -1;
         int symbol = this->m_module->defineVariable(this->m_obj, token->start, token->length, Value::Nil(), &line);
-        if (symbol == -1) {
-            this->m_parser.parseError("Module variable is already defined.");
-        }
+        if (symbol == -1) this->m_parser.parseError("Module variable is already defined.");
         else if (symbol == -2) this->m_parser.parseError("Too many module variables defined.");
         else if (symbol == -3) this->m_parser.parseError(std::format("Variable '{}' referenced before this definition (first use at line {}).", std::string_view(token->start, token->length), line));
         return symbol;
@@ -208,8 +202,7 @@ CRD_CODE int CodeGenerator::declareVariable(Token* token) {
         Local* local = &this->m_locals[i];
         // Once we escape this scope and hit an outer one, we can stop.
         if (local->depth < this->m_scopeDepth) break;
-        if (local->length == token->length &&
-            memcmp(local->name, token->start, token->length) == 0) {
+        if (local->length == token->length && memcmp(local->name, token->start, token->length) == 0) {
             this->m_parser.parseError("Variable is already declared in this scope.");
             return i;
         }
@@ -240,7 +233,6 @@ CRD_CODE void CodeGenerator::pushScope() {
     this->m_scopeDepth++;
 }
 
-
 CRD_CODE void CodeGenerator::loadCoreVariable(const char* name) {
     int symbol = this->m_module->getVariableSymbol(name, strlen(name));
     ASSERT(symbol != -1, "Should have already defined core name.");
@@ -256,8 +248,7 @@ CRD_CODE int CodeGenerator::resolveLocal(const char* name, int length) {
     // Look it up in the local scopes. Look in reverse order so that the most
     // nested variable is found first and shadows outer ones.
     for (int i = this->m_numLocals - 1; i >= 0; i--) {
-        if (this->m_locals[i].length == length &&
-            memcmp(name, this->m_locals[i].name, length) == 0) {
+        if (this->m_locals[i].length == length && memcmp(name, this->m_locals[i].name, length) == 0) {
             return i;
         }
     }
@@ -343,7 +334,7 @@ CRD_CODE Variable::Variable(CodeGenerator& comp, const char* name, int length): 
     this->m_scope = Scope::LOCAL;
     this->m_index = comp.resolveLocal(name, length);
     if (this->m_index != -1) return;
-    // Tt's not a local, so guess that it's an upvalue.
+    // it's not a local, so guess that it's an upvalue.
     this->m_scope = Scope::UPVALUE;
     this->m_index = comp.findUpvalue(name, length);
 }

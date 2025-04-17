@@ -3,4 +3,4 @@ class Foo {
   bar {}
 }
 
-System.print(Foo.new().bar) // expect: null
+System.print(Foo.new().bar) // expect: nil

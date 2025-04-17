@@ -7,7 +7,7 @@ import "./module"
 // expect: Map
 // expect: MapKeySequence
 // expect: MapValueSequence
-// expect: Null
+// expect: Nil
 // expect: Num
 // expect: Object
 // expect: Range

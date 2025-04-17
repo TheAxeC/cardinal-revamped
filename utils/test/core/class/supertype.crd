@@ -12,4 +12,4 @@ System.print(Bar.supertype == Foo) // expect: true
 System.print(Baz.supertype == Bar) // expect: true
 
 // Object has no supertype.
-System.print(Object.supertype) // expect: null
+System.print(Object.supertype) // expect: nil

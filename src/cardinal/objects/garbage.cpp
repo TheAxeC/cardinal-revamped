@@ -10,14 +10,13 @@
 namespace Cardinal {
 
 CRD_CODE void GarbageCollector::configure(ReallocateFn reallocate, u64 minHeapSize, u64 heapGrowthPercent, u64 initialHeapSize, void* userData) {
-    this->m_gray = (Obj**)reallocate(NULL, this->m_grayCapacity * sizeof(Obj*), userData);
+    this->m_gray = (Obj**)reallocate(nullptr, this->m_grayCapacity * sizeof(Obj*), userData);
     this->m_minHeapSize = minHeapSize;
     this->m_heapGrowthPercent = heapGrowthPercent;
     this->m_nextGC = initialHeapSize;
 }
 
 CRD_CODE void GarbageCollector::add(Obj* obj) {
-    // Add the object to the list of all objects.
     obj->next = this->m_first;
     this->m_first = obj;
 }
@@ -37,7 +36,6 @@ CRD_CODE void GarbageCollector::freeAll(Environment& env) {
         this->freeObj(env, obj);
         obj = next;
     }
-    // Free up the GC gray set.
     env.m_config.reallocateFn(this->m_gray, 0, env.m_config.userData);
 }
 
@@ -129,9 +127,7 @@ CRD_CODE void GarbageCollector::grayObj(Environment& env, Obj* obj) {
     // more marks later.
     if (this->m_grayCount >= this->m_grayCapacity) {
         this->m_grayCapacity = this->m_grayCount * 2;
-        this->m_gray = (Obj**)env.m_config.reallocateFn(this->m_gray,
-                                                this->m_grayCapacity * sizeof(Obj*),
-                                                env.m_config.userData);
+        this->m_gray = (Obj**)env.m_config.reallocateFn(this->m_gray, this->m_grayCapacity * sizeof(Obj*), env.m_config.userData);
     }
     this->m_gray[this->m_grayCount++] = obj;
 }
@@ -148,9 +144,7 @@ CRD_CODE void GarbageCollector::blackenClass(Environment& env, ObjClass* classOb
     this->grayObj(env, (Obj*)classObj->m_superclass);
     // Method function objects.
     for (auto& method : classObj->m_methods) {
-        if (method.type == MethodType::BLOCK) {
-            this->grayObj(env, (Obj*)method.as.closure);
-        }
+        if (method.type == MethodType::BLOCK) this->grayObj(env, (Obj*)method.as.closure);
     }
     this->m_bytesAllocated += sizeof(ObjClass);
 }
@@ -244,7 +238,7 @@ CRD_CODE void GarbageCollector::blackenObject(Environment& env, Obj* obj) {
         case ObjType::STRING: this->blackenString(env, (ObjString*)obj); break;
         case ObjType::UPVALUE: this->blackenUpvalue(env, (ObjUpvalue*)obj); break;
         case ObjType::VAL_BOOL:
-        case ObjType::VAL_NULL:
+        case ObjType::VAL_NIL:
         case ObjType::VAL_NUM:
         case ObjType::VAL_OBJ:
         default:
@@ -282,7 +276,7 @@ CRD_CODE void GarbageCollector::freeObj(Environment& env, Obj* obj) {
         case ObjType::STRING: env.destroy<ObjString>((ObjString*)obj, MemoryTag::OBJ_STRING); break;
         case ObjType::UPVALUE: env.destroy<ObjUpvalue>((ObjUpvalue*)obj, MemoryTag::OBJ_UPVALUE); break;
         case ObjType::VAL_BOOL:
-        case ObjType::VAL_NULL:
+        case ObjType::VAL_NIL:
         case ObjType::VAL_NUM:
         case ObjType::VAL_OBJ:
         default:
@@ -298,7 +292,7 @@ CRD_CODE void GarbageCollector::markCompiler(Environment& env) {
         this->grayObj(env, (Obj*)compiler->m_fn);
         this->grayObj(env, (Obj*)compiler->m_constants);
         compiler = compiler->m_parent;
-    } while (compiler != NULL);
+    } while (compiler != nullptr);
 }
 
 } // namespace Cardinal

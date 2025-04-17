@@ -5,5 +5,5 @@ var fiber = Fiber.new {
 }
 
 fiber.call()     // expect: called
-fiber.transfer() // expect: null
+fiber.transfer() // expect: nil
                  // expect: transferred

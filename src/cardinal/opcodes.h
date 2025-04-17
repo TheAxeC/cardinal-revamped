@@ -151,7 +151,7 @@ enum class Opcode {
     // identifying the foreign method. Otherwise, it will be a function or
     // closure.
     METHOD_STATIC,
-    // This is executed at the end of the module's body. Pushes NULL onto the stack
+    // This is executed at the end of the module's body. Pushes NIL onto the stack
     // as the "return value" of the import statement and stores the module as the
     // most recently imported one.
     END_MODULE,
@@ -209,7 +209,7 @@ struct OpcodeInfo {
 // enum in the header.
 constexpr OpcodeInfo opcodeInfos[] = {
     {Opcode::CONSTANT, 1, 2, "CONSTANT", OpcodeType::CONSTANT},
-    {Opcode::NIL, 1, 0, "NULL", OpcodeType::SIMPLE},
+    {Opcode::NIL, 1, 0, "NIL", OpcodeType::SIMPLE},
     {Opcode::FALSE, 1, 0, "FALSE", OpcodeType::SIMPLE},
     {Opcode::TRUE, 1, 0, "TRUE", OpcodeType::SIMPLE},
     {Opcode::LOAD_LOCAL_0, 1, 0, "LOAD_LOCAL_0", OpcodeType::SIMPLE},

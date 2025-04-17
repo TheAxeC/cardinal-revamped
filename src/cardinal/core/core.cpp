@@ -22,7 +22,7 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Environment* env): m_env(env) {
     this->m_env->addModule(Value::Nil(), this->m_coreModule);
     this->setupClassDiagram(this->m_coreModule);
     // The rest of the classes can now be defined normally.
-    this->m_env->runSource(NULL, coreModuleSource);
+    this->m_env->runSource(nullptr, coreModuleSource);
     this->initialize_core_bool();
     this->initialize_core_fiber();
     this->initialize_core_fn();
@@ -39,7 +39,7 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Environment* env): m_env(env) {
     // before stringClass was stored in the VM. Some of them *must* be created
     // first -- the ObjClass for string itself has a reference to the ObjString
     // for its name.
-    // These all currently have a NULL classObj pointer, so go back and assign
+    // These all currently have a nullptr classObj pointer, so go back and assign
     // them now that the string class is known.
 
     for (Obj* obj = this->m_env->getFirstObject(); obj != nullptr; obj = obj->next) {
@@ -93,7 +93,7 @@ CRD_CODE primitiveMap classMethods[] = {
          ObjClass* classObj = args[0].as<ObjClass>();
 
          // Object has no superclass.
-         if (classObj->getSuperclass() == NULL) return Value::Nil();
+         if (classObj->getSuperclass() == nullptr) return Value::Nil();
 
          return Value(classObj->getSuperclass());
      }},
@@ -226,7 +226,7 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
         // which is why this check is gated on `isCall`. This way, after resuming a
         // suspended fiber, it will run and then return to the fiber that called it
         // and so on.
-        if (fiber->getCaller() != NULL) return vm->setError("Fiber has already been called.");
+        if (fiber->getCaller() != nullptr) return vm->setError("Fiber has already been called.");
         if (fiber->getState() == FiberState::ROOT) return vm->setError("Cannot call root fiber.");
         // Remember who ran it.
         fiber->setCaller(vm->fiber);
@@ -288,7 +288,7 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
         // Unhook this fiber from the one that called it.
         current->resetCaller();
         current->setState(FiberState::OTHER);
-        if (meth->fiber != NULL) {
+        if (meth->fiber != nullptr) {
             // Make the caller's run method return null.
             meth->fiber->returnValue(Value::Nil());
         }
@@ -301,7 +301,7 @@ CRD_CODE primitiveMap fiberMetaMethods[] = {
         // Unhook this fiber from the one that called it.
         current->resetCaller();
         current->setState(FiberState::OTHER);
-        if (meth->fiber != NULL) {
+        if (meth->fiber != nullptr) {
             // Make the caller's run method return the argument passed to yield.
             meth->fiber->returnValue(args[1]);
             // When the yielding fiber resumes, we'll store the result of the yield
@@ -661,7 +661,7 @@ CRD_CODE void CoreFunctionality::initialize_core_map() {
 }
 
 /**********************************************************
- * NULL
+ * Nil
  **********************************************************
 */
 
@@ -670,7 +670,7 @@ CRD_CODE primitiveMap nullMethods[] = {
         return (Value::True());
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "null"));
+        return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "nil"));
     }}};
 
 CRD_CODE primitiveFuncList nullFuncs = {
@@ -678,7 +678,7 @@ CRD_CODE primitiveFuncList nullFuncs = {
     nullMethods};
 
 CRD_CODE void CoreFunctionality::initialize_core_null() {
-    this->m_env->setClass(this->setupBaseClass("Null", nullFuncs, this->m_empty, this->m_empty), ObjType::VAL_NULL);
+    this->m_env->setClass(this->setupBaseClass("Nil", nullFuncs, this->m_empty, this->m_empty), ObjType::VAL_NIL);
 }
 
 /**********************************************************
@@ -1163,7 +1163,7 @@ CRD_CODE primitiveMap systemMeta[] = {
         return Value::Nil();
     }},
     {"writeString_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (meth->writeFn != NULL) meth->writeFn(args[1].as<ObjString>()->value());
+        if (meth->writeFn != nullptr) meth->writeFn(args[1].as<ObjString>()->value());
         return (args[1]);
     }}};
 

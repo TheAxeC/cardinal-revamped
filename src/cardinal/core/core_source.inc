@@ -3,7 +3,7 @@ static const char* coreModuleSource =
 "class Bool {}\n"
 "class Fiber {}\n"
 "class Fn {}\n"
-"class Null {}\n"
+"class Nil {}\n"
 "class Num {}\n"
 "\n"
 "class Sequence {\n"

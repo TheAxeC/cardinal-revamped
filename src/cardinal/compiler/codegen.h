@@ -48,21 +48,17 @@ struct ClassInfo {
     bool inStatic;
     // The signature of the method being compiled.
     Signature* signature;
-
 };
 
 class CodeGenerator {
     friend class GarbageCollector;
 public:
     CodeGenerator(Environment& obj, Parser& parser, bool isMethod, CodeGenerator* parent);
-
     void setFunction(ObjFn* fn);
-
     // Finishes [compiler], which is compiling a function, method, or chunk of top
     // level code. If there is a parent compiler, then this emits code in the
     // parent compiler to load the resulting function.
     ObjFn* finalizeCompilation(const char* debugName, int length);
-
     int emitByte(int byte);
     // Emits one bytecode instruction.
     void emitOp(Opcode instruction);
@@ -95,12 +91,9 @@ public:
     int addConstant(Value constant);
     // Pop [popped] slots from the stack.
     void popSlots(int popped);
-    
     // Get the depth of the current scope.
     int getScopeDepth() const { return this->m_scopeDepth; }
-
     int getNumLocals() const { return this->m_numLocals; }
-
     // Loads the receiver of the currently enclosing method. Correctly handles
     // functions defined inside methods.
     void loadThis();
@@ -134,7 +127,7 @@ public:
     // Returns the number of local variables that were eliminated.
     int discardLocals(int depth);
     // Declares a variable in the current scope whose name is the given token.
-    // If [token] is `NULL`, uses the previously consumed token. Returns its symbol.
+    // If [token] is `nullptr`, uses the previously consumed token. Returns its symbol.
     int declareVariable(Token* token);
     // Parses a name token and declares a variable in the current scope with that
     // name. Returns its slot.
@@ -147,29 +140,17 @@ public:
     // in that scope. This should only be called in a statement context where no
     // temporaries are still on the stack.
     void popScope();
-
     void updateForeignClass(int numFieldsInstruction, u8 cnt);
-
     void setArity(int arity) { this->m_fn->setArity(arity); }
-
     ObjModule* getModule() const { return this->m_module; }
-
     void setModule(ObjModule* module) { this->m_module = module; }
-
     CodeGenerator* getEnclosingClassCompiler();
-
     u32 ensureMethodName(std::string_view name) { return this->m_obj.ensureMethodName(name); }
-
     bool insideMethod(ClassInfo* info) { return this->m_parent != nullptr && this->m_parent->m_enclosingClass == info; }
-
     Signature* getEnclosingClassSignature() { return this->m_enclosingClass->signature; }
-
     ClassInfo* getEnclosingClass() { return this->m_enclosingClass; }
-
     void setEnclosingClass(ClassInfo* info) { this->m_enclosingClass = info; }
-
     int getCodeSize() const { return this->m_fn->getCodeCount(); }
-
     // The maximum number of local (i.e. not module level) variables that can be
     // declared in a single function, method, or chunk of top level code. This is
     // the maximum number of variables in scope at one time, and spans block scopes.
@@ -180,14 +161,11 @@ public:
 private:
     Environment& m_obj;
     Parser& m_parser;
-
     ObjModule* m_module;
-
     // The function being compiled.
     ObjFn* m_fn = nullptr;
     // The constants for the function being compiled.
     ObjMap* m_constants = nullptr;
-
     // The current number of slots (locals and temporaries) in use.
     //
     // We use this and maxSlots to track the maximum number of additional slots
@@ -199,11 +177,9 @@ private:
     // are already pushed onto the stack by the caller and tracked there, we
     // don't need to double count them here.
     int m_numSlots = 1;
-
     // The maximum length of an identifier. The only real reason for this limitation
     // is so that error messages mentioning variables can be stack allocated.
     static const int s_MAX_VARIABLE_NAME;
-    
     // If this is a compiler for a method, keeps track of the class enclosing it.
     ClassInfo* m_enclosingClass = nullptr;
     CodeGenerator* m_parent = nullptr;
@@ -214,21 +190,17 @@ private:
     Local m_locals[256];
     // The number of local variables currently in scope.
     int m_numLocals = 1;
-    
     // The current level of block scope nesting, where zero is no nesting. A -1
     // here means top-level code is being compiled and there is no block scope
     // in effect at all. Any variables declared will be module-level.
     int m_scopeDepth;
-
     // The upvalues that this function has captured from outer scopes. The count
     // of them is stored in [numUpvalues].
     CompilerUpvalue m_upvalues[CodeGenerator::s_MAX_UPVALUES];
-
     // The maximum number of distinct constants that a function can contain. This
     // value is explicit in the bytecode since `CODE_CONSTANT` only takes a single
     // two-byte argument.
     static const int s_MAX_CONSTANTS;;
-
     // The maximum distance a CODE_JUMP or CODE_JUMP_IF instruction can move the
     // instruction pointer.
     static const int s_MAX_JUMP = (1 << 16);
@@ -262,11 +234,8 @@ struct Variable {
     // Returns the variable either in module scope, local scope, or the enclosing
     // function's upvalue list. Returns a variable with index -1 if not found.
     static Variable resolveName(CodeGenerator& comp, const char* name, int length);
-    
     int getIndex() const { return m_index; }
-
     void setIndex(int index) { this->m_index = index; }
-
     void setScope(Scope scope) { this->m_scope = scope; }
 private:
     // The stack slot, upvalue slot, or module symbol defining the variable.

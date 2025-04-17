@@ -134,7 +134,7 @@ enum class ObjType {
     UPVALUE,
 
     VAL_BOOL,
-    VAL_NULL,
+    VAL_NIL,
     VAL_NUM,
     VAL_OBJ
 };
@@ -294,7 +294,6 @@ public:
     ObjString(Environment& env, const char* text, size_t length);
     ObjString(Environment& env, std::string text);
     ObjString(Environment& env, size_t length);
-
     std::string& value() { return this->m_value; }
     int length() const { return this->m_value.length(); }
     static u32 hashString(std::string_view val);
@@ -381,7 +380,7 @@ class ObjModule: public Obj {
 public:
     ObjModule(Environment& env, std::string name);
     // Adds a new top-level variable named [name] to [module], and optionally
-    // populates line with the line of the implicit first use (line can be NULL).
+    // populates line with the line of the implicit first use (line can be nullptr).
     // Returns the symbol for the new variable, -1 if a variable with the given name
     // is already defined, or -2 if there are too many variables defined.
     // Returns -3 if this is a top-level lowercase variable (localname) that was
@@ -549,7 +548,7 @@ enum class FiberState {
     // The fiber was directly invoked by `runInterpreter()`. This means it's the
     // initial fiber used by a call to running the VM.
     ROOT,
-    // The fiber is invoked some other way. If [caller] is `NULL` then the fiber
+    // The fiber is invoked some other way. If [caller] is `nullptr` then the fiber
     // was invoked using `call()`. If [numFrames] is zero, then the fiber has
     // finished running and is done. If [numFrames] is one and that frame's `ip`
     // points to the first byte of code, the fiber has not been started yet.
@@ -639,7 +638,7 @@ private:
     // upvalue closest to the top of the stack, and then the list works downwards.
     ObjUpvalue* m_openUpvalues;
     // The fiber that ran this one. If this fiber is yielded, control will resume
-    // to this one. May be `NULL`.
+    // to this one. May be `nullptr`.
     ObjFiber* m_caller;
     // If the fiber failed because of a runtime error, this will contain the
     // error object. Otherwise, it will be null.
@@ -833,7 +832,7 @@ public:
     Value getElementValue(u32 index);
     // Clears all entries from [map].
     void clear();
-    // Removes [key] from [map], if present. Returns the value for the key if found or `NULL_VAL` otherwise.
+    // Removes [key] from [map], if present. Returns the value for the key if found or `NIL_VAL` otherwise.
     Value removeKey(Value key);
 private:
     std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
@@ -960,23 +959,18 @@ public:
     LangResult runSource(const char* module, const char* source);
     // Compile [source] in the context of [module] and wrap in a fiber that can
     // execute it.
-    // Returns NULL if a compile error occurred.
+    // Returns nullptr if a compile error occurred.
     ObjClosure* compileSource(const char* module, const char* source, bool isExpression, bool printErrors);
 
     LangResult runFiber(ObjFiber* fiber);
 
     // Compile [source] in the context of [module] and wrap in a fiber that can execute it.
-    // Returns NULL if a compile error occurred.
+    // Returns nullptr if a compile error occurred.
     ObjClosure* compileInModule(Value name, const char* source, bool isExpression, bool printErrors);
-
     ObjFiber* createFunctionCall(const char* signature);
-
     void collectGarbage();
-
     Obj* getFirstObject();
-
     void setClass(ObjClass* cls, ObjType type);
-
     inline bool isInitialised() { return this->m_initialised; }
 
     inline ObjClass* getBaseClass(ObjType type) {
@@ -992,7 +986,6 @@ public:
         }
         return nullptr;
     }
-
     // Returns the class of [value].
     // Defined here instead of in value.h because it's critical that this be
     // inlined. That means it must be defined in the header, but the value.h
@@ -1012,54 +1005,42 @@ public:
                 UNREACHABLE();
         }
         UNREACHABLE();
-        return NULL;
+        return nullptr;
     }
-
     void* getUserData() { return this->m_config.userData; }
     ErrorFn getErrorFn() { return this->m_config.errorFn; }
     ReallocateFn getReallocateFn() { return this->m_config.reallocateFn; }
     WriteFn getWriteFn() { return this->m_config.writeFn; }
-
     bool isBuiltin(ObjClass* cls) {
         return cls == this->m_boolClass || cls == this->m_classClass || cls == this->m_fiberClass ||
                cls == this->m_fnClass || cls == this->m_listClass || cls == this->m_mapClass ||
                cls == this->m_nullClass || cls == this->m_numClass || cls == this->m_stringClass ||
                cls == this->m_rangeClass;
     }
-
 private:
     ObjModule* makeModule(Value name);
-
     // Memory management data:
     GarbageCollector* m_gc;
     ReallocateFn m_reallocateFn;
-
     std::vector<ObjFiber*> m_fibers;
-
     // Config of the Virtual Machine
     Configuration m_config;
     bool m_allocModuleLoader = false;
-
     bool m_initialised = false;
-
-    // Pointer to the first node in the linked list of active handles or NULL if
+    // Pointer to the first node in the linked list of active handles or nullptr if
     // there are none.
     Handle* m_handles = nullptr;
-
     // The compiler that is currently compiling code. This is used so that heap
     // allocated objects used by the compiler can be found if a GC is kicked off
     // in the middle of a compile.
     CodeGenerator* m_compiler = nullptr;
-
     // There is a single global symbol table for all method names on all classes.
     // Method calls are dispatched directly by index in this table.
     std::vector<std::string> m_methodNames;
-    
     // The loaded modules. Each key is an ObjString (except for the main module,
     // whose key is null) for the module's name and the value is the ObjModule
     // for the module.
     ObjMap* m_modules = nullptr;
-
     ObjClass* m_boolClass;
     ObjClass* m_classClass;
     ObjClass* m_fiberClass;
@@ -1071,7 +1052,6 @@ private:
     ObjClass* m_objectClass;
     ObjClass* m_rangeClass;
     ObjClass* m_stringClass;
-
     // The maximum number of temporary objects that can be made visible to the GC
     // at one time.
     static const int s_MAX_TEMP_ROOTS = 8;
@@ -1082,7 +1062,6 @@ private:
     // recently pushed object can be released.
     Obj* m_tempRoots[Environment::s_MAX_TEMP_ROOTS];
     int m_numTempRoots = 0;
-
 };
 
 class PrimitiveInterface {
@@ -1095,7 +1074,6 @@ public:
     }
     bool hasError() { return this->status; }
     ObjClass* getClass(Value val) { return this->env->getClass(val); }
-
     Environment* env = nullptr;
     ObjFiber* fiber = nullptr;
     WriteFn writeFn = nullptr;

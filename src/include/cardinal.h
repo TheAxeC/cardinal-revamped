@@ -329,8 +329,7 @@ namespace Cardinal {
 
     class VirtualMachine {
     public:
-        VirtualMachine();
-        VirtualMachine(Configuration config);
+        VirtualMachine(Configuration config = Configuration());
         ~VirtualMachine();
 
         static int getVersion();

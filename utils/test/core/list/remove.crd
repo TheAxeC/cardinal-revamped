@@ -14,5 +14,5 @@ System.print(c) // expect: [1, 2]
 System.print([3, 4, 5].remove(4)) // expect: 4
 System.print([3, 4, 5].remove(5)) // expect: 5
 
-// Return null when not found
-System.print([1, 2, 3].remove(8)) // expect: null
+// Return nil when not found
+System.print([1, 2, 3].remove(8)) // expect: nil

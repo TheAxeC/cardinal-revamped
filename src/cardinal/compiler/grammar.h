@@ -183,13 +183,12 @@ protected:
     // Marks the beginning of a loop. Keeps track of the current instruction so we
     // know what to loop back to at the end of the body.
     void startLoop();
-
     // Index of the argument for the CODE_JUMP_IF instruction used to exit the
     // loop. Stored so we can patch it once we know where the loop ends.
     int m_exitJump;
     // Index of the first instruction of the body of the loop.
     int m_body;
-    // The loop enclosing this one, or NULL if this is the outermost loop.
+    // The loop enclosing this one, or nullptr if this is the outermost loop.
     Loop* m_enclosing;
 private:
     // Index of the instruction that the loop should jump back to.

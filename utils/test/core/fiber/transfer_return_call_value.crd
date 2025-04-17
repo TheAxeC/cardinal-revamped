@@ -19,5 +19,5 @@ System.print("main 2") // expect: main 2
 // Transfer back into the fiber so it has a NULL caller.
 fiber.transfer()
 
-fiber.call() // expect: null
+fiber.call() // expect: nil
 System.print("main 3") // expect: main 3

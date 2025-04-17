@@ -1,1 +1,1 @@
-System.print(null) // expect: null
+System.print(nil) // expect: nil

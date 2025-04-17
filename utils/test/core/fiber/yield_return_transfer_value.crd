@@ -15,6 +15,6 @@ var b = Fiber.new {
 
 b.call() // expect: b
 b.transfer()
-// expect: null
+// expect: nil
 // expect: a
 // expect: value

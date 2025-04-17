@@ -8,5 +8,5 @@ var fiber = Fiber.new {
 
 fiber.transfer() // expect: transferred
 System.print("main") // expect: main
-fiber.call()     // expect: null
+fiber.call()     // expect: nil
                  // expect: called

@@ -2,8 +2,6 @@
 
 #include "compiler.h"
 #include "parser.h"
-
-
 #include <format>
 
 namespace Cardinal {
@@ -13,7 +11,6 @@ static inline bool isLocalName(std::string_view name) {
 }
 
 CRD_CODE const int Signature::s_MAX_PARAMETERS = 16;
-
 CRD_CODE const int Signature::s_MAX_METHOD_NAME = 64;
 
 CRD_CODE Signature::Signature(std::string_view name, SignatureType type, int arity, Analyser& p, Parser& parser, CodeGenerator& emit): m_name(name), m_type(type), m_arity(arity), m_comp(p), m_emit(emit), m_parser(parser) {
@@ -35,12 +32,12 @@ CRD_CODE std::string Signature::signatureParameterList(int numParams, char leftB
 
 CRD_CODE std::string Signature::signatureToString() {
     switch (this->m_type) {
-    case SignatureType::METHOD: return this->m_name + this->signatureParameterList(this->m_arity, '(', ')');
-    case SignatureType::GETTER: return this->m_name;
-    case SignatureType::SETTER: return this->m_name + "=" + this->signatureParameterList(1, '(', ')');
-    case SignatureType::SUBSCRIPT: return this->m_name + this->signatureParameterList(this->m_arity, '[', ']');
-    case SignatureType::SUBSCRIPT_SETTER: return this->m_name + this->signatureParameterList(this->m_arity - 1, '[', ']') + "=" + this->signatureParameterList(1, '(', ')');
-    case SignatureType::INITIALIZER: return "init " + this->m_name + this->signatureParameterList(this->m_arity, '(', ')');
+        case SignatureType::METHOD: return this->m_name + this->signatureParameterList(this->m_arity, '(', ')');
+        case SignatureType::GETTER: return this->m_name;
+        case SignatureType::SETTER: return this->m_name + "=" + this->signatureParameterList(1, '(', ')');
+        case SignatureType::SUBSCRIPT: return this->m_name + this->signatureParameterList(this->m_arity, '[', ']');
+        case SignatureType::SUBSCRIPT_SETTER: return this->m_name + this->signatureParameterList(this->m_arity - 1, '[', ']') + "=" + this->signatureParameterList(1, '(', ')');
+        case SignatureType::INITIALIZER: return "init " + this->m_name + this->signatureParameterList(this->m_arity, '(', ')');
     }
     return "";
 }
@@ -58,7 +55,7 @@ CRD_CODE void Signature::call(Opcode instruction) {
     // call is inherited by another subclass.
     // We bind it at class definition time by storing a reference to the
     // superclass in a constant. So, here, we create a slot in the constant
-    // table and store NULL in it. When the method is bound, we'll look up the
+    // table and store nullptr in it. When the method is bound, we'll look up the
     // superclass then and store it in the constant slot.
     if (instruction == Opcode::SUPER_0) this->m_emit.emitShort(this->m_emit.addConstant(Value::Nil()));
 }
@@ -82,7 +79,6 @@ CRD_CODE void Signature::methodCall(Opcode instruction) {
         called.m_type = SignatureType::METHOD;
         called.m_arity++;
         Analyser fnAnalyser(this->m_comp.getEnvironment(), false, &this->m_emit, &this->m_parser);
-        // fnAnalyser.init();
         // Make a dummy signature to track the arity.
         Signature fnSignature("", SignatureType::METHOD, 0, fnAnalyser, this->m_parser, fnAnalyser.getEmitter());
         // Parse the parameter list, if any.
@@ -382,7 +378,6 @@ CRD_CODE void prefix_field(Analyser& comp, Parser& parse, CodeGenerator& emit, G
         emit.loadThis();
         emit.emitByteArg(isLoad ? Opcode::LOAD_FIELD : Opcode::STORE_FIELD, field);
     }
-
     parse.allowLineBeforeDot();
 }
 
@@ -432,8 +427,7 @@ CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, Gr
         }
         return;
     }
-    // If we're inside a method and the name is lowercase, treat it as a method
-    // on this.
+    // If we're inside a method and the name is lowercase, treat it as a method on this.
     CodeGenerator* test = emit.getEnclosingClassCompiler();
     if (isLocalName(std::string_view(token.start, token.length)) && test != nullptr && test->getEnclosingClass() != nullptr) {
         emit.loadThis();
@@ -475,8 +469,6 @@ CRD_CODE void signature_name(Analyser& comp, Parser& parse, CodeGenerator& emit,
     signature.finishArgOrParamList(false);
     parse.consume(TokenType::RIGHT_PAREN, "Expect ')' after parameters.");
 }
-
-
 
 // A string literal that contains interpolated expressions.
 // Interpolation is syntactic sugar for calling ".join()" on a list. So the
@@ -531,74 +523,71 @@ CRD_CODE static GrammarRule makeOperator(const char* name) {
 }
 
 CRD_CODE GrammarRule GrammarRule::s_rules[] = {
-        /* TokenType::LEFT_PAREN    */ makePrefix(prefix_grouping),
-        /* TokenType::RIGHT_PAREN   */ GrammarRule(),
-        /* TokenType::LEFT_BRACKET  */ GrammarRule(
-            [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_listmap(comp, parse, emit, rule, canAssign, true); }, 
-                infix_listmap, signature_listmap, Precedence::CALL, nullptr),
-        /* TokenType::RIGHT_BRACKET */ GrammarRule(),
-        /* TokenType::LEFT_BRACE    */ makePrefix(
-            [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_listmap(comp, parse, emit, rule, canAssign, false); }
-        ),
-        /* TokenType::RIGHT_BRACE   */ GrammarRule(),
-        /* TokenType::COLON         */ GrammarRule(),
-        /* TokenType::DOT           */ makeInfix(Precedence::CALL, infix_call),
-        /* TokenType::DOTDOT        */ makeInfixOperator(Precedence::RANGE, ".."),
-        /* TokenType::DOTDOTDOT     */ makeInfixOperator(Precedence::RANGE, "..."),
-        /* TokenType::COMMA         */ GrammarRule(),
-        /* TokenType::STAR          */ makeInfixOperator(Precedence::FACTOR, "*"),
-        /* TokenType::SLASH         */ makeInfixOperator(Precedence::FACTOR, "/"),
-        /* TokenType::PERCENT       */ makeInfixOperator(Precedence::FACTOR, "%"),
-        /* TokenType::HASH          */ GrammarRule(),
-        /* TokenType::PLUS          */ makeInfixOperator(Precedence::TERM, "+"),
-        /* TokenType::MINUS         */ makeOperator("-"),
-        /* TokenType::LTLT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, "<<"),
-        /* TokenType::GTGT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, ">>"),
-        /* TokenType::PIPE          */ makeInfixOperator(Precedence::BITWISE_OR, "|"),
-        /* TokenType::PIPEPIPE      */ makeInfix(Precedence::LOGICAL_OR, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::OR); }),
-        /* TokenType::CARET         */ makeInfixOperator(Precedence::BITWISE_XOR, "^"),
-        /* TokenType::AMP           */ makeInfixOperator(Precedence::BITWISE_AND, "&"),
-        /* TokenType::AMPAMP        */ makeInfix(Precedence::LOGICAL_AND, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::AND); }),
-        /* TokenType::BANG          */ makePrefixOperator("!"),
-        /* TokenType::TILDE         */ makePrefixOperator("~"),
-        /* TokenType::QUESTION      */ makeInfix(Precedence::ASSIGNMENT, infix_conditional),
-        /* TokenType::EQ            */ GrammarRule(),
-        /* TokenType::LT            */ makeInfixOperator(Precedence::COMPARISON, "<"),
-        /* TokenType::GT            */ makeInfixOperator(Precedence::COMPARISON, ">"),
-        /* TokenType::LTEQ          */ makeInfixOperator(Precedence::COMPARISON, "<="),
-        /* TokenType::GTEQ          */ makeInfixOperator(Precedence::COMPARISON, ">="),
-        /* TokenType::EQEQ          */ makeInfixOperator(Precedence::EQUALITY, "=="),
-        /* TokenType::BANGEQ        */ makeInfixOperator(Precedence::EQUALITY, "!="),
-        /* TokenType::BREAK         */ GrammarRule(),
-        /* TokenType::CONTINUE      */ GrammarRule(),
-        /* TokenType::CLASS         */ GrammarRule(),
-        /* TokenType::CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, Precedence::NONE, nullptr),
-        /* TokenType::ELSE          */ GrammarRule(),
-        /* TokenType::FALSE         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::FALSE); }),
-        /* TokenType::FOR           */ GrammarRule(),
-        /* TokenType::FOREIGN       */ GrammarRule(),
-        /* TokenType::IF            */ GrammarRule(),
-        /* TokenType::IMPORT        */ GrammarRule(),
-        /* TokenType::AS            */ GrammarRule(),
-        /* TokenType::IN            */ GrammarRule(),
-        /* TokenType::IS            */ makeInfixOperator(Precedence::IS, "is"),
-        /* TokenType::NULL          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::NIL); }),
-        /* TokenType::RETURN        */ GrammarRule(),
-        /* TokenType::STATIC        */ GrammarRule(),
-        /* TokenType::SUPER         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, true); }),
-        /* TokenType::THIS          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, false); }),
-        /* TokenType::TRUE          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::TRUE); }),
-        /* TokenType::VAR           */ GrammarRule(),
-        /* TokenType::WHILE         */ GrammarRule(),
-        /* TokenType::FIELD         */ makePrefix(prefix_field),
-        /* TokenType::STATIC_FIELD  */ makePrefix(prefix_staticfield),
-        /* TokenType::NAME          */ GrammarRule(prefix_name, nullptr, signature_name, Precedence::NONE, nullptr),
-        /* TokenType::NUMBER        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
-        /* TokenType::STRING        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
-        /* TokenType::LINE          */ GrammarRule(),
-        /* TokenType::INTERPOLATION */ makePrefix(stringInterpolation),
-        /* TokenType::ERROR         */ GrammarRule(),
-        /* TokenType::EOF           */ GrammarRule()};
+    /* TokenType::LEFT_PAREN    */ makePrefix(prefix_grouping),
+    /* TokenType::RIGHT_PAREN   */ GrammarRule(),
+    /* TokenType::LEFT_BRACKET  */ GrammarRule([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_listmap(comp, parse, emit, rule, canAssign, true); }, infix_listmap, signature_listmap, Precedence::CALL, nullptr),
+    /* TokenType::RIGHT_BRACKET */ GrammarRule(),
+    /* TokenType::LEFT_BRACE    */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_listmap(comp, parse, emit, rule, canAssign, false); }),
+    /* TokenType::RIGHT_BRACE   */ GrammarRule(),
+    /* TokenType::COLON         */ GrammarRule(),
+    /* TokenType::DOT           */ makeInfix(Precedence::CALL, infix_call),
+    /* TokenType::DOTDOT        */ makeInfixOperator(Precedence::RANGE, ".."),
+    /* TokenType::DOTDOTDOT     */ makeInfixOperator(Precedence::RANGE, "..."),
+    /* TokenType::COMMA         */ GrammarRule(),
+    /* TokenType::STAR          */ makeInfixOperator(Precedence::FACTOR, "*"),
+    /* TokenType::SLASH         */ makeInfixOperator(Precedence::FACTOR, "/"),
+    /* TokenType::PERCENT       */ makeInfixOperator(Precedence::FACTOR, "%"),
+    /* TokenType::HASH          */ GrammarRule(),
+    /* TokenType::PLUS          */ makeInfixOperator(Precedence::TERM, "+"),
+    /* TokenType::MINUS         */ makeOperator("-"),
+    /* TokenType::LTLT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, "<<"),
+    /* TokenType::GTGT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, ">>"),
+    /* TokenType::PIPE          */ makeInfixOperator(Precedence::BITWISE_OR, "|"),
+    /* TokenType::PIPEPIPE      */ makeInfix(Precedence::LOGICAL_OR, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::OR); }),
+    /* TokenType::CARET         */ makeInfixOperator(Precedence::BITWISE_XOR, "^"),
+    /* TokenType::AMP           */ makeInfixOperator(Precedence::BITWISE_AND, "&"),
+    /* TokenType::AMPAMP        */ makeInfix(Precedence::LOGICAL_AND, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::AND); }),
+    /* TokenType::BANG          */ makePrefixOperator("!"),
+    /* TokenType::TILDE         */ makePrefixOperator("~"),
+    /* TokenType::QUESTION      */ makeInfix(Precedence::ASSIGNMENT, infix_conditional),
+    /* TokenType::EQ            */ GrammarRule(),
+    /* TokenType::LT            */ makeInfixOperator(Precedence::COMPARISON, "<"),
+    /* TokenType::GT            */ makeInfixOperator(Precedence::COMPARISON, ">"),
+    /* TokenType::LTEQ          */ makeInfixOperator(Precedence::COMPARISON, "<="),
+    /* TokenType::GTEQ          */ makeInfixOperator(Precedence::COMPARISON, ">="),
+    /* TokenType::EQEQ          */ makeInfixOperator(Precedence::EQUALITY, "=="),
+    /* TokenType::BANGEQ        */ makeInfixOperator(Precedence::EQUALITY, "!="),
+    /* TokenType::BREAK         */ GrammarRule(),
+    /* TokenType::CONTINUE      */ GrammarRule(),
+    /* TokenType::CLASS         */ GrammarRule(),
+    /* TokenType::CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, Precedence::NONE, nullptr),
+    /* TokenType::ELSE          */ GrammarRule(),
+    /* TokenType::FALSE         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::FALSE); }),
+    /* TokenType::FOR           */ GrammarRule(),
+    /* TokenType::FOREIGN       */ GrammarRule(),
+    /* TokenType::IF            */ GrammarRule(),
+    /* TokenType::IMPORT        */ GrammarRule(),
+    /* TokenType::AS            */ GrammarRule(),
+    /* TokenType::IN            */ GrammarRule(),
+    /* TokenType::IS            */ makeInfixOperator(Precedence::IS, "is"),
+    /* TokenType::NIL          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::NIL); }),
+    /* TokenType::RETURN        */ GrammarRule(),
+    /* TokenType::STATIC        */ GrammarRule(),
+    /* TokenType::SUPER         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, true); }),
+    /* TokenType::THIS          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, false); }),
+    /* TokenType::TRUE          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::TRUE); }),
+    /* TokenType::VAR           */ GrammarRule(),
+    /* TokenType::WHILE         */ GrammarRule(),
+    /* TokenType::FIELD         */ makePrefix(prefix_field),
+    /* TokenType::STATIC_FIELD  */ makePrefix(prefix_staticfield),
+    /* TokenType::NAME          */ GrammarRule(prefix_name, nullptr, signature_name, Precedence::NONE, nullptr),
+    /* TokenType::NUMBER        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
+    /* TokenType::STRING        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
+    /* TokenType::LINE          */ GrammarRule(),
+    /* TokenType::INTERPOLATION */ makePrefix(stringInterpolation),
+    /* TokenType::ERROR         */ GrammarRule(),
+    /* TokenType::EOF           */ GrammarRule()
+};
 
 /************************************************************************
  * STATEMENTS & DEFINITIONS
@@ -786,17 +775,13 @@ CRD_CODE void ClassDefinition::compile() {
     this->m_emit.emitConstant(obj);
     // Load the superclass (if there is one).
     // Implicitly inherit from Object.
-    if (this->m_parser.match(TokenType::IS)) {
-        this->m_compiler.parsePrecedence(Precedence::CALL);
-    } else this->m_emit.loadCoreVariable("Object");
+    if (this->m_parser.match(TokenType::IS)) this->m_compiler.parsePrecedence(Precedence::CALL);
+    else this->m_emit.loadCoreVariable("Object");
     // Store a placeholder for the number of fields argument. We don't know the
     // count until we've compiled all the methods to see which fields are used.
     int numFieldsInstruction = -1;
-    if (this->m_isForeign) {
-        this->m_emit.emitOp(Opcode::FOREIGN_CLASS);
-    } else {
-        numFieldsInstruction =this->m_emit.emitByteArg(Opcode::CLASS, 255);
-    }
+    if (this->m_isForeign) this->m_emit.emitOp(Opcode::FOREIGN_CLASS);
+    else numFieldsInstruction =this->m_emit.emitByteArg(Opcode::CLASS, 255);
     // Store it in its name.
     this->m_emit.defineVariable(classVariable.getIndex());
     // Push a local variable scope. Static fields in a class body are hoisted out
@@ -830,12 +815,8 @@ CRD_CODE void ClassDefinition::compile() {
 
 CRD_CODE void ClassDefinition::createConstructor(Signature& signature, int initializerSymbol) {
     Analyser methodAnalyser(this->m_compiler.getEnvironment(), true, &this->m_emit, &this->m_parser);
-    // methodAnalyser.init();
-    // Allocate the instance.
     methodAnalyser.getEmitter().emitOp(this->m_emit.getEnclosingClass()->isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
-    // Run its initializer.
     methodAnalyser.getEmitter().emitShortArg((Opcode)(static_cast<u8>(Opcode::CALL_0) + signature.getArity()), initializerSymbol);
-    // Return the instance.
     methodAnalyser.getEmitter().emitOp(Opcode::RETURN);
     methodAnalyser.getEmitter().finalizeCompilation("", 0);
 }
@@ -856,9 +837,7 @@ CRD_CODE int ClassDefinition::declareMethod(Signature& signature, std::string_vi
     int symbol = signature.signatureSymbol();
     // See if the class has already declared method with this signature.
     ClassInfo* classInfo = m_emit.getEnclosingClass();
-    std::vector<int>* methods = classInfo->inStatic
-                               ? &classInfo->staticMethods
-                               : &classInfo->methods;
+    std::vector<int>* methods = classInfo->inStatic ? &classInfo->staticMethods : &classInfo->methods;
     for (int i = 0; i < methods->size(); i++) {
         if (methods->at(i) == symbol) {
             const char* staticPrefix = classInfo->inStatic ? "static " : "";
@@ -885,7 +864,6 @@ CRD_CODE bool ClassDefinition::method(Variable classVariable) {
     std::string_view str(this->m_parser.seePrevious().start, this->m_parser.seePrevious().length);
     Signature signature(str, SignatureType::GETTER, 0, methodAnalyser, this->m_parser, methodAnalyser.getEmitter());
     this->m_emit.getEnclosingClass()->signature = &signature;
-    // methodAnalyser.init();
     // Compile the method signature.
     signatureFn.method(methodAnalyser, this->m_parser, methodAnalyser.getEmitter(), signatureFn, signature);
     methodAnalyser.setInitializer(signature.getType() == SignatureType::INITIALIZER);

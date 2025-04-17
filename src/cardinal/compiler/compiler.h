@@ -8,12 +8,10 @@ namespace Cardinal {
 class Analyser {
 public:
     Analyser(Environment& env, Parser& parser);
-
     // Compiler(Compiler& env, Parser& parser, bool isMethod = false, CodeGenerator* parent = nullptr);
     Analyser(Environment& obj, bool isMethod = false, CodeGenerator* parent = nullptr, Parser* parser = nullptr);
-
     // Compiles [source], a string of source code located in [module], to an
-    // [ObjFn] that will execute that code when invoked. Returns `NULL` if the
+    // [ObjFn] that will execute that code when invoked. Returns `nullptr` if the
     // source contains any syntax errors.
     // If [isExpression] is `true`, [source] should be a single expression, and
     // this compiles it to a function that evaluates and returns that expression.
@@ -21,54 +19,40 @@ public:
     // If [printErrors] is `true`, any compile errors are output to stderr.
     // Otherwise, they are silently discarded.
     ObjFn* compile(ObjModule* module, const char* source, bool isExpression, bool printErrors);
-
     // Parses an expression. Unlike statements, expressions leave a resulting value on the stack.
     void expression();
-
     // Compiles a simple statement. These can only appear at the top-level or
     // within curly blocks. Simple statements exclude variable binding statements
     // like "var" and "class" which are not allowed directly in places like the
     // branches of an "if" statement.
     // Unlike expressions, statements do not leave a value on the stack.
     void statement();
-
     // The main entrypoint for the top-down operator precedence parser.
     void parsePrecedence(Precedence precedence);
-    
-    GrammarRule* getRule(TokenType type);
-    
+    GrammarRule* getRule(TokenType type);    
     // Parses a method or function body, after the initial "{" has been consumed.
     // If [Compiler->isInitializer] is `true`, this is the body of a constructor
     // initializer. In that case, this adds the code to ensure it returns `this`.
     void finishBody();
-
     void setLoop(Loop* loop) { this->m_loop = loop; }
     Loop* getLoop() { return this->m_loop; }
-
     CodeGenerator& getEmitter() { return m_emit; }
-
     void setInitializer(bool isInitializer) { this->m_isInitializer = isInitializer; }
-
     Environment& getEnvironment() { return m_env; }
-
 private:
     // Compiles a "definition". These are the statements that bind new variables.
     // They can only appear at the top level of a block and are prohibited in places
     // like the non-curly body of an if or while.
     void definition();
-
     // Parses a block body, after the initial "{" has been consumed.
     // Returns true if it was a expression body, false if it was a statement body.
     // (More precisely, returns true if a value was left on the stack. An empty
     // block returns false.)
     bool finishBlock();
-
-    // The current innermost loop being compiled, or NULL if not in a loop.
+    // The current innermost loop being compiled, or nullptr if not in a loop.
     Loop* m_loop = nullptr;
-    
     // Whether or not the compiler is for a constructor initializer
     bool m_isInitializer = false;
-
     // The various compiler components
     Parser* m_parser;
     CodeGenerator m_emit;
@@ -90,9 +74,8 @@ private:
 class Compiler {
 public:
     Compiler(Environment& env, Parser& parser);
-
     // Compiles [source], a string of source code located in [module], to an
-    // [ObjFn] that will execute that code when invoked. Returns `NULL` if the
+    // [ObjFn] that will execute that code when invoked. Returns `nullptr` if the
     // source contains any syntax errors.
     // If [isExpression] is `true`, [source] should be a single expression, and
     // this compiles it to a function that evaluates and returns that expression.

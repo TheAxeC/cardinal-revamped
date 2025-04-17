@@ -14,8 +14,6 @@ namespace Cardinal {
  **********************************************************
 */
 
-CRD_CODE VirtualMachine::VirtualMachine(): VirtualMachine(Configuration()) {}
-
 CRD_CODE VirtualMachine::VirtualMachine(Configuration config) {
     config.reallocateFn = config.reallocateFn ? config.reallocateFn : defaultReallocate;
     this->env = new (config.reallocateFn(nullptr, sizeof(*this->env), config.userData)) Environment(config);
@@ -492,7 +490,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                             // If we don't have a fiber to switch to, stop interpreting.
                             fiber = res.fiber;
                             this->m_fiber = fiber;
-                            if (fiber == NULL) return LangResult::SUCCESS;
+                            if (fiber == nullptr) return LangResult::SUCCESS;
                             if (fiber->hasError()) {
                                 if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                                 DISPATCH();
@@ -633,7 +631,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
             DISPATCH();
         CASE_CODE(CLASS): {
-            this->createClass(readByte(), NULL);
+            this->createClass(readByte(), nullptr);
             if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
             DISPATCH();
         }
@@ -685,7 +683,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         }
         CASE_CODE(IMPORT_VARIABLE): {
             Value variable = fn->getConstant(readShort());
-            ASSERT(this->m_lastModule != NULL, "Should have already imported module.");
+            ASSERT(this->m_lastModule != nullptr, "Should have already imported module.");
             u32 variableEntry = this->m_lastModule->getVariableSymbol(variable.as<ObjString>()->value());
             if (variableEntry != u32_max) fiber->pushStack(this->m_lastModule->getVariable(variableEntry));
             else {

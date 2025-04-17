@@ -45,5 +45,5 @@ System.print("after") // expect: after
 System.print(fiber1.error) // expect: Abort!
 System.print(fiber2.error) // expect: Abort!
 System.print(fiber3.error) // expect: Abort!
-System.print(fiber4.error) // expect: null
-System.print(fiber5.error) // expect: null
+System.print(fiber4.error) // expect: nil
+System.print(fiber5.error) // expect: nil

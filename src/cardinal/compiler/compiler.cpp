@@ -124,12 +124,9 @@ CRD_CODE void Analyser::statement() {
             this->m_emit.emitOp(result);
         }
         else {
-            if (this->m_isInitializer) {
-                this->m_parser->parseError("A constructor cannot return a value.");
-            }
+            if (this->m_isInitializer) this->m_parser->parseError("A constructor cannot return a value.");
             this->expression();
         }
-
         this->m_emit.emitOp(Opcode::RETURN);
     }
     else if (this->m_parser->match(TokenType::WHILE)) {
@@ -195,7 +192,6 @@ CRD_CODE bool Analyser::finishBlock() {
         this->definition();
         this->m_parser->consumeLine("Expect newline after statement.");
     } while (this->m_parser->peek() != TokenType::RIGHT_BRACE && this->m_parser->peek() != TokenType::TOKEN_EOF);
-
     this->m_parser->consume(TokenType::RIGHT_BRACE, "Expect '}' at end of block.");
     return false;
 }

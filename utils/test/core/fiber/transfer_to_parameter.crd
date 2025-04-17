@@ -17,8 +17,8 @@ var c = Fiber.new {|param|
 System.print("start") // expect: start
 
 c.transfer()
-// expect: c before null
-// expect: b before null
-// expect: a null
+// expect: c before nil
+// expect: b before nil
+// expect: a nil
 
 // Nothing else gets run since the interpreter stops after a completes.
