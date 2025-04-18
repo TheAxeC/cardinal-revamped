@@ -45,5 +45,5 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 ## Refactoring
 
-* Debug within Obj / Default (memory)
+* Remove core_source
 * algebraic effect handler with multishot continuations (Ocaml or lisp like with type)

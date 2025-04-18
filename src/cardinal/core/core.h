@@ -59,24 +59,11 @@ public:
     CoreFunctionality(Environment* env);
 private:
     void setupClassDiagram(ObjModule* coreModule);
-
-    void initialize_core_bool();
-    void initialize_core_fiber();
-    void initialize_core_fn();
-    void initialize_core_null();
-    void initialize_core_num();
-    ObjClass* initialize_core_string();
-    void initialize_core_list();
-    void initialize_core_map();
-    void initialize_core_range();
-    void initialize_core_system();
-    void initialize_core_meta();
-
     ObjClass* setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
     void registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type = MethodType::PRIMITIVE);  
     ObjClass* defineClass(const char* name);
     ObjClass* defineFullClass(ObjClass* cls, const char* name);
-
+    ObjClass* initializeCoreType(const char* name, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
     Environment* m_env;
     ObjModule* m_coreModule;
     primitiveFuncList m_empty = {0, nullptr};

@@ -53,8 +53,7 @@ CRD_CODE bool Validation::validateKey(PrimitiveInterface* vm, Value arg) {
     return false;
 }
 
-CRD_CODE u32 Validation::validateIndex(PrimitiveInterface* meth, Value arg, u32 count,
-                  const char* argName) {
+CRD_CODE u32 Validation::validateIndex(PrimitiveInterface* meth, Value arg, u32 count, const char* argName) {
     if (!Validation::Validation::validateNum(meth, arg, argName)) return u32_max;
     return Validation::validateIndexValue(meth, count, arg.asNum(), argName);
 }

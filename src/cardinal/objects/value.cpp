@@ -113,21 +113,17 @@ static u32 hashObject(Obj* object) {
 // Generates a hash code for [value], which must be one of the built-in
 // immutable types: null, bool, class, num, range, or string.
 u32 hashValue(Value value) {
-#if NAN_TAGGING
-    if (value.isObj()) return hashObject(value.asObj());
-    // Hash the raw bits of the unboxed value.
-    return hashBits(value.asBits());
-#else
-    switch (value.type) {
-        case VAL_FALSE: return 0;
-        case VAL_nullptr: return 1;
-        case VAL_NUM: return hashNumber(AS_NUM(value));
-        case VAL_TRUE: return 2;
-        case VAL_OBJ: return hashObject(AS_OBJ(value));
-        default: UNREACHABLE();
+    switch (value.getType()) {
+        case ValueType::TAG_FALSE: return 0;
+        case ValueType::TAG_NIL: return 1;
+        case ValueType::TAG_NUM: return hashNumber(value.asNum());
+        case ValueType::TAG_TRUE: return 2;
+        case ValueType::TAG_OBJ: return hashObject(value.asObj());
+        case ValueType::TAG_UNDEFINED:
+        case ValueType::TAG_MASK:
+        case ValueType::TAG_NAN:
+            UNREACHABLE(); return 0;
     }
-    return 0;
-#endif
 }
 
 /**********************************************************
@@ -939,7 +935,7 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
     return fiber;
 }
 
-CRD_CODE void Environment::setClass(ObjClass* classObj, ObjType type) {
+CRD_CODE ObjClass* Environment::setClass(ObjClass* classObj, ObjType type) {
     switch (type) {
         case ObjType::VAL_BOOL: this->m_boolClass = classObj; break;
         case ObjType::CLASS: this->m_classClass = classObj; break;
@@ -952,8 +948,14 @@ CRD_CODE void Environment::setClass(ObjClass* classObj, ObjType type) {
         case ObjType::VAL_OBJ: this->m_objectClass = classObj; break;
         case ObjType::RANGE: this->m_rangeClass = classObj; break;
         case ObjType::STRING: this->m_stringClass = classObj; break;
+        case ObjType::CLOSURE: UNREACHABLE();
+        case ObjType::UPVALUE: UNREACHABLE();
+        case ObjType::FOREIGN: UNREACHABLE();
+        case ObjType::INSTANCE: UNREACHABLE();
+        case ObjType::MODULE: UNREACHABLE();
         default: UNREACHABLE();
     }
+    return classObj;
 }
 
 CRD_CODE void Environment::collectGarbage() {

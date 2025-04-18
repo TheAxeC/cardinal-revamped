@@ -970,7 +970,7 @@ public:
     ObjFiber* createFunctionCall(const char* signature);
     void collectGarbage();
     Obj* getFirstObject();
-    void setClass(ObjClass* cls, ObjType type);
+    ObjClass* setClass(ObjClass* cls, ObjType type);
     inline bool isInitialised() { return this->m_initialised; }
 
     inline ObjClass* getBaseClass(ObjType type) {
