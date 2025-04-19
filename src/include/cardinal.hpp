@@ -1757,8 +1757,7 @@ namespace Cardinal {
 // Validates that [value] is an integer within `[0, count)`. Also allows
 // negative indices which map backwards from the end. Returns the valid positive
 // index value. If invalid, reports an error and returns `u32_max`.
-CRD_CODE u32 Validation::validateIndexValue(PrimitiveInterface* vm, u32 count, 
-                                double value, const char* argName) {
+CRD_CODE u32 Validation::validateIndexValue(PrimitiveInterface* vm, u32 count, double value, const char* argName) {
     if (!Validation::validateIntValue(vm, value, argName)) return u32_max;
     // Negative indices count from the end.
     if (value < 0) value = count + value;
@@ -1805,7 +1804,7 @@ CRD_CODE bool Validation::validateKey(PrimitiveInterface* vm, Value arg) {
 }
 
 CRD_CODE u32 Validation::validateIndex(PrimitiveInterface* meth, Value arg, u32 count, const char* argName) {
-    if (!Validation::Validation::validateNum(meth, arg, argName)) return u32_max;
+    if (!Validation::validateNum(meth, arg, argName)) return u32_max;
     return Validation::validateIndexValue(meth, count, arg.asNum(), argName);
 }
 
@@ -1820,8 +1819,7 @@ CRD_CODE u32 Validation::calculateRange(PrimitiveInterface* vm, ObjRange* range,
     // Edge case: an empty range is allowed at the end of a sequence. This way,
     // list[0..-1] and list[0...list.count] can be used to copy a list even when
     // empty.
-    if (range->getFrom() == *length &&
-        range->getTo() == (range->isInclusive() ? -1.0 : (double)*length)) {
+    if (range->getFrom() == *length && range->getTo() == (range->isInclusive() ? -1.0 : (double)*length)) {
         *length = 0;
         return 0;
     }
