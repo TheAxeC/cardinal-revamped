@@ -60,6 +60,8 @@ CRD_CODE bool Value::operator==(const Value& other) const {
         case ObjType::STRING: {
             ObjString* aString = (ObjString*)aObj;
             ObjString* bString = (ObjString*)bObj;
+            if (aString->hash() != bString->hash()) return false;
+            if (aString->length() != bString->length()) return false;
             return aString->value() == bString->value();
         }
         default: return false;
@@ -232,11 +234,11 @@ CRD_CODE int UTF8Coder::decodeNumBytes(u8 byte) {
     return 1;
 }
 
-ObjString::ObjString(Environment& env, const char* text, size_t length) : m_value(text, length) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
+ObjString::ObjString(Environment& env, const char* text, size_t length) : m_value(text, length), m_hash(ObjString::hashString(m_value)) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
-ObjString::ObjString(Environment& env, std::string text) : m_value(text) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
+ObjString::ObjString(Environment& env, std::string text) : m_value(text), m_hash(ObjString::hashString(m_value)) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
-ObjString::ObjString(Environment& env, size_t length) : m_value(length, ' ') { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
+ObjString::ObjString(Environment& env, size_t length) : m_value(length, ' '), m_hash(ObjString::hashString(m_value)) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
 u32 ObjString::hashString(std::string_view val) {
     // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/

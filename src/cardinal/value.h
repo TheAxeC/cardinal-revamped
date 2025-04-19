@@ -294,11 +294,13 @@ public:
     ObjString(Environment& env, const char* text, size_t length);
     ObjString(Environment& env, std::string text);
     ObjString(Environment& env, size_t length);
-    std::string& value() { return this->m_value; }
-    int length() const { return this->m_value.length(); }
+    inline std::string& value() { return this->m_value; }
+    inline int length() const { return this->m_value.length(); }
+    inline u32 hash() const { return this->m_hash; }
     static u32 hashString(std::string_view val);
 private:
     std::string m_value;
+    u32 m_hash;
 };
 
 /**********************************************************
