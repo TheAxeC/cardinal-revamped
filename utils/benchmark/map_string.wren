@@ -72,7 +72,9 @@ var keys = []
 for (animal in animals) {
   for (adjective in adjectives) {
     for (adverb in adverbs) {
-      keys.add(adverb + " " + adjective + " " + animal)
+      for (adverb2 in adverbs) {
+      keys.add(adverb + " " + adjective + " " + animal + " " + adverb2)
+      }
     }
   }
 }

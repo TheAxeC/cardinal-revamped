@@ -72,7 +72,9 @@ local keys = {}
 for _, animal in ipairs(animals) do
   for _, adjective in ipairs(adjectives) do
     for _, adverb in ipairs(adverbs) do
-      table.insert(keys, adverb .. " " .. adjective .. " " .. animal)
+      for _, adverb2 in ipairs(adverbs) do
+        table.insert(keys, adverb .. " " .. adverb2 .. " " .. adjective .. " " .. animal)
+      end
     end
   end
 end

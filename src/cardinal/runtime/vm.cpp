@@ -241,9 +241,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         };
         #define DEBUG_TRACE_INSTRUCTIONS_CODE() debugTraceInstructions();
     #else
-        #define DEBUG_TRACE_INSTRUCTIONS_CODE() \
-            do {                                \
-            } while (false)
+        #define DEBUG_TRACE_INSTRUCTIONS_CODE() do {} while (false)
     #endif
     #if COMPUTED_GOTO
         static void* dispatchTable[] = {

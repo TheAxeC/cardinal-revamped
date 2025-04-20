@@ -50,7 +50,6 @@
 // This file is an amalgamation of all the source files in the Cardinal project.
 //////////////////////////////////////////////////////////////////////////////////
 #pragma once
-#define CRD_CODE inline 
 // BEGIN FILE "cardinal.h"
 #include <string>
 
@@ -597,6 +596,7 @@ enum class MemoryTag {
 
 #include <unordered_map>
 #include <vector>
+#include <list>
 
 namespace Cardinal {
 
@@ -752,53 +752,54 @@ class Value {
 private:
 #if NAN_TAGGING
     u64 m_value;
+
+    // A mask that selects the sign bit.
+    static constexpr u64 SIGN_BIT = static_cast<u64>(1) << 63;
+    // The bits that must be set to indicate a quiet NaN.
+    static constexpr u64 QNAN = static_cast<u64>(0x7ffc000000000000);
+
+    // Singleton values.
+    static constexpr u64 NIL_VAL = QNAN | static_cast<u64>(ValueType::TAG_NIL);
+    static constexpr u64 FALSE_VAL = QNAN | static_cast<u64>(ValueType::TAG_FALSE);
+    static constexpr u64 TRUE_VAL = QNAN | static_cast<u64>(ValueType::TAG_TRUE);
+    static constexpr u64 UNDEFINED_VAL = QNAN | static_cast<u64>(ValueType::TAG_UNDEFINED);
 #else
-    ValueType type;
+    ValueType m_type;
     union {
-        double num;
-        Obj* obj;
-    } as;
+        double m_num;
+        Obj* m_obj;
+    } m_value;
 #endif
 public:
 #if NAN_TAGGING
-    // A mask that selects the sign bit.
-    #define SIGN_BIT ((u64)1 << 63)
-    // The bits that must be set to indicate a quiet NaN.
-    #define QNAN ((u64)0x7ffc000000000000)
-
-    // Singleton values.
-    #define NIL_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_NIL)))
-    #define FALSE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_FALSE)))
-    #define TRUE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_TRUE)))
-    #define UNDEFINED_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_UNDEFINED)))
-
     // The triple casting is necessary here to satisfy some compilers:
     // 1. (uptr) Convert the pointer to a number of the right size.
     // 2. (u64)  Pad it up to 64 bits in 32-bit builds.
     // 3. Or in the bits to make a tagged Nan.
     // 4. Cast to a typedef'd value.
     // return (Value)(SIGN_BIT | QNAN | (u64)(uptr)(obj));
-    Value(Obj* obj) : m_value((u64)obj | QNAN | SIGN_BIT) {}
+    Value(Obj* obj) : m_value((u64)obj | Value::QNAN | Value::SIGN_BIT) {}
     Value(double num) : m_value(*(u64*)&num) {}
     Value(u64 value) : m_value(value) {}
-    Value() : m_value(NIL_VAL) {}
-    Value(bool boolean) : m_value(boolean ? TRUE_VAL : FALSE_VAL) {}
+    Value() : m_value(Value::NIL_VAL) {}
+    Value(bool boolean) : m_value(boolean ? Value::TRUE_VAL : Value::FALSE_VAL) {}
 
     static Value Nil() { return Value(); }
     static Value False() { return Value(false); }
     static Value True() { return Value(true); }
-    static Value Undefined() { return Value(UNDEFINED_VAL); }
+    static Value Undefined() { return Value(Value::UNDEFINED_VAL); }
+    static Value NaN() { return Value((u64)0x7FF8000000000000); }
 
     double asNum() const { return *(double*)&m_value; }
-    inline Obj* asObj() const { return reinterpret_cast<Obj*>(m_value & ~(SIGN_BIT | QNAN)); }
-    inline bool asBool() const { return m_value == TRUE_VAL; }
-    inline bool isObj() const { return (m_value & (QNAN | SIGN_BIT)) == (QNAN | SIGN_BIT); }
-    inline bool isFalse() const { return m_value == FALSE_VAL; }
+    inline Obj* asObj() const { return reinterpret_cast<Obj*>(m_value & ~(Value::SIGN_BIT | Value::QNAN)); }
+    inline bool asBool() const { return m_value == Value::TRUE_VAL; }
+    inline bool isObj() const { return (m_value & (Value::QNAN | Value::SIGN_BIT)) == (Value::QNAN | Value::SIGN_BIT); }
+    inline bool isFalse() const { return m_value == Value::FALSE_VAL; }
     // bool isTrue() const { return m_value == TRUE_VAL; }
-    bool isBool() const { return m_value == TRUE_VAL || m_value == FALSE_VAL; }
-    inline bool isNil() const { return m_value == NIL_VAL; }
-    inline bool isNum() const { return (m_value & QNAN) != QNAN; }
-    inline bool isUndefined() const { return m_value == UNDEFINED_VAL; }
+    bool isBool() const { return m_value == Value::TRUE_VAL || m_value == Value::FALSE_VAL; }
+    inline bool isNil() const { return m_value == Value::NIL_VAL; }
+    inline bool isNum() const { return (m_value & Value::QNAN) != Value::QNAN; }
+    inline bool isUndefined() const { return m_value == Value::UNDEFINED_VAL; }
     inline bool same(const Value& other) const { return m_value == other.m_value; }
     inline ValueType getType() const { 
         if (isNum()) return ValueType::TAG_NUM;
@@ -814,26 +815,33 @@ public:
     #undef TRUE_VAL
     #undef UNDEFINED_VAL
 #else
-    Value(Obj* obj) : type(ValueType::TAG_OBJ), as{.obj = obj} {}
-    Value(double num) : type(ValueType::TAG_NUM), as{.num = num} {}
-    Value() : type(ValueType::TAG_NIL), as{.num = 0} {}
-    Value(const Value& other) : type(other.type), as(other.as) {}
-    Value(bool boolean) : type(boolean ? ValueType::TAG_TRUE : ValueType::TAG_FALSE), as{.num = 0} {}
+    Value(Obj* obj) : m_type(ValueType::TAG_OBJ), m_value{.m_obj = obj} {}
+    Value(double num) : m_type(ValueType::TAG_NUM), m_value{.m_num = num} {}
+    // Value(u64 value) : m_value(value) {}
+    Value() : m_type(ValueType::TAG_NIL), m_value{.m_num = 0} {}
+    Value(const Value& other) : m_type(other.m_type), m_value(other.m_value) {}
+    Value(bool boolean) : m_type(boolean ? ValueType::TAG_TRUE : ValueType::TAG_FALSE), m_value{.m_num = 0} {}
+    Value(ValueType type) : m_type(type), m_value{.m_num = 0} {}
 
-    double asNum() const { return as.num; }
-    Obj* asObj() const { return as.obj; }
-    bool asBool() const { return type == ValueType::TAG_TRUE; }
-    bool isObj() const { return type == ValueType::TAG_OBJ; }
-    bool isFalse() const { return type == ValueType::TAG_FALSE; }
-    bool isTrue() const { return type == ValueType::TAG_TRUE; }
-    bool isBool() const { return type == ValueType::TAG_TRUE || type == ValueType::TAG_FALSE; }
-    bool isNull() const { return type == ValueType::TAG_NIL; }
-    bool isNum() const { return type == ValueType::TAG_NUM; }
-    bool isUndefined() const { return type == ValueType::TAG_UNDEFINED; }
-    ValueType getType() const { return type; }
+    static Value Nil() { return Value(); }
+    static Value False() { return Value(false); }
+    static Value True() { return Value(true); }
+    static Value Undefined() { return Value(ValueType::TAG_UNDEFINED); }
+    static Value NaN() { return Value(ValueType::TAG_NAN); }
+
+    double asNum() const { return m_value.m_num; }
+    Obj* asObj() const { return m_value.m_obj; }
+    bool asBool() const { return m_type == ValueType::TAG_TRUE; }
+    bool isObj() const { return m_type == ValueType::TAG_OBJ; }
+    bool isFalse() const { return m_type == ValueType::TAG_FALSE; }
+    bool isBool() const { return m_type == ValueType::TAG_TRUE || m_type == ValueType::TAG_FALSE; }
+    bool isNil() const { return m_type == ValueType::TAG_NIL; }
+    bool isNum() const { return m_type == ValueType::TAG_NUM; }
+    bool isUndefined() const { return m_type == ValueType::TAG_UNDEFINED; }
+    ValueType getType() const { return m_type; }
     inline bool same(const Value& other) const { 
-        if (this->type != other.type) return false;
-        if (this->type == ValueType::TAG_NUM) return this->asNum() == other.asNum();
+        if (this->m_type != other.m_type) return false;
+        if (this->m_type == ValueType::TAG_NUM) return this->asNum() == other.asNum();
         return this->asObj() == other.asObj();
     }
 #endif
@@ -886,11 +894,14 @@ public:
     ObjString(Environment& env, const char* text, size_t length);
     ObjString(Environment& env, std::string text);
     ObjString(Environment& env, size_t length);
-    std::string& value() { return this->m_value; }
-    int length() const { return this->m_value.length(); }
+    inline std::string& value() { return this->m_value; }
+    inline int length() const { return this->m_value.length(); }
+    inline u32 hash() const { return this->m_hash; }
+    inline void makeHash() { this->m_hash = ObjString::hashString(this->m_value); }
     static u32 hashString(std::string_view val);
 private:
     std::string m_value;
+    u32 m_hash;
 };
 
 /**********************************************************
@@ -1241,6 +1252,7 @@ private:
     // this smaller makes fibers use less memory (at first) but spends more time
     // reallocating when the call stack grows.
     static const int s_INITIAL_CALL_FRAMES = 4;
+    static const int s_INITIAL_STACK_SIZE = 16;
 };
 
 /**********************************************************
@@ -1417,17 +1429,33 @@ public:
     // Associates [key] with [value] in [map].
     void set(Value key, Value value);
     // Returns the number of entries in [map].
-    u32 count() const { return this->m_map.size(); }
+    u32 count() const { return this->m_count; }
+    // u32 count() const { return this->m_map.size(); }
+
+    u32 capacity() const { return this->m_map.size(); }
+    // u32 capacity() const { return this->m_map.size() - 1; }
     // Get the key at [index] in [map].
-    Value getElementKey(u32 index);
+    Value getElementKey(u32 index) const;
     // Get the value at [index] in [map].
-    Value getElementValue(u32 index);
+    Value getElementValue(u32 index) const;
     // Clears all entries from [map].
     void clear();
     // Removes [key] from [map], if present. Returns the value for the key if found or `NIL_VAL` otherwise.
     Value removeKey(Value key);
+    Value getIterIndex(u32 index) const;
+    u32 maxIterIndex() const { return this->m_map.size(); }
+
+    void resizeMap(u32 capacity);
 private:
-    std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
+    // std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
+    std::vector<std::pair<Value, Value>> m_map;
+
+    // The number of entries in the map.
+    u32 m_count = 0;
+
+    static const u32 s_MAP_LOAD_PERCENT = 65;
+    static const u32 s_GROW_FACTOR = 2;
+    static const u32 s_MIN_CAPACITY = 16;
 };
 
 /**********************************************************
@@ -2875,11 +2903,11 @@ CRD_CODE primitiveMap mapMethods[] = {
             if (!Validation::validateInt(meth, args[1], "Iterator")) return Value::Nil();
             if (args[1].asNum() < 0) return Value::False();
             index = (u32)args[1].asNum();
-            if (index >= map->count()-1) return Value::False();
+            if (index >= map->capacity()) return Value::False();
             // Advance the iterator.
             index++;
         }
-        return Value((double)index);
+        return map->getIterIndex(index);
     }},
     {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return Value::Nil();
@@ -2887,7 +2915,7 @@ CRD_CODE primitiveMap mapMethods[] = {
     }},
     {"keyIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = args[0].as<ObjMap>();
-        u32 index = Validation::validateIndex(meth, args[1], map->count(), "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], map->maxIterIndex(), "Iterator");
         if (index == u32_max) return Value::Nil();
         Value res = map->getElementKey(index);
         if (res.isUndefined()) return meth->setError("Invalid map iterator.");
@@ -2895,7 +2923,7 @@ CRD_CODE primitiveMap mapMethods[] = {
     }},
     {"valueIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = args[0].as<ObjMap>();
-        u32 index = Validation::validateIndex(meth, args[1], map->count(), "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], map->maxIterIndex(), "Iterator");
         if (index == u32_max) return Value::Nil();
         Value res = map->getElementValue(index);
         if (res.isUndefined()) return meth->setError("Invalid map iterator.");
@@ -2950,7 +2978,7 @@ CRD_CODE primitiveMap numMetaMethods[] = {
         return Value((double)number);
     }},
     {"infinity", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)INFINITY); }},
-    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((u64)0x7FF8000000000000); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
+    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return Value::NaN(); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
     {"pi", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)3.14159265358979323846264338327950288); }},
     {"tau", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)6.28318530717958647692528676655900577); }},
     {"largest", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)DBL_MAX); }},
@@ -2959,61 +2987,117 @@ CRD_CODE primitiveMap numMetaMethods[] = {
     {"minSafeInteger", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)-9007199254740991.0); }}
 };
 
-#define DEF_NUM_INFIX(name, op)                                 \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                       \
-        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil(); \
-        return Value(args[0].asNum() op args[1].asNum());            \
-    }},
-
-// Defines a primitive on Num that call infix bitwise [op].
-#define DEF_NUM_BITWISE(name, op)                                     \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                \
-        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil(); \
-        u32 left = (u32)args[0].asNum();                              \
-        u32 right = (u32)args[1].asNum();                             \
-        return Value((double) (left op right));                                    \
-    }},
-
-// Defines a primitive method on Num that returns the result of [fn].
-#define DEF_NUM_FN(name, fn)             \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {          \
-        return Value((double)fn(args[0].asNum())); \
-    }},
-
 CRD_CODE primitiveMap numMethods[] = {
-    // Defines a primitive on Num that calls infix [op] and returns [type].
-    DEF_NUM_INFIX("-(_)", -)
-    DEF_NUM_INFIX("+(_)", +)
-    DEF_NUM_INFIX("*(_)", *)
-    DEF_NUM_INFIX("/(_)", /)
-    DEF_NUM_INFIX("<(_)", <)
-    DEF_NUM_INFIX(">(_)", >)
-    DEF_NUM_INFIX("<=(_)", <=)
-    DEF_NUM_INFIX(">=(_)", >=)
-
-    DEF_NUM_BITWISE("&(_)", &)
-    DEF_NUM_BITWISE("|(_)", |)
-    DEF_NUM_BITWISE("^(_)", ^)
-    DEF_NUM_BITWISE("<<(_)", <<)
-    DEF_NUM_BITWISE(">>(_)", >>)
-
-    DEF_NUM_FN("abs", fabs)
-    DEF_NUM_FN("acos", acos)
-    DEF_NUM_FN("asin", asin)
-    DEF_NUM_FN("atan", atan)
-    DEF_NUM_FN("cbrt", cbrt)
-    DEF_NUM_FN("ceil", ceil)
-    DEF_NUM_FN("cos", cos)
-    DEF_NUM_FN("floor", floor)
-    DEF_NUM_FN("-", -)
-    DEF_NUM_FN("round", round)
-    DEF_NUM_FN("sin", sin)
-    DEF_NUM_FN("sqrt", sqrt)
-    DEF_NUM_FN("tan", tan)
-    DEF_NUM_FN("log", log)
-    DEF_NUM_FN("log2", log2)
-    DEF_NUM_FN("exp", exp)
-
+    {"-(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() - args[1].asNum());
+    }},
+    {"+(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() + args[1].asNum());
+    }},
+    {"*(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() * args[1].asNum());
+    }},
+    {"/(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() / args[1].asNum());
+    }},
+    {"<(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() < args[1].asNum());
+    }},
+    {">(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() > args[1].asNum());
+    }},
+    {"<=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() <= args[1].asNum());
+    }},
+    {">=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() >= args[1].asNum());
+    }},
+    {"&(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left & right));
+    }},
+    {"|(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left | right));
+    }},
+    {"^(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left ^ right));
+    }},
+    {"<<(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left << right));
+    }},
+    {">>(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left >> right));
+    }},
+    {"abs", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)fabs(args[0].asNum()));
+    }},
+    {"acos", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)acos(args[0].asNum()));
+    }},
+    {"asin", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)asin(args[0].asNum()));
+    }},
+    {"atan", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)atan(args[0].asNum()));
+    }},
+    {"cbrt", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)cbrt(args[0].asNum()));
+    }},
+    {"ceil", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)ceil(args[0].asNum()));
+    }},
+    {"cos", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)cos(args[0].asNum()));
+    }},
+    {"floor", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)floor(args[0].asNum()));
+    }},
+    {"-", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)-args[0].asNum());
+    }},
+    {"round", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)round(args[0].asNum()));
+    }},
+    {"sin", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)sin(args[0].asNum()));
+    }},
+    {"sqrt", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)sqrt(args[0].asNum()));
+    }},
+    {"tan", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)tan(args[0].asNum()));
+    }},
+    {"log", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)log(args[0].asNum()));
+    }},
+    {"log2", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)log2(args[0].asNum()));
+    }},
+    {"exp", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)exp(args[0].asNum()));
+    }},
     {"%(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
         return Value((double)fmod(args[0].asNum(), args[1].asNum()));
@@ -3315,6 +3399,7 @@ CRD_CODE primitiveMap stringMethods[] = {
         int length = UTF8Coder::encodeNumBytes(codePoint);
         ObjString* res = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, length);
         UTF8Coder::encode(codePoint, (u8*)res->value().c_str());
+        res->makeHash();
         return Value(res);
     }},
     {"startsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -3347,6 +3432,7 @@ CRD_CODE primitiveMap stringMethods[] = {
             int length = UTF8Coder::encodeNumBytes(codePoint);
             ObjString* string = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, length);
             UTF8Coder::encode(codePoint, (u8*)string->value().c_str());
+            string->makeHash();
             return Value(string);
         }
         if (!args[1].is<ObjType::RANGE>()) {
@@ -3371,6 +3457,7 @@ CRD_CODE primitiveMap stringMethods[] = {
                 to += UTF8Coder::encode(codePoint, to);
             }
         }
+        result->makeHash();
         return Value(result);
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -4099,9 +4186,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         };
         #define DEBUG_TRACE_INSTRUCTIONS_CODE() debugTraceInstructions();
     #else
-        #define DEBUG_TRACE_INSTRUCTIONS_CODE() \
-            do {                                \
-            } while (false)
+        #define DEBUG_TRACE_INSTRUCTIONS_CODE() do {} while (false)
     #endif
     #if COMPUTED_GOTO
         static void* dispatchTable[] = {
@@ -6102,6 +6187,8 @@ CRD_CODE bool Value::operator==(const Value& other) const {
         case ObjType::STRING: {
             ObjString* aString = (ObjString*)aObj;
             ObjString* bString = (ObjString*)bObj;
+            if (aString->hash() != bString->hash()) return false;
+            if (aString->length() != bString->length()) return false;
             return aString->value() == bString->value();
         }
         default: return false;
@@ -6145,7 +6232,7 @@ static u32 hashObject(Obj* object) {
             ObjRange* range = (ObjRange*)object;
             return hashNumber(range->getFrom()) ^ hashNumber(range->getTo());
         }
-        case ObjType::STRING: return ObjString::hashString(((ObjString*)object)->value());
+        case ObjType::STRING: return ((ObjString*)object)->hash();
         default:
             ASSERT(false, "Only immutable objects can be hashed.");
             return 0;
@@ -6155,6 +6242,10 @@ static u32 hashObject(Obj* object) {
 // Generates a hash code for [value], which must be one of the built-in
 // immutable types: null, bool, class, num, range, or string.
 u32 hashValue(Value value) {
+    #if NAN_TAGGING
+        if (value.isObj()) return hashObject(value.asObj());
+        return hashBits(value.asBits());
+    #else
     switch (value.getType()) {
         case ValueType::TAG_FALSE: return 0;
         case ValueType::TAG_NIL: return 1;
@@ -6166,6 +6257,7 @@ u32 hashValue(Value value) {
         case ValueType::TAG_NAN:
             UNREACHABLE(); return 0;
     }
+    #endif
 }
 
 /**********************************************************
@@ -6274,11 +6366,11 @@ CRD_CODE int UTF8Coder::decodeNumBytes(u8 byte) {
     return 1;
 }
 
-ObjString::ObjString(Environment& env, const char* text, size_t length) : m_value(text, length) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
+ObjString::ObjString(Environment& env, const char* text, size_t length) : m_value(text, length), m_hash(ObjString::hashString(m_value)) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
-ObjString::ObjString(Environment& env, std::string text) : m_value(text) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
+ObjString::ObjString(Environment& env, std::string text) : m_value(text), m_hash(ObjString::hashString(m_value)) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
-ObjString::ObjString(Environment& env, size_t length) : m_value(length, ' ') { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
+ObjString::ObjString(Environment& env, size_t length) : m_value(length, ' '), m_hash(ObjString::hashString(m_value)) { this->init(env, ObjType::STRING, env.getBaseClass(ObjType::STRING)); }
 
 u32 ObjString::hashString(std::string_view val) {
     // FNV-1a hash. See: http://www.isthe.com/chongo/tech/comp/fnv/
@@ -6529,7 +6621,7 @@ CRD_CODE ObjFiber::ObjFiber(Environment& env, ObjClosure* closure) {
     // CallFrame* frames = vm->allocateArray<CallFrame>(ObjFiber::INITIAL_CALL_FRAMES);
     // Add one slot for the unused implicit receiver slot that the compiler
     // assumes all functions have.
-    int stackCapacity = closure == nullptr ? 1 : powerOf2Ceil(closure->getMaxSlots() + 1);
+    int stackCapacity = closure == nullptr ? ObjFiber::s_INITIAL_STACK_SIZE : powerOf2Ceil(closure->getMaxSlots() + 1);
     this->init(env, ObjType::FIBER, env.getBaseClass(ObjType::FIBER));
     this->m_stack.resize(stackCapacity, Value::Nil());
     this->m_stackTop = this->m_stack.data();
@@ -6740,37 +6832,149 @@ CRD_CODE ObjMap::ObjMap(Environment& env) {
     this->init(env, ObjType::MAP, env.getBaseClass(ObjType::MAP));
 }
 
+static bool findEntry(std::pair<Value, Value>* entries, u32 capacity, Value key, std::pair<Value, Value>** result) {
+    if (capacity == 0) return false;
+    u32 startIndex = hashValue(key) % capacity;
+    u32 index = startIndex;
+    // If we pass a tombstone and don't end up finding the key, its entry will
+    // be re-used for the insert.
+    std::pair<Value, Value>* tombstone = NULL;
+
+    do {
+        std::pair<Value, Value>* entry = &entries[index];
+        if (entry->first.isUndefined()) {
+            // If we found an empty slot, the key is not in the table. If we found a
+            // slot that contains a deleted key, we have to keep looking.
+            if (entry->second.isFalse()) {
+                // We found an empty slot, so we've reached the end of the probe
+                // sequence without finding the key. If we passed a tombstone, then
+                // that's where we should insert the item, otherwise, put it here at
+                // the end of the sequence.
+                *result = tombstone != NULL ? tombstone : entry;
+                return false;
+            }
+            else {
+                // We found a tombstone. We need to keep looking in case the key is
+                // after it, but we'll use this entry as the insertion point if the
+                // key ends up not being found.
+                if (tombstone == NULL) tombstone = entry;
+            }
+        }
+        else if (entry->first == key) {
+            // We found the key.
+            *result = entry;
+            return true;
+        }
+
+        // Try the next slot.
+        index = (index + 1) % capacity;
+    }
+    while (index != startIndex);
+    *result = tombstone;
+    return false;
+}
+
+// Inserts [key] and [value] in the array of [entries] with the given
+// [capacity].
+// Returns `true` if this is the first time [key] was added to the map.
+static bool insertEntry(std::pair<Value, Value>* entries, u32 capacity, Value key, Value value) {
+    // Find the entry for this key.
+    std::pair<Value, Value>* entry;
+    if (findEntry(entries, capacity, key, &entry)) {
+        // Already present, so just replace the value.
+        entry->second = value;
+        return false;
+    }
+    // Not present, so add it.
+    entry->first = key;
+    entry->second = value;
+    return true;
+}
+
+// Updates [map]'s entry array to [capacity].
+CRD_CODE void ObjMap::resizeMap(u32 capacity) {
+    std::vector<std::pair<Value, Value>> new_map(capacity, std::pair<Value, Value>(Value::Undefined(), Value::False()));
+    if (capacity > 0) {
+        for(uint32_t i = 0; i < this->m_map.size(); i++) {
+            std::pair<Value, Value>* entry = &this->m_map.data()[i];
+            // Don't copy empty entries or tombstones.
+            if (entry->first.isUndefined()) continue;
+            insertEntry(new_map.data(), capacity, entry->first, entry->second);
+        }
+    }
+    this->m_map = new_map;
+}
+
 CRD_CODE Value ObjMap::get(Value key) {
-    auto it = this->m_map.find(key);
-    if (it != this->m_map.end()) return it->second;
+    // auto it = this->m_map.find(key);
+    // if (it != this->m_map.end()) return it->second;
+    // return Value::Undefined();
+    std::pair<Value, Value>* entry;
+    if (findEntry(this->m_map.data(), this->m_map.size(), key, &entry)) return entry->second;
     return Value::Undefined();
 }
 
 CRD_CODE void ObjMap::set(Value key, Value value) {
-    this->m_map[key] = value;
+    // this->m_map[key] = value;
+    // If the map is getting too full, make room first.
+    if (this->m_count + 1 > this->m_map.size() * ObjMap::s_MAP_LOAD_PERCENT / 100) {
+        // Figure out the new hash table size.
+        u32 capacity = this->m_map.size() * ObjMap::s_GROW_FACTOR;
+        if (capacity < ObjMap::s_MIN_CAPACITY) capacity = ObjMap::s_MIN_CAPACITY;
+        this->resizeMap(capacity);
+    }
+    if (insertEntry(this->m_map.data(), this->m_map.size(), key, value)) this->m_count++;
 }
 
-CRD_CODE Value ObjMap::getElementKey(u32 index) {
-    auto it = this->m_map.begin();
-    for(u32 i = 0; i < index; i++) it++;
-    return it->first;
+CRD_CODE Value ObjMap::getElementKey(u32 index) const {
+    // auto it = this->m_map.begin();
+    // for(u32 i = 0; i < index; i++) it++;
+    // return it->first;
+    return this->m_map[index].first;
 }
 
-CRD_CODE Value ObjMap::getElementValue(u32 index) {
-    auto it = this->m_map.begin();
-    for(u32 i = 0; i < index; i++) it++;
-    return it->second;
+CRD_CODE Value ObjMap::getElementValue(u32 index) const {
+    // auto it = this->m_map.begin();
+    // for(u32 i = 0; i < index; i++) it++;
+    // return it->second;
+    return this->m_map[index].second;
 }
 
 CRD_CODE void ObjMap::clear() {
     this->m_map.clear();
+    this->m_count = 0;
 }
 
 CRD_CODE Value ObjMap::removeKey(Value key) {
-    Value res = this->get(key);
-    if (res.isUndefined()) return Value::Nil();
-    this->m_map.erase(key);
-    return res;
+    // Value res = this->get(key);
+    // if (res.isUndefined()) return Value::Nil();
+    // this->m_map.erase(key);
+    // return res;
+    std::pair<Value, Value>* entry;
+    if (!findEntry(this->m_map.data(), this->m_map.size(), key, &entry)) return Value::Nil();
+    // Remove the entry from the map. Set this value to true, which marks it as a
+    // deleted slot. When searching for a key, we will stop on empty slots, but
+    // continue past deleted slots.
+    Value value = entry->second;
+    entry->first = Value::Undefined();
+    entry->second = Value::True();
+    this->m_count--;
+    // Removed the last item, so free the array.
+    if (this->m_count == 0) this->clear();
+    else if (this->m_map.size() > ObjMap::s_MIN_CAPACITY && this->m_count < this->m_map.size() / ObjMap::s_GROW_FACTOR * ObjMap::s_MAP_LOAD_PERCENT / 100) {
+        u32 capacity = this->m_map.size() / ObjMap::s_GROW_FACTOR;
+        if (capacity < ObjMap::s_MIN_CAPACITY) capacity = ObjMap::s_MIN_CAPACITY;
+        this->resizeMap(capacity);
+    }
+    return value;
+}
+
+CRD_CODE Value ObjMap::getIterIndex(u32 index) const {
+    // return Value((double) index);
+    for (; index < this->capacity(); index++) {
+        if (!this->getElementKey(index).isUndefined()) return Value((double) index);
+    }
+    return Value::False();
 }
 
 /**********************************************************

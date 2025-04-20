@@ -5,6 +5,7 @@
 
 #include <unordered_map>
 #include <vector>
+#include <list>
 
 namespace Cardinal {
 
@@ -160,53 +161,54 @@ class Value {
 private:
 #if NAN_TAGGING
     u64 m_value;
+
+    // A mask that selects the sign bit.
+    static constexpr u64 SIGN_BIT = static_cast<u64>(1) << 63;
+    // The bits that must be set to indicate a quiet NaN.
+    static constexpr u64 QNAN = static_cast<u64>(0x7ffc000000000000);
+
+    // Singleton values.
+    static constexpr u64 NIL_VAL = QNAN | static_cast<u64>(ValueType::TAG_NIL);
+    static constexpr u64 FALSE_VAL = QNAN | static_cast<u64>(ValueType::TAG_FALSE);
+    static constexpr u64 TRUE_VAL = QNAN | static_cast<u64>(ValueType::TAG_TRUE);
+    static constexpr u64 UNDEFINED_VAL = QNAN | static_cast<u64>(ValueType::TAG_UNDEFINED);
 #else
-    ValueType type;
+    ValueType m_type;
     union {
-        double num;
-        Obj* obj;
-    } as;
+        double m_num;
+        Obj* m_obj;
+    } m_value;
 #endif
 public:
 #if NAN_TAGGING
-    // A mask that selects the sign bit.
-    #define SIGN_BIT ((u64)1 << 63)
-    // The bits that must be set to indicate a quiet NaN.
-    #define QNAN ((u64)0x7ffc000000000000)
-
-    // Singleton values.
-    #define NIL_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_NIL)))
-    #define FALSE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_FALSE)))
-    #define TRUE_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_TRUE)))
-    #define UNDEFINED_VAL ((u64)(QNAN | static_cast<u64>(ValueType::TAG_UNDEFINED)))
-
     // The triple casting is necessary here to satisfy some compilers:
     // 1. (uptr) Convert the pointer to a number of the right size.
     // 2. (u64)  Pad it up to 64 bits in 32-bit builds.
     // 3. Or in the bits to make a tagged Nan.
     // 4. Cast to a typedef'd value.
     // return (Value)(SIGN_BIT | QNAN | (u64)(uptr)(obj));
-    Value(Obj* obj) : m_value((u64)obj | QNAN | SIGN_BIT) {}
+    Value(Obj* obj) : m_value((u64)obj | Value::QNAN | Value::SIGN_BIT) {}
     Value(double num) : m_value(*(u64*)&num) {}
     Value(u64 value) : m_value(value) {}
-    Value() : m_value(NIL_VAL) {}
-    Value(bool boolean) : m_value(boolean ? TRUE_VAL : FALSE_VAL) {}
+    Value() : m_value(Value::NIL_VAL) {}
+    Value(bool boolean) : m_value(boolean ? Value::TRUE_VAL : Value::FALSE_VAL) {}
 
     static Value Nil() { return Value(); }
     static Value False() { return Value(false); }
     static Value True() { return Value(true); }
-    static Value Undefined() { return Value(UNDEFINED_VAL); }
+    static Value Undefined() { return Value(Value::UNDEFINED_VAL); }
+    static Value NaN() { return Value((u64)0x7FF8000000000000); }
 
     double asNum() const { return *(double*)&m_value; }
-    inline Obj* asObj() const { return reinterpret_cast<Obj*>(m_value & ~(SIGN_BIT | QNAN)); }
-    inline bool asBool() const { return m_value == TRUE_VAL; }
-    inline bool isObj() const { return (m_value & (QNAN | SIGN_BIT)) == (QNAN | SIGN_BIT); }
-    inline bool isFalse() const { return m_value == FALSE_VAL; }
+    inline Obj* asObj() const { return reinterpret_cast<Obj*>(m_value & ~(Value::SIGN_BIT | Value::QNAN)); }
+    inline bool asBool() const { return m_value == Value::TRUE_VAL; }
+    inline bool isObj() const { return (m_value & (Value::QNAN | Value::SIGN_BIT)) == (Value::QNAN | Value::SIGN_BIT); }
+    inline bool isFalse() const { return m_value == Value::FALSE_VAL; }
     // bool isTrue() const { return m_value == TRUE_VAL; }
-    bool isBool() const { return m_value == TRUE_VAL || m_value == FALSE_VAL; }
-    inline bool isNil() const { return m_value == NIL_VAL; }
-    inline bool isNum() const { return (m_value & QNAN) != QNAN; }
-    inline bool isUndefined() const { return m_value == UNDEFINED_VAL; }
+    bool isBool() const { return m_value == Value::TRUE_VAL || m_value == Value::FALSE_VAL; }
+    inline bool isNil() const { return m_value == Value::NIL_VAL; }
+    inline bool isNum() const { return (m_value & Value::QNAN) != Value::QNAN; }
+    inline bool isUndefined() const { return m_value == Value::UNDEFINED_VAL; }
     inline bool same(const Value& other) const { return m_value == other.m_value; }
     inline ValueType getType() const { 
         if (isNum()) return ValueType::TAG_NUM;
@@ -222,26 +224,33 @@ public:
     #undef TRUE_VAL
     #undef UNDEFINED_VAL
 #else
-    Value(Obj* obj) : type(ValueType::TAG_OBJ), as{.obj = obj} {}
-    Value(double num) : type(ValueType::TAG_NUM), as{.num = num} {}
-    Value() : type(ValueType::TAG_NIL), as{.num = 0} {}
-    Value(const Value& other) : type(other.type), as(other.as) {}
-    Value(bool boolean) : type(boolean ? ValueType::TAG_TRUE : ValueType::TAG_FALSE), as{.num = 0} {}
+    Value(Obj* obj) : m_type(ValueType::TAG_OBJ), m_value{.m_obj = obj} {}
+    Value(double num) : m_type(ValueType::TAG_NUM), m_value{.m_num = num} {}
+    // Value(u64 value) : m_value(value) {}
+    Value() : m_type(ValueType::TAG_NIL), m_value{.m_num = 0} {}
+    Value(const Value& other) : m_type(other.m_type), m_value(other.m_value) {}
+    Value(bool boolean) : m_type(boolean ? ValueType::TAG_TRUE : ValueType::TAG_FALSE), m_value{.m_num = 0} {}
+    Value(ValueType type) : m_type(type), m_value{.m_num = 0} {}
 
-    double asNum() const { return as.num; }
-    Obj* asObj() const { return as.obj; }
-    bool asBool() const { return type == ValueType::TAG_TRUE; }
-    bool isObj() const { return type == ValueType::TAG_OBJ; }
-    bool isFalse() const { return type == ValueType::TAG_FALSE; }
-    bool isTrue() const { return type == ValueType::TAG_TRUE; }
-    bool isBool() const { return type == ValueType::TAG_TRUE || type == ValueType::TAG_FALSE; }
-    bool isNull() const { return type == ValueType::TAG_NIL; }
-    bool isNum() const { return type == ValueType::TAG_NUM; }
-    bool isUndefined() const { return type == ValueType::TAG_UNDEFINED; }
-    ValueType getType() const { return type; }
+    static Value Nil() { return Value(); }
+    static Value False() { return Value(false); }
+    static Value True() { return Value(true); }
+    static Value Undefined() { return Value(ValueType::TAG_UNDEFINED); }
+    static Value NaN() { return Value(ValueType::TAG_NAN); }
+
+    double asNum() const { return m_value.m_num; }
+    Obj* asObj() const { return m_value.m_obj; }
+    bool asBool() const { return m_type == ValueType::TAG_TRUE; }
+    bool isObj() const { return m_type == ValueType::TAG_OBJ; }
+    bool isFalse() const { return m_type == ValueType::TAG_FALSE; }
+    bool isBool() const { return m_type == ValueType::TAG_TRUE || m_type == ValueType::TAG_FALSE; }
+    bool isNil() const { return m_type == ValueType::TAG_NIL; }
+    bool isNum() const { return m_type == ValueType::TAG_NUM; }
+    bool isUndefined() const { return m_type == ValueType::TAG_UNDEFINED; }
+    ValueType getType() const { return m_type; }
     inline bool same(const Value& other) const { 
-        if (this->type != other.type) return false;
-        if (this->type == ValueType::TAG_NUM) return this->asNum() == other.asNum();
+        if (this->m_type != other.m_type) return false;
+        if (this->m_type == ValueType::TAG_NUM) return this->asNum() == other.asNum();
         return this->asObj() == other.asObj();
     }
 #endif
@@ -297,6 +306,7 @@ public:
     inline std::string& value() { return this->m_value; }
     inline int length() const { return this->m_value.length(); }
     inline u32 hash() const { return this->m_hash; }
+    inline void makeHash() { this->m_hash = ObjString::hashString(this->m_value); }
     static u32 hashString(std::string_view val);
 private:
     std::string m_value;
@@ -651,6 +661,7 @@ private:
     // this smaller makes fibers use less memory (at first) but spends more time
     // reallocating when the call stack grows.
     static const int s_INITIAL_CALL_FRAMES = 4;
+    static const int s_INITIAL_STACK_SIZE = 16;
 };
 
 /**********************************************************
@@ -827,17 +838,33 @@ public:
     // Associates [key] with [value] in [map].
     void set(Value key, Value value);
     // Returns the number of entries in [map].
-    u32 count() const { return this->m_map.size(); }
+    u32 count() const { return this->m_count; }
+    // u32 count() const { return this->m_map.size(); }
+
+    u32 capacity() const { return this->m_map.size(); }
+    // u32 capacity() const { return this->m_map.size() - 1; }
     // Get the key at [index] in [map].
-    Value getElementKey(u32 index);
+    Value getElementKey(u32 index) const;
     // Get the value at [index] in [map].
-    Value getElementValue(u32 index);
+    Value getElementValue(u32 index) const;
     // Clears all entries from [map].
     void clear();
     // Removes [key] from [map], if present. Returns the value for the key if found or `NIL_VAL` otherwise.
     Value removeKey(Value key);
+    Value getIterIndex(u32 index) const;
+    u32 maxIterIndex() const { return this->m_map.size(); }
+
+    void resizeMap(u32 capacity);
 private:
-    std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
+    // std::unordered_map<Value, Value, HashClass, KeyEqual> m_map;
+    std::vector<std::pair<Value, Value>> m_map;
+
+    // The number of entries in the map.
+    u32 m_count = 0;
+
+    static const u32 s_MAP_LOAD_PERCENT = 65;
+    static const u32 s_GROW_FACTOR = 2;
+    static const u32 s_MIN_CAPACITY = 16;
 };
 
 /**********************************************************

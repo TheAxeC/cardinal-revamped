@@ -76,7 +76,8 @@ keys = []
 for animal in animals:
   for adjective in adjectives:
     for adverb in adverbs:
-      keys.append(adverb + " " + adjective + " " + animal)
+      for adverb2 in adverbs:
+        keys.append(adverb + " " + adverb2 + " " + adjective + " " + animal)
 
 start = time.process_time()
 

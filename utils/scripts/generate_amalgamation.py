@@ -77,7 +77,6 @@ def generate(output=None):
     out.write('// This file is an amalgamation of all the source files in the Cardinal project.\n')
     out.write('//////////////////////////////////////////////////////////////////////////////////\n')
     out.write('#pragma once\n')
-    out.write('#define CRD_CODE inline \n')
     # Source files.
     add_file(seen_files, classes, out, join(CRD_DIR, '..', 'src', 'include', 'cardinal.h'))
     # Must be included here because of conditional compilation.

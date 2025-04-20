@@ -538,11 +538,11 @@ CRD_CODE primitiveMap mapMethods[] = {
             if (!Validation::validateInt(meth, args[1], "Iterator")) return Value::Nil();
             if (args[1].asNum() < 0) return Value::False();
             index = (u32)args[1].asNum();
-            if (index >= map->count()-1) return Value::False();
+            if (index >= map->capacity()) return Value::False();
             // Advance the iterator.
             index++;
         }
-        return Value((double)index);
+        return map->getIterIndex(index);
     }},
     {"remove(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return Value::Nil();
@@ -550,7 +550,7 @@ CRD_CODE primitiveMap mapMethods[] = {
     }},
     {"keyIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = args[0].as<ObjMap>();
-        u32 index = Validation::validateIndex(meth, args[1], map->count(), "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], map->maxIterIndex(), "Iterator");
         if (index == u32_max) return Value::Nil();
         Value res = map->getElementKey(index);
         if (res.isUndefined()) return meth->setError("Invalid map iterator.");
@@ -558,7 +558,7 @@ CRD_CODE primitiveMap mapMethods[] = {
     }},
     {"valueIteratorValue_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = args[0].as<ObjMap>();
-        u32 index = Validation::validateIndex(meth, args[1], map->count(), "Iterator");
+        u32 index = Validation::validateIndex(meth, args[1], map->maxIterIndex(), "Iterator");
         if (index == u32_max) return Value::Nil();
         Value res = map->getElementValue(index);
         if (res.isUndefined()) return meth->setError("Invalid map iterator.");
@@ -613,7 +613,7 @@ CRD_CODE primitiveMap numMetaMethods[] = {
         return Value((double)number);
     }},
     {"infinity", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)INFINITY); }},
-    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((u64)0x7FF8000000000000); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
+    {"nan", [](PrimitiveInterface* meth, Value* args) -> Value { return Value::NaN(); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
     {"pi", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)3.14159265358979323846264338327950288); }},
     {"tau", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)6.28318530717958647692528676655900577); }},
     {"largest", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)DBL_MAX); }},
@@ -622,61 +622,117 @@ CRD_CODE primitiveMap numMetaMethods[] = {
     {"minSafeInteger", [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)-9007199254740991.0); }}
 };
 
-#define DEF_NUM_INFIX(name, op)                                 \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                       \
-        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil(); \
-        return Value(args[0].asNum() op args[1].asNum());            \
-    }},
-
-// Defines a primitive on Num that call infix bitwise [op].
-#define DEF_NUM_BITWISE(name, op)                                     \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {                                \
-        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil(); \
-        u32 left = (u32)args[0].asNum();                              \
-        u32 right = (u32)args[1].asNum();                             \
-        return Value((double) (left op right));                                    \
-    }},
-
-// Defines a primitive method on Num that returns the result of [fn].
-#define DEF_NUM_FN(name, fn)             \
-    {name, [](PrimitiveInterface* meth, Value* args) -> Value {          \
-        return Value((double)fn(args[0].asNum())); \
-    }},
-
 CRD_CODE primitiveMap numMethods[] = {
-    // Defines a primitive on Num that calls infix [op] and returns [type].
-    DEF_NUM_INFIX("-(_)", -)
-    DEF_NUM_INFIX("+(_)", +)
-    DEF_NUM_INFIX("*(_)", *)
-    DEF_NUM_INFIX("/(_)", /)
-    DEF_NUM_INFIX("<(_)", <)
-    DEF_NUM_INFIX(">(_)", >)
-    DEF_NUM_INFIX("<=(_)", <=)
-    DEF_NUM_INFIX(">=(_)", >=)
-
-    DEF_NUM_BITWISE("&(_)", &)
-    DEF_NUM_BITWISE("|(_)", |)
-    DEF_NUM_BITWISE("^(_)", ^)
-    DEF_NUM_BITWISE("<<(_)", <<)
-    DEF_NUM_BITWISE(">>(_)", >>)
-
-    DEF_NUM_FN("abs", fabs)
-    DEF_NUM_FN("acos", acos)
-    DEF_NUM_FN("asin", asin)
-    DEF_NUM_FN("atan", atan)
-    DEF_NUM_FN("cbrt", cbrt)
-    DEF_NUM_FN("ceil", ceil)
-    DEF_NUM_FN("cos", cos)
-    DEF_NUM_FN("floor", floor)
-    DEF_NUM_FN("-", -)
-    DEF_NUM_FN("round", round)
-    DEF_NUM_FN("sin", sin)
-    DEF_NUM_FN("sqrt", sqrt)
-    DEF_NUM_FN("tan", tan)
-    DEF_NUM_FN("log", log)
-    DEF_NUM_FN("log2", log2)
-    DEF_NUM_FN("exp", exp)
-
+    {"-(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() - args[1].asNum());
+    }},
+    {"+(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() + args[1].asNum());
+    }},
+    {"*(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() * args[1].asNum());
+    }},
+    {"/(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() / args[1].asNum());
+    }},
+    {"<(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() < args[1].asNum());
+    }},
+    {">(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() > args[1].asNum());
+    }},
+    {"<=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() <= args[1].asNum());
+    }},
+    {">=(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        return Value(args[0].asNum() >= args[1].asNum());
+    }},
+    {"&(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left & right));
+    }},
+    {"|(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left | right));
+    }},
+    {"^(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left ^ right));
+    }},
+    {"<<(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left << right));
+    }},
+    {">>(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
+        u32 left = (u32)args[0].asNum();
+        u32 right = (u32)args[1].asNum();
+        return Value((double)(left >> right));
+    }},
+    {"abs", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)fabs(args[0].asNum()));
+    }},
+    {"acos", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)acos(args[0].asNum()));
+    }},
+    {"asin", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)asin(args[0].asNum()));
+    }},
+    {"atan", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)atan(args[0].asNum()));
+    }},
+    {"cbrt", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)cbrt(args[0].asNum()));
+    }},
+    {"ceil", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)ceil(args[0].asNum()));
+    }},
+    {"cos", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)cos(args[0].asNum()));
+    }},
+    {"floor", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)floor(args[0].asNum()));
+    }},
+    {"-", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)-args[0].asNum());
+    }},
+    {"round", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)round(args[0].asNum()));
+    }},
+    {"sin", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)sin(args[0].asNum()));
+    }},
+    {"sqrt", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)sqrt(args[0].asNum()));
+    }},
+    {"tan", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)tan(args[0].asNum()));
+    }},
+    {"log", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)log(args[0].asNum()));
+    }},
+    {"log2", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)log2(args[0].asNum()));
+    }},
+    {"exp", [](PrimitiveInterface* meth, Value* args) -> Value {
+        return Value((double)exp(args[0].asNum()));
+    }},
     {"%(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
         return Value((double)fmod(args[0].asNum(), args[1].asNum()));
@@ -978,6 +1034,7 @@ CRD_CODE primitiveMap stringMethods[] = {
         int length = UTF8Coder::encodeNumBytes(codePoint);
         ObjString* res = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, length);
         UTF8Coder::encode(codePoint, (u8*)res->value().c_str());
+        res->makeHash();
         return Value(res);
     }},
     {"startsWith(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -1010,6 +1067,7 @@ CRD_CODE primitiveMap stringMethods[] = {
             int length = UTF8Coder::encodeNumBytes(codePoint);
             ObjString* string = meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, length);
             UTF8Coder::encode(codePoint, (u8*)string->value().c_str());
+            string->makeHash();
             return Value(string);
         }
         if (!args[1].is<ObjType::RANGE>()) {
@@ -1034,6 +1092,7 @@ CRD_CODE primitiveMap stringMethods[] = {
                 to += UTF8Coder::encode(codePoint, to);
             }
         }
+        result->makeHash();
         return Value(result);
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {

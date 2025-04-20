@@ -92,7 +92,7 @@ false""")
 
 BENCHMARK("map_numeric", r"""2000001000000""")
 
-BENCHMARK("map_string", r"""12799920000""")
+BENCHMARK("map_string", r"""204799680000""")
 
 BENCHMARK("string_equals", r"""3000000""")
 

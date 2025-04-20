@@ -44,19 +44,19 @@ void call(Cardinal::MethodHandler* handle) {
 
 // Exit codes used by the Cardinal binaries, following the BSD standard
 // The interpreter was used with an incorrect number of arguments
-#define CRD_EX_USAGE 64
+constexpr int CRD_EX_USAGE = 64;
 
 // Compilation error
-#define CRD_EX_DATAERR 65
+constexpr int CRD_EX_DATAERR = 65;
 
 // Runtime error
-#define CRD_EX_SOFTWARE 70
+constexpr int CRD_EX_SOFTWARE = 70;
 
 // Cannot open input file
-#define CRD_EX_NOINPUT 66
+constexpr int CRD_EX_NOINPUT = 66;
 
 // I/O Error
-#define CRD_EX_IOERR 74
+// constexpr int CRD_EX_IOERR = 74;
 
 int handle_args(int argc, const char* argv[]) {
     if (argc < 2) {

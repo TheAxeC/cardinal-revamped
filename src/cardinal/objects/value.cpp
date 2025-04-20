@@ -105,7 +105,7 @@ static u32 hashObject(Obj* object) {
             ObjRange* range = (ObjRange*)object;
             return hashNumber(range->getFrom()) ^ hashNumber(range->getTo());
         }
-        case ObjType::STRING: return ObjString::hashString(((ObjString*)object)->value());
+        case ObjType::STRING: return ((ObjString*)object)->hash();
         default:
             ASSERT(false, "Only immutable objects can be hashed.");
             return 0;
@@ -115,6 +115,10 @@ static u32 hashObject(Obj* object) {
 // Generates a hash code for [value], which must be one of the built-in
 // immutable types: null, bool, class, num, range, or string.
 u32 hashValue(Value value) {
+    #if NAN_TAGGING
+        if (value.isObj()) return hashObject(value.asObj());
+        return hashBits(value.asBits());
+    #else
     switch (value.getType()) {
         case ValueType::TAG_FALSE: return 0;
         case ValueType::TAG_NIL: return 1;
@@ -126,6 +130,7 @@ u32 hashValue(Value value) {
         case ValueType::TAG_NAN:
             UNREACHABLE(); return 0;
     }
+    #endif
 }
 
 /**********************************************************
@@ -489,7 +494,7 @@ CRD_CODE ObjFiber::ObjFiber(Environment& env, ObjClosure* closure) {
     // CallFrame* frames = vm->allocateArray<CallFrame>(ObjFiber::INITIAL_CALL_FRAMES);
     // Add one slot for the unused implicit receiver slot that the compiler
     // assumes all functions have.
-    int stackCapacity = closure == nullptr ? 1 : powerOf2Ceil(closure->getMaxSlots() + 1);
+    int stackCapacity = closure == nullptr ? ObjFiber::s_INITIAL_STACK_SIZE : powerOf2Ceil(closure->getMaxSlots() + 1);
     this->init(env, ObjType::FIBER, env.getBaseClass(ObjType::FIBER));
     this->m_stack.resize(stackCapacity, Value::Nil());
     this->m_stackTop = this->m_stack.data();
@@ -700,37 +705,149 @@ CRD_CODE ObjMap::ObjMap(Environment& env) {
     this->init(env, ObjType::MAP, env.getBaseClass(ObjType::MAP));
 }
 
+static bool findEntry(std::pair<Value, Value>* entries, u32 capacity, Value key, std::pair<Value, Value>** result) {
+    if (capacity == 0) return false;
+    u32 startIndex = hashValue(key) % capacity;
+    u32 index = startIndex;
+    // If we pass a tombstone and don't end up finding the key, its entry will
+    // be re-used for the insert.
+    std::pair<Value, Value>* tombstone = NULL;
+
+    do {
+        std::pair<Value, Value>* entry = &entries[index];
+        if (entry->first.isUndefined()) {
+            // If we found an empty slot, the key is not in the table. If we found a
+            // slot that contains a deleted key, we have to keep looking.
+            if (entry->second.isFalse()) {
+                // We found an empty slot, so we've reached the end of the probe
+                // sequence without finding the key. If we passed a tombstone, then
+                // that's where we should insert the item, otherwise, put it here at
+                // the end of the sequence.
+                *result = tombstone != NULL ? tombstone : entry;
+                return false;
+            }
+            else {
+                // We found a tombstone. We need to keep looking in case the key is
+                // after it, but we'll use this entry as the insertion point if the
+                // key ends up not being found.
+                if (tombstone == NULL) tombstone = entry;
+            }
+        }
+        else if (entry->first == key) {
+            // We found the key.
+            *result = entry;
+            return true;
+        }
+
+        // Try the next slot.
+        index = (index + 1) % capacity;
+    }
+    while (index != startIndex);
+    *result = tombstone;
+    return false;
+}
+
+// Inserts [key] and [value] in the array of [entries] with the given
+// [capacity].
+// Returns `true` if this is the first time [key] was added to the map.
+static bool insertEntry(std::pair<Value, Value>* entries, u32 capacity, Value key, Value value) {
+    // Find the entry for this key.
+    std::pair<Value, Value>* entry;
+    if (findEntry(entries, capacity, key, &entry)) {
+        // Already present, so just replace the value.
+        entry->second = value;
+        return false;
+    }
+    // Not present, so add it.
+    entry->first = key;
+    entry->second = value;
+    return true;
+}
+
+// Updates [map]'s entry array to [capacity].
+CRD_CODE void ObjMap::resizeMap(u32 capacity) {
+    std::vector<std::pair<Value, Value>> new_map(capacity, std::pair<Value, Value>(Value::Undefined(), Value::False()));
+    if (capacity > 0) {
+        for(uint32_t i = 0; i < this->m_map.size(); i++) {
+            std::pair<Value, Value>* entry = &this->m_map.data()[i];
+            // Don't copy empty entries or tombstones.
+            if (entry->first.isUndefined()) continue;
+            insertEntry(new_map.data(), capacity, entry->first, entry->second);
+        }
+    }
+    this->m_map = new_map;
+}
+
 CRD_CODE Value ObjMap::get(Value key) {
-    auto it = this->m_map.find(key);
-    if (it != this->m_map.end()) return it->second;
+    // auto it = this->m_map.find(key);
+    // if (it != this->m_map.end()) return it->second;
+    // return Value::Undefined();
+    std::pair<Value, Value>* entry;
+    if (findEntry(this->m_map.data(), this->m_map.size(), key, &entry)) return entry->second;
     return Value::Undefined();
 }
 
 CRD_CODE void ObjMap::set(Value key, Value value) {
-    this->m_map[key] = value;
+    // this->m_map[key] = value;
+    // If the map is getting too full, make room first.
+    if (this->m_count + 1 > this->m_map.size() * ObjMap::s_MAP_LOAD_PERCENT / 100) {
+        // Figure out the new hash table size.
+        u32 capacity = this->m_map.size() * ObjMap::s_GROW_FACTOR;
+        if (capacity < ObjMap::s_MIN_CAPACITY) capacity = ObjMap::s_MIN_CAPACITY;
+        this->resizeMap(capacity);
+    }
+    if (insertEntry(this->m_map.data(), this->m_map.size(), key, value)) this->m_count++;
 }
 
-CRD_CODE Value ObjMap::getElementKey(u32 index) {
-    auto it = this->m_map.begin();
-    for(u32 i = 0; i < index; i++) it++;
-    return it->first;
+CRD_CODE Value ObjMap::getElementKey(u32 index) const {
+    // auto it = this->m_map.begin();
+    // for(u32 i = 0; i < index; i++) it++;
+    // return it->first;
+    return this->m_map[index].first;
 }
 
-CRD_CODE Value ObjMap::getElementValue(u32 index) {
-    auto it = this->m_map.begin();
-    for(u32 i = 0; i < index; i++) it++;
-    return it->second;
+CRD_CODE Value ObjMap::getElementValue(u32 index) const {
+    // auto it = this->m_map.begin();
+    // for(u32 i = 0; i < index; i++) it++;
+    // return it->second;
+    return this->m_map[index].second;
 }
 
 CRD_CODE void ObjMap::clear() {
     this->m_map.clear();
+    this->m_count = 0;
 }
 
 CRD_CODE Value ObjMap::removeKey(Value key) {
-    Value res = this->get(key);
-    if (res.isUndefined()) return Value::Nil();
-    this->m_map.erase(key);
-    return res;
+    // Value res = this->get(key);
+    // if (res.isUndefined()) return Value::Nil();
+    // this->m_map.erase(key);
+    // return res;
+    std::pair<Value, Value>* entry;
+    if (!findEntry(this->m_map.data(), this->m_map.size(), key, &entry)) return Value::Nil();
+    // Remove the entry from the map. Set this value to true, which marks it as a
+    // deleted slot. When searching for a key, we will stop on empty slots, but
+    // continue past deleted slots.
+    Value value = entry->second;
+    entry->first = Value::Undefined();
+    entry->second = Value::True();
+    this->m_count--;
+    // Removed the last item, so free the array.
+    if (this->m_count == 0) this->clear();
+    else if (this->m_map.size() > ObjMap::s_MIN_CAPACITY && this->m_count < this->m_map.size() / ObjMap::s_GROW_FACTOR * ObjMap::s_MAP_LOAD_PERCENT / 100) {
+        u32 capacity = this->m_map.size() / ObjMap::s_GROW_FACTOR;
+        if (capacity < ObjMap::s_MIN_CAPACITY) capacity = ObjMap::s_MIN_CAPACITY;
+        this->resizeMap(capacity);
+    }
+    return value;
+}
+
+CRD_CODE Value ObjMap::getIterIndex(u32 index) const {
+    // return Value((double) index);
+    for (; index < this->capacity(); index++) {
+        if (!this->getElementKey(index).isUndefined()) return Value((double) index);
+    }
+    return Value::False();
 }
 
 /**********************************************************
