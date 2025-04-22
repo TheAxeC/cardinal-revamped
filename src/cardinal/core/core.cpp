@@ -113,6 +113,29 @@ CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
 }
 
 /**********************************************************
+ * SEQUENCE
+ **********************************************************
+*/
+
+
+
+CRD_CODE primitiveMap sequenceMethods[] = {
+    {"all(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateFn(meth, args[1], "Predicate")) return Value::Nil();
+        int iterateMethod = meth->env->findMethodName("iterate(_)");
+        int iteratorValueMethod = meth->env->findMethodName("iteratorValue(_)");
+        int callMethod = meth->env->findMethodName("call(_)");
+        Value iter = Value::Nil();
+        while (!(iter = meth->env->runMethodArgs(meth->fiber, iterateMethod, meth->status, args[0], iter)).isFalse()) {
+            Value element = meth->env->runMethodArgs(meth->fiber, iteratorValueMethod, meth->status, args[0], iter);
+            Value result = meth->env->runMethodArgs(meth->fiber, callMethod, meth->status, args[1], element);
+            if (result.isFalse()) return Value(false);
+        }
+        return Value(true);
+    }}
+};
+
+/**********************************************************
  * BOOL
  **********************************************************
 */
@@ -168,12 +191,10 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
     // need one slot for the result, so discard the other slot now.
     if (hasValue) vm->fiber->dropStack();
     if (fiber->getFrameCount() == 1 &&
-        fiber->getFrame(0).ip == fiber->getFrame(0).closure->getCode().data()) {
+        fiber->getFrame(0).onStartup()) {
         // The fiber is being started for the first time. If its function takes a
         // parameter, bind an argument to it.
-        if (fiber->getFrame(0).closure->getArity() == 1) {
-            // fiber->stackTop[0] = hasValue ? args[1] : Value::Nil();
-            // fiber->stackTop++;
+        if (fiber->getFrame(0).getArity() == 1) {
             fiber->pushStack(hasValue ? args[1] : Value::Nil());
         }
     } else {
@@ -376,6 +397,20 @@ CRD_CODE primitiveMap listMetaMethods[] = {
     }}};
 
 CRD_CODE primitiveMap listMethods[] = {
+    {"test(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateFn(meth, args[1], "Predicate")) return Value::Nil();
+        // int iterateMethod = meth->env->findMethodName("iterate(_)");
+        // int iteratorValueMethod = meth->env->findMethodName("iteratorValue(_)");
+        int callMethod = meth->env->findMethodName("call(_)");
+        return meth->env->runMethodArgs(meth->fiber, callMethod, meth->status, args[1], args[0]);
+        // Value iter = Value::Nil();
+        // while (!(iter = meth->env->runMethodArgs(meth->fiber, iterateMethod, args[0], iter)).isFalse()) {
+        //     Value element = meth->env->runMethodArgs(meth->fiber, iteratorValueMethod, args[0], iter);
+        //     Value result = meth->env->runMethodArgs(meth->fiber, callMethod, args[1], element);
+        //     if (result.isFalse()) return Value(false);
+        // }
+        // return Value(true);
+    }},
     {"add(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         args[0].as<ObjList>()->append(args[1]);
         return (args[1]);
@@ -1135,7 +1170,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         // indirection before hitting the user's code. Any change to meta may require
         // this constant to be tweaked.
         ObjFiber* currentFiber = meth->fiber;
-        ObjFn* fn = currentFiber->getFrame(currentFiber->getFrameCount() - 2).closure->getFunction();
+        ObjFn* fn = currentFiber->getFrame(currentFiber->getFrameCount() - 2).getFn();
         std::string& module = fn->getModuleName();
         ObjClosure* closure = meth->env->compileSource(module.c_str(), args[1].as<ObjString>()->value().c_str(), args[2].asBool(), args[3].asBool());
         return (closure == nullptr) ? Value::Nil() : Value(closure);

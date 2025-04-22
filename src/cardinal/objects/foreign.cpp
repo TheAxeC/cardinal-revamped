@@ -160,7 +160,7 @@ CRD_CODE LangResult Function::call() {
     }
     // handle->numFrames = 1;
     // CallFrame& frame = handle->frames.emplace_back();
-    handle->getFrame(0).ip = handle->getStack()[0].as<ObjClosure>()->getCode().data();
+    handle->getFrame(0).setIP(handle->getStack()[0].as<ObjClosure>()->getCode().data());
     // The first slot always holds the closure.
     handle->setStackTop(handle->getStack()+1);
     return result;

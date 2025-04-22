@@ -17,7 +17,7 @@ CRD_CODE void Debug::debugPrintStackTrace(ObjFiber* fiber, ErrorFn errorFn) {
     }
     for (int i = fiber->getFrameCount() - 1; i >= 0; i--) {
         CallFrame& frame = fiber->getFrame(i);
-        ObjFn* fn = frame.closure->getFunction();
+        ObjFn* fn = frame.getFn();
         // Skip over stub functions for calling methods from the C API.
         if (fn->getModule() == nullptr) continue;
         // The built-in core module has no name. We explicitly omit it from stack
@@ -25,7 +25,7 @@ CRD_CODE void Debug::debugPrintStackTrace(ObjFiber* fiber, ErrorFn errorFn) {
         // detail of what part of the core module is written in C and what is Custom.
         if (fn->getModuleName() == "") continue;
         // -1 because IP has advanced past the instruction that it just executed.
-        int line = fn->getLine(frame.ip - fn->getCode().data() - 1);
+        int line = fn->getLine(frame.getIP() - fn->getCode().data() - 1);
         errorFn(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->getName());
     }
 }
@@ -89,16 +89,14 @@ CRD_CODE std::string Debug::dumpInstruction(Environment* env, ObjFn* fn, int i, 
             break;
         }
         case OpcodeType::CALL: {
-            int numArgs = bytecode[i - 1] - (u8)Opcode::CALL_0;
             int symbol = readShort();
-            output += std::format("{}_{:<11d} {:5d} '{}'\n", name, numArgs, symbol, env->getMethodName(symbol));
+            output += std::format("{:<16} {:5d} '{}'\n", name, symbol, env->getMethodName(symbol));
             break;
         }
         case OpcodeType::SUPER: {
-            int numArgs = bytecode[i - 1] - (u8)Opcode::SUPER_0;
             int symbol = readShort();
             int superclass = readShort();
-            output += std::format("{}_{:<10d} {:5d} '{}' {:5d}\n", name, numArgs, symbol, env->getMethodName(symbol), superclass);
+            output += std::format("{:<16} {:5d} '{}' {:5d}\n", name, symbol, env->getMethodName(symbol), superclass);
             break;
         }
         case OpcodeType::JUMP: {
@@ -158,9 +156,9 @@ CRD_CODE std::string Debug::dumpStack(ObjFiber* fiber) {
     std::string stack = std::format("(fiber {:p}) ", static_cast<void*>(fiber));
     for (int i = 0; i < fiber->getFrameCount(); i++) {
         CallFrame& frame = fiber->getFrame(i);
-        stack += std::format("  (frame {} - {}) ", i, frame.closure->getFunction()->getName());
-        Value* end = (i == fiber->getFrameCount() - 1) ? fiber->getStackTop() : fiber->getFrame(i + 1).stackStart;
-        for (Value* slot = frame.stackStart; slot < end; slot++) stack += Debug::dumpValue(*slot) + " | ";
+        stack += std::format("  (frame {} - {}) ", i, frame.getFn()->getName());
+        Value* end = (i == fiber->getFrameCount() - 1) ? fiber->getStackTop() : fiber->getFrame(i + 1).getStack();
+        for (Value* slot = frame.getStack(); slot < end; slot++) stack += Debug::dumpValue(*slot) + " | ";
     }
     return stack + "\n";
 }

@@ -14,6 +14,8 @@
 #include "compiler/compiler.h"
 #include "runtime/vm.h"
 
+#include <format>
+
 namespace Cardinal {
 
 static inline int powerOf2Ceil(int n) {
@@ -529,7 +531,7 @@ CRD_CODE void ObjFiber::ensureStack(int needed) {
     if (this->m_stack.data() != oldStack) {
         // Stack pointer for each call frame.
         for (CallFrame& frame : this->m_frames) {
-            frame.stackStart = this->m_stack.data() + (frame.stackStart - oldStack);
+            frame.setStack(this->m_stack.data() + (frame.getStack() - oldStack));
         }
         // Open upvalues.
         for (ObjUpvalue* upvalue = this->m_openUpvalues;
@@ -954,6 +956,7 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
     if (closure == nullptr) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
     ObjFiber* fiber = this->create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    fiber->setState(FiberState::ROOT);
     this->popRoot();  // closure.
     return this->runFiber(fiber);
 }
@@ -975,6 +978,91 @@ CRD_CODE LangResult Environment::runFiber(ObjFiber* fiber) {
     LangResult result = interpreter.runInterpreter(fiber);
     this->m_fibers.pop_back();
     return result;
+}
+
+CRD_CODE Value Environment::runFiberReentrant(ObjFiber*& fiber, bool& status, int numArgs) {
+    Interpreter interpreter(this);
+    fiber->getTopFrame().setEarlyReturn();
+    switch (interpreter.runInterpreter(fiber)) {
+        case LangResult::EARLY_RETURN: {
+            Value returnValue = fiber->popStack();
+            fiber->dropStack(numArgs);
+            fiber->popFrame();
+            return returnValue;
+        }
+        case LangResult::SUCCESS: {
+            // Fiber has been paused or suspended and didn't return.
+            fiber = nullptr;
+            status = false;
+            return Value::Nil();
+        }
+        case LangResult::RUNTIME_ERROR: {
+            status = false;
+            return Value::Nil();
+        }
+        case LangResult::COMPILE_ERROR: UNREACHABLE(); break;
+        case LangResult::ERROR_STACK_TRACE: UNREACHABLE(); break;
+    }
+    UNREACHABLE();
+    return Value::Nil();
+}
+
+CRD_CODE Value Environment::runMethod(ObjFiber*& fiber, int symbol, bool& status, int numArgs) {
+    // The receiver is the first argument.
+    Value* args = fiber->getStackTop() - numArgs;
+    ObjClass* classObj = this->getClass(args[0]);
+    Method* method = nullptr;
+    if (symbol >= classObj->getMethodCount() ||
+        (method = &classObj->getMethod(symbol))->type == MethodType::NONE) {
+        fiber->setError(std::format("{} does not implement '{}'.", classObj->getName(), this->getMethodName(symbol)));
+        status = false;
+        return Value::Nil();
+    }
+    Value returnValue = Value::Nil();
+    switch (method->type) {
+        case MethodType::PRIMITIVE: {
+            PrimitiveInterface res(this, fiber);
+            res.writeFn = this->getWriteFn();
+            returnValue = method->as.primitive(&res, args);
+            if (res.status) {
+                fiber->dropStack(numArgs);
+                return returnValue;
+            }
+            else {
+                status = false;
+                return Value::Nil();
+            }
+        }
+        case MethodType::FUNCTION_CALL: {
+            ASSERT(args[0].is<ObjType::CLOSURE>(), "Receiver must be a closure.");
+            // We only care about missing arguments, not extras. The "- 1" is because
+            // numArgs includes the receiver, the function itself, which we don't want to
+            // count.
+            if (numArgs - 1 < args[0].as<ObjClosure>()->getArity()) {
+                fiber->setError("Function expects more arguments.");
+                return Value::Nil();
+            }
+            PrimitiveInterface res(this, fiber);
+            res.writeFn = this->getWriteFn();
+            method->as.primitive(&res, args);
+            return runFiberReentrant(fiber, status, numArgs);
+        }
+        case MethodType::FOREIGN: {
+            Arguments args = {nullptr, 0};
+            MethodHandler handle = {this, &args};
+            handle.args->args = fiber->getStackTop() - numArgs;
+            method->as.foreign(&handle);
+            // Discard the stack slots for the arguments and temporaries but leave one for the result.
+            fiber->dropStack(numArgs - 1);
+            return fiber->popStack();
+        }
+        case MethodType::BLOCK:
+            fiber->callFunction((ObjClosure*)method->as.closure, numArgs);
+            return runFiberReentrant(fiber, status, numArgs);
+        case MethodType::NONE: UNREACHABLE(); break;
+    }
+    UNREACHABLE();
+    return Value::Nil();
 }
 
 CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source, bool isExpression, bool printErrors) {

@@ -216,19 +216,10 @@ public:
         return static_cast<ValueType>(m_value & static_cast<u64>(ValueType::TAG_MASK)); 
     }
     inline u64 asBits() const { return m_value; }
-    
-    #undef SIGN_BIT
-    #undef QNAN
-    #undef NIL_VAL
-    #undef FALSE_VAL
-    #undef TRUE_VAL
-    #undef UNDEFINED_VAL
 #else
     Value(Obj* obj) : m_type(ValueType::TAG_OBJ), m_value{.m_obj = obj} {}
     Value(double num) : m_type(ValueType::TAG_NUM), m_value{.m_num = num} {}
-    // Value(u64 value) : m_value(value) {}
     Value() : m_type(ValueType::TAG_NIL), m_value{.m_num = 0} {}
-    Value(const Value& other) : m_type(other.m_type), m_value(other.m_value) {}
     Value(bool boolean) : m_type(boolean ? ValueType::TAG_TRUE : ValueType::TAG_FALSE), m_value{.m_num = 0} {}
     Value(ValueType type) : m_type(type), m_value{.m_num = 0} {}
 
@@ -540,7 +531,21 @@ private:
  **********************************************************
 */
 
-struct CallFrame {
+class CallFrame {
+    friend class GarbageCollector;
+public:
+    CallFrame(Value* stackStart, ObjClosure* closure): ip(closure->getCode().data()), closure(closure), stackStart(stackStart) {}
+    inline ObjFn* getFn() const { return this->closure->getFunction(); }
+    ObjUpvalue* getUpvalue(int index) const { return this->closure->getUpvalue(index); }
+    Value* getStack() const { return this->stackStart; }
+    inline u8* getIP() const { return this->ip; }
+    inline void setIP(u8* ip) { this->ip = ip; }
+    inline bool onStartup() const { return this->ip == this->closure->getCode().data(); }
+    inline int getArity() const { return this->closure->getArity(); }
+    inline void setStack(Value* stackStart) { this->stackStart = stackStart; }
+    inline bool isEarlyReturn() const { return this->earlyReturn; }
+    inline void setEarlyReturn() { this->earlyReturn = true; }
+private:
     // Pointer to the current (really next-to-be-executed) instruction in the
     // function's bytecode.
     u8* ip;
@@ -550,6 +555,8 @@ struct CallFrame {
     // the receiver, followed by the function's parameters, then local variables
     // and temporaries.
     Value* stackStart;
+
+    bool earlyReturn = false;
 };
 
 // Tracks how this fiber has been invoked, aside from the ways that can be
@@ -576,10 +583,7 @@ public:
     // Adds a new [CallFrame] to [fiber] invoking [closure] whose stack starts at
     // [stackStart].
     inline void appendCallFrame(ObjClosure* closure, Value* stackStart) {
-        CallFrame& frame = this->m_frames.emplace_back();
-        frame.stackStart = stackStart;
-        frame.closure = closure;
-        frame.ip = closure->getCode().data();
+        this->m_frames.emplace_back(stackStart, closure);
     }
 
     // Ensures [fiber]'s stack has at least [needed] slots.
@@ -992,6 +996,19 @@ public:
     ObjClosure* compileSource(const char* module, const char* source, bool isExpression, bool printErrors);
 
     LangResult runFiber(ObjFiber* fiber);
+
+    Value runFiberReentrant(ObjFiber*& fiber, bool& status, int numArgs);
+
+    Value runMethodArgs(ObjFiber*& fiber, int symbol, bool& status, Value caller, Value arg) {
+        int stackSize = (int)(fiber->getStackTop() - fiber->getStack());
+        int needed = stackSize + 2;
+        fiber->ensureStack(needed);
+        fiber->pushStack(caller);
+        fiber->pushStack(arg);
+        return this->runMethod(fiber, symbol, status, 2);
+    }
+
+    Value runMethod(ObjFiber*& fiber, int symbol, bool& status, int numArgs);
 
     // Compile [source] in the context of [module] and wrap in a fiber that can execute it.
     // Returns nullptr if a compile error occurred.

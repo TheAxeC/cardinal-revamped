@@ -18,6 +18,7 @@ namespace Cardinal {
         ERROR_STACK_TRACE,
         COMPILE_ERROR,
         RUNTIME_ERROR,
+        EARLY_RETURN,
         SUCCESS
     };
 

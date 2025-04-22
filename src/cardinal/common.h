@@ -120,7 +120,7 @@
             abort();                                                             \
         } while (false)
 #else
-#define ASSERT(condition, message) do {} while (false)
+    #define ASSERT(condition, message) do {} while (false)
     // Tell the compiler that this part of the code will never be reached.
     #if defined(_MSC_VER)
         #define UNREACHABLE() __assume(0)
