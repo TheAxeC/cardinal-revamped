@@ -69,6 +69,7 @@ namespace Cardinal {
         ERROR_STACK_TRACE,
         COMPILE_ERROR,
         RUNTIME_ERROR,
+        EARLY_RETURN,
         SUCCESS
     };
 
@@ -417,61 +418,81 @@ namespace Cardinal {
 // These flags are useful for debugging and hacking on the language itself. They are not
 // intended to be used for production code. They default to off.
 
-// Set this to true to print Stacktraces during runtime errors.
-#define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
+#ifdef CRD_DEBUG_BUILD
+    // Set this to true to print Stacktraces during runtime errors.
+    #define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
 
-// Set this to true to stress test the GC. It will perform a collection before
-// every allocation. This is useful to ensure that memory is always correctly
-// reachable.
-#define DEBUG_GC_STRESS 0
+    // Set this to true to stress test the GC. It will perform a collection before
+    // every allocation. This is useful to ensure that memory is always correctly
+    // reachable.
+    #define DEBUG_GC_STRESS 0
 
-// Set this to true to log memory operations as they occur.
-#define DEBUG_TRACE_MEMORY 0
+    // Set this to true to log memory operations as they occur.
+    #define DEBUG_TRACE_MEMORY 0
 
-// Set this to true to log garbage collections as they occur.
-#define DEBUG_TRACE_GC 0
+    // Set this to true to log garbage collections as they occur.
+    #define DEBUG_TRACE_GC 0
 
-// Set this to true to print out the compiled bytecode of each function.
-#define DEBUG_DUMP_COMPILED_CODE 0
+    // Set this to true to print out the compiled bytecode of each function.
+    #define DEBUG_DUMP_COMPILED_CODE 0
 
-// Set this to trace each instruction as it's executed.
-#define DEBUG_TRACE_INSTRUCTIONS 0
+    // Set this to trace each instruction as it's executed.
+    #define DEBUG_TRACE_INSTRUCTIONS 0
 
-// Set this to true to print out during evaluation of the core library compilation.
-// This is useful for debugging the core library itself.
-#define DEBUG_CORE 0
+    // Set this to true to print out during evaluation of the core library compilation.
+    // This is useful for debugging the core library itself.
+    #define DEBUG_CORE 0
 
-// These flags let you control some details of the interpreter's implementation.
-// Usually they trade-off a bit of portability for speed. They default to the
-// most efficient behavior.
+    // These flags let you control some details of the interpreter's implementation.
+    // Usually they trade-off a bit of portability for speed. They default to the
+    // most efficient behavior.
 
-// File extension for source files.
-#define FILE_EXTENSION ".crd"
+    // If true, then the language uses a NaN-tagged double for its core value
+    // representation. Otherwise, it uses a larger more conventional struct. The
+    // former is significantly faster and more compact. The latter is useful for
+    // debugging and may be more portable.
+    //
+    // Defaults to on.
+    #define NAN_TAGGING 0
 
-// If true, then the language uses a NaN-tagged double for its core value
-// representation. Otherwise, it uses a larger more conventional struct. The
-// former is significantly faster and more compact. The latter is useful for
-// debugging and may be more portable.
-//
-// Defaults to on.
-#ifndef NAN_TAGGING
+    // If true, the VM's interpreter loop uses computed gotos. See this for more:
+    // http://gcc.gnu.org/onlinedocs/gcc-3.1.1/gcc/Labels-as-Values.html
+    // Enabling this speeds up the main dispatch loop a bit, but requires compiler
+    // support.
+    // see https://bullno1.com/blog/switched-goto for alternative
+    // Defaults to true on supported compilers.
+    #if !defined(_MSC_VER) || defined(__clang__)
+        #define COMPUTED_GOTO 1
+    #endif
+#else 
+    // Set this to true to print Stacktraces during runtime errors.
+    #define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
+
+    // These flags let you control some details of the interpreter's implementation.
+    // Usually they trade-off a bit of portability for speed. They default to the
+    // most efficient behavior.
+
+    // If true, then the language uses a NaN-tagged double for its core value
+    // representation. Otherwise, it uses a larger more conventional struct. The
+    // former is significantly faster and more compact. The latter is useful for
+    // debugging and may be more portable.
+    //
+    // Defaults to on.
     #define NAN_TAGGING 1
-#endif
 
-// If true, the VM's interpreter loop uses computed gotos. See this for more:
-// http://gcc.gnu.org/onlinedocs/gcc-3.1.1/gcc/Labels-as-Values.html
-// Enabling this speeds up the main dispatch loop a bit, but requires compiler
-// support.
-// see https://bullno1.com/blog/switched-goto for alternative
-// Defaults to true on supported compilers.
-#ifndef COMPUTED_GOTO
-    #if defined(_MSC_VER) && !defined(__clang__)
-        // No computed gotos in Visual Studio.
-        #define COMPUTED_GOTO 0
-    #else
+    // If true, the VM's interpreter loop uses computed gotos. See this for more:
+    // http://gcc.gnu.org/onlinedocs/gcc-3.1.1/gcc/Labels-as-Values.html
+    // Enabling this speeds up the main dispatch loop a bit, but requires compiler
+    // support.
+    // see https://bullno1.com/blog/switched-goto for alternative
+    // Defaults to true on supported compilers.
+    #if !defined(_MSC_VER) || defined(__clang__)
         #define COMPUTED_GOTO 1
     #endif
 #endif
+
+// File extension for source files.
+#define FILE_EXTENSION ".crd"
 
 // This flag control the behavior of the language and VM. 
 // They are intended to be set by the build system, not by hand.
@@ -522,7 +543,7 @@ namespace Cardinal {
             abort();                                                             \
         } while (false)
 #else
-#define ASSERT(condition, message) do {} while (false)
+    #define ASSERT(condition, message) do {} while (false)
     // Tell the compiler that this part of the code will never be reached.
     #if defined(_MSC_VER)
         #define UNREACHABLE() __assume(0)
@@ -807,19 +828,10 @@ public:
         return static_cast<ValueType>(m_value & static_cast<u64>(ValueType::TAG_MASK)); 
     }
     inline u64 asBits() const { return m_value; }
-    
-    #undef SIGN_BIT
-    #undef QNAN
-    #undef NIL_VAL
-    #undef FALSE_VAL
-    #undef TRUE_VAL
-    #undef UNDEFINED_VAL
 #else
     Value(Obj* obj) : m_type(ValueType::TAG_OBJ), m_value{.m_obj = obj} {}
     Value(double num) : m_type(ValueType::TAG_NUM), m_value{.m_num = num} {}
-    // Value(u64 value) : m_value(value) {}
     Value() : m_type(ValueType::TAG_NIL), m_value{.m_num = 0} {}
-    Value(const Value& other) : m_type(other.m_type), m_value(other.m_value) {}
     Value(bool boolean) : m_type(boolean ? ValueType::TAG_TRUE : ValueType::TAG_FALSE), m_value{.m_num = 0} {}
     Value(ValueType type) : m_type(type), m_value{.m_num = 0} {}
 
@@ -988,7 +1000,7 @@ public:
     // is already defined, or -2 if there are too many variables defined.
     // Returns -3 if this is a top-level lowercase variable (localname) that was
     // used before being defined.
-    int defineVariable(Environment& env, const char* name, size_t length, Value value, int* line);
+    int defineVariable(Environment& env, const char* name, size_t length, Value value, int* line=nullptr);
     void defineForeignClass(Environment& env, std::string& className, ForeignClassMethods methods);
     void defineForeignMethod(Environment& env, std::string& className, int symbol, bool isStatic, ForeignMethodFn method);
     ForeignClassData& ensureForeignClass(Environment& env, std::string& className);
@@ -1131,7 +1143,22 @@ private:
  **********************************************************
 */
 
-struct CallFrame {
+class CallFrame {
+    friend class GarbageCollector;
+public:
+    CallFrame(Value* stackStart, ObjClosure* closure): ip(closure->getCode().data()), closure(closure), stackStart(stackStart) {}
+    inline ObjFn* getFn() const { return this->closure->getFunction(); }
+    ObjUpvalue* getUpvalue(int index) const { return this->closure->getUpvalue(index); }
+    Value* getStack() const { return this->stackStart; }
+    inline u8* getIP() const { return this->ip; }
+    inline void setIP(u8* ip) { this->ip = ip; }
+    inline bool onStartup() const { return this->ip == this->closure->getCode().data(); }
+    inline int getArity() const { return this->closure->getArity(); }
+    inline void setStack(Value* stackStart) { this->stackStart = stackStart; }
+    inline bool isEarlyReturn() const { return this->earlyReturn; }
+    inline void setEarlyReturn() { this->earlyReturn = true; }
+    inline ObjClosure* getClosure() const { return this->closure; }
+private:
     // Pointer to the current (really next-to-be-executed) instruction in the
     // function's bytecode.
     u8* ip;
@@ -1141,6 +1168,8 @@ struct CallFrame {
     // the receiver, followed by the function's parameters, then local variables
     // and temporaries.
     Value* stackStart;
+
+    bool earlyReturn = false;
 };
 
 // Tracks how this fiber has been invoked, aside from the ways that can be
@@ -1167,10 +1196,7 @@ public:
     // Adds a new [CallFrame] to [fiber] invoking [closure] whose stack starts at
     // [stackStart].
     inline void appendCallFrame(ObjClosure* closure, Value* stackStart) {
-        CallFrame& frame = this->m_frames.emplace_back();
-        frame.stackStart = stackStart;
-        frame.closure = closure;
-        frame.ip = closure->getCode().data();
+        this->m_frames.emplace_back(stackStart, closure);
     }
 
     // Ensures [fiber]'s stack has at least [needed] slots.
@@ -1583,6 +1609,19 @@ public:
     ObjClosure* compileSource(const char* module, const char* source, bool isExpression, bool printErrors);
 
     LangResult runFiber(ObjFiber* fiber);
+
+    Value runFiberReentrant(ObjFiber*& fiber, bool& status, int numArgs);
+
+    Value runMethodArgs(ObjFiber*& fiber, int symbol, bool& status, Value caller, Value arg) {
+        int stackSize = (int)(fiber->getStackTop() - fiber->getStack());
+        int needed = stackSize + 2;
+        fiber->ensureStack(needed);
+        fiber->pushStack(caller);
+        fiber->pushStack(arg);
+        return this->runMethod(fiber, symbol, status, 2);
+    }
+
+    Value runMethod(ObjFiber*& fiber, int symbol, bool& status, int numArgs);
 
     // Compile [source] in the context of [module] and wrap in a fiber that can execute it.
     // Returns nullptr if a compile error occurred.
@@ -2353,17 +2392,17 @@ static const char* coreModuleSource =
 "class Meta {\n"
 "    static eval(source) {\n"
 "        if (!(source is String)) Fiber.abort(\"Source code must be a string.\")\n"
-"        var closure = compile_(source, false, false)\n"
+"        var closure = compile(source, false, false)\n"
 "        if (closure == null) Fiber.abort(\"Could not compile source code.\")\n"
 "        closure.call()\n"
 "    }\n"
 "    static compileExpression(source) {\n"
 "        if (!(source is String)) Fiber.abort(\"Source code must be a string.\")\n"
-"        return compile_(source, true, true)\n"
+"        return compile(source, true, true)\n"
 "    }\n"
 "    static compile(source) {\n"
 "        if (!(source is String)) Fiber.abort(\"Source code must be a string.\")\n"
-"        return compile_(source, false, true)\n"
+"        return compile(source, false, true)\n"
 "    }\n"
 "}\n";
 
@@ -2478,6 +2517,29 @@ CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
 }
 
 /**********************************************************
+ * SEQUENCE
+ **********************************************************
+*/
+
+
+
+CRD_CODE primitiveMap sequenceMethods[] = {
+    {"all(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateFn(meth, args[1], "Predicate")) return Value::Nil();
+        int iterateMethod = meth->env->findMethodName("iterate(_)");
+        int iteratorValueMethod = meth->env->findMethodName("iteratorValue(_)");
+        int callMethod = meth->env->findMethodName("call(_)");
+        Value iter = Value::Nil();
+        while (!(iter = meth->env->runMethodArgs(meth->fiber, iterateMethod, meth->status, args[0], iter)).isFalse()) {
+            Value element = meth->env->runMethodArgs(meth->fiber, iteratorValueMethod, meth->status, args[0], iter);
+            Value result = meth->env->runMethodArgs(meth->fiber, callMethod, meth->status, args[1], element);
+            if (result.isFalse()) return Value(false);
+        }
+        return Value(true);
+    }}
+};
+
+/**********************************************************
  * BOOL
  **********************************************************
 */
@@ -2533,12 +2595,10 @@ static Value runFiber(PrimitiveInterface* vm, ObjFiber* fiber, Value* args, bool
     // need one slot for the result, so discard the other slot now.
     if (hasValue) vm->fiber->dropStack();
     if (fiber->getFrameCount() == 1 &&
-        fiber->getFrame(0).ip == fiber->getFrame(0).closure->getCode().data()) {
+        fiber->getFrame(0).onStartup()) {
         // The fiber is being started for the first time. If its function takes a
         // parameter, bind an argument to it.
-        if (fiber->getFrame(0).closure->getArity() == 1) {
-            // fiber->stackTop[0] = hasValue ? args[1] : Value::Nil();
-            // fiber->stackTop++;
+        if (fiber->getFrame(0).getArity() == 1) {
             fiber->pushStack(hasValue ? args[1] : Value::Nil());
         }
     } else {
@@ -2692,12 +2752,40 @@ CRD_CODE primitiveMap fnFuncMethods[] = {
     {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 15); }},
     {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 16); }}};
 
+static Value call_recursive(PrimitiveInterface* meth, Value* args, int numArgs) {
+    // +1 to include the function itself.
+    if (numArgs != meth->fiber->getTopFrame().getArity()) {
+        return meth->setError(std::format("Function expects {} argument(s).", meth->fiber->getTopFrame().getArity()));
+    }
+    meth->fiber->callFunction(meth->fiber->getTopFrame().getClosure(), numArgs + 1);
+    meth->status = false;
+    return Value::Nil();
+}
+
 CRD_CODE primitiveMap fnMetaMethods[] = {
     {"new(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Argument")) return Value::Nil();
         // The block argument is already a function, so just return it.
         return (args[1]);
-    }}};
+    }},
+    {"call()", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 0); }},
+    {"call(_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 1); }},
+    {"call(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 2); }},
+    {"call(_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 3); }},
+    {"call(_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 4); }},
+    {"call(_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 5); }},
+    {"call(_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 6); }},
+    {"call(_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 7); }},
+    {"call(_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 8); }},
+    {"call(_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 9); }},
+    {"call(_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 10); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 11); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 12); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 13); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 14); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 15); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 16); }}
+};
 
 CRD_CODE primitiveMap fnMethods[] = {
     {"arity", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -2705,7 +2793,8 @@ CRD_CODE primitiveMap fnMethods[] = {
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "<fn>"));
-    }}};
+    }}
+};
 
 CRD_CODE primitiveFuncList fnFuncs = {
     sizeof(fnMethods) / sizeof(fnMethods[0]),
@@ -2741,6 +2830,20 @@ CRD_CODE primitiveMap listMetaMethods[] = {
     }}};
 
 CRD_CODE primitiveMap listMethods[] = {
+    {"test(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateFn(meth, args[1], "Predicate")) return Value::Nil();
+        // int iterateMethod = meth->env->findMethodName("iterate(_)");
+        // int iteratorValueMethod = meth->env->findMethodName("iteratorValue(_)");
+        int callMethod = meth->env->findMethodName("call(_)");
+        return meth->env->runMethodArgs(meth->fiber, callMethod, meth->status, args[1], args[0]);
+        // Value iter = Value::Nil();
+        // while (!(iter = meth->env->runMethodArgs(meth->fiber, iterateMethod, args[0], iter)).isFalse()) {
+        //     Value element = meth->env->runMethodArgs(meth->fiber, iteratorValueMethod, args[0], iter);
+        //     Value result = meth->env->runMethodArgs(meth->fiber, callMethod, args[1], element);
+        //     if (result.isFalse()) return Value(false);
+        // }
+        // return Value(true);
+    }},
     {"add(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         args[0].as<ObjList>()->append(args[1]);
         return (args[1]);
@@ -3491,7 +3594,7 @@ CRD_CODE primitiveFuncList systemMetaFuncs = {
     systemMeta};
 
 CRD_CODE primitiveMap metamMeta[] = {
-    {"compile_(_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+    {"compile(_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Source code")) return Value::Nil();
         if (!Validation::validateBool(meth, args[2], "isExpression")) return Value::Nil();
         if (!Validation::validateBool(meth, args[3], "PrintErrors")) return Value::Nil();
@@ -3500,7 +3603,7 @@ CRD_CODE primitiveMap metamMeta[] = {
         // indirection before hitting the user's code. Any change to meta may require
         // this constant to be tweaked.
         ObjFiber* currentFiber = meth->fiber;
-        ObjFn* fn = currentFiber->getFrame(currentFiber->getFrameCount() - 2).closure->getFunction();
+        ObjFn* fn = currentFiber->getFrame(currentFiber->getFrameCount() - 2).getFn();
         std::string& module = fn->getModuleName();
         ObjClosure* closure = meth->env->compileSource(module.c_str(), args[1].as<ObjString>()->value().c_str(), args[2].asBool(), args[3].asBool());
         return (closure == nullptr) ? Value::Nil() : Value(closure);
@@ -4083,7 +4186,6 @@ CRD_CODE void Interpreter::bindMethod(int methodType, int symbol, ObjModule* mod
         method.type = MethodType::BLOCK;
         // Patch up the bytecode now that we know the superclass.
         method.as.closure->getFunction()->bindMethodCode(classObj);
-        
     }
     classObj->bindMethod(*this->m_env, symbol, method);
 }
@@ -4124,7 +4226,7 @@ CRD_CODE void Interpreter::createForeign(Value* stack) {
 
 CRD_CODE Value Interpreter::resolveModule(Value name) {
     ObjFiber* fiber = this->m_fiber;
-    ObjFn* fn = fiber->getTopFrame().closure->getFunction();
+    ObjFn* fn = fiber->getTopFrame().getFn();
     std::string& importer = fn->getModuleName();
     std::string resolved = this->m_env->resolveModule(importer.c_str(), name.as<ObjString>()->value().c_str());
     // If they resolved to the exact same string, we don't need to copy it.
@@ -4162,7 +4264,7 @@ CRD_CODE Value Interpreter::importModule(Value name) {
 CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     // Remember the current fiber so we can find it if a GC happens.
     this->m_fiber = fiber;
-    fiber->setState(FiberState::ROOT);
+    // fiber->setState(FiberState::ROOT);
     // Hoist these into local variables. They are accessed frequently in the loop
     // but assigned less frequently. Keeping them in locals and updating them when
     // a call frame has been pushed or popped gives a large speed boost.
@@ -4173,6 +4275,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     u8* ip;
     ObjFn* fn;
     Opcode instruction;
+    Value returnValue;
 
     #if DEBUG_TRACE_INSTRUCTIONS
         // Prints the stack and instruction before each instruction is executed.
@@ -4186,7 +4289,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
         };
         #define DEBUG_TRACE_INSTRUCTIONS_CODE() debugTraceInstructions();
     #else
-        #define DEBUG_TRACE_INSTRUCTIONS_CODE() do {} while (false)
+        #define DEBUG_TRACE_INSTRUCTIONS_CODE() 
     #endif
     #if COMPUTED_GOTO
         static void* dispatchTable[] = {
@@ -4289,14 +4392,14 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     };
 
     auto storeFrame = [&frame, &ip]() {
-        frame->ip = ip;
+        frame->setIP(ip);
     };
 
     auto loadFrame = [&frame, &fiber, &stackStart, &ip, &fn]() {
         frame = &fiber->getTopFrame();
-        stackStart = frame->stackStart;
-        ip = frame->ip;
-        fn = frame->closure->getFunction();
+        stackStart = frame->getStack();
+        ip = frame->getIP();
+        fn = frame->getFn();
     };
 
     auto runtimeError = [&]() {
@@ -4326,8 +4429,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             fiber->pushStack(stackStart[(u8)instruction - (u8)Opcode::LOAD_LOCAL_0]); DISPATCH();
         CASE_CODE(LOAD_LOCAL): fiber->pushStack(stackStart[readByte()]); DISPATCH();
         CASE_CODE(STORE_LOCAL): stackStart[readByte()] = fiber->peekValue(1); DISPATCH();
-        CASE_CODE(LOAD_UPVALUE): fiber->pushStack(*frame->closure->getUpvalue(readByte())->value()); DISPATCH();
-        CASE_CODE(STORE_UPVALUE): *frame->closure->getUpvalue(readByte())->value() = fiber->peekValue(1); DISPATCH();
+        CASE_CODE(LOAD_UPVALUE): fiber->pushStack(*frame->getUpvalue(readByte())->value()); DISPATCH();
+        CASE_CODE(STORE_UPVALUE): *frame->getUpvalue(readByte())->value() = fiber->peekValue(1); DISPATCH();
         CASE_CODE(LOAD_MODULE_VAR): 
         CASE_CODE(STORE_MODULE_VAR): {
             u16 index = readShort();
@@ -4418,18 +4521,19 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                     if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                     DISPATCH();
                 }
+                storeFrame();
                 switch (method->type) {
                     case MethodType::PRIMITIVE: {
                         PrimitiveInterface res(this->m_env, this->m_fiber);
                         res.writeFn = this->m_env->getWriteFn();
-                        args[0] = method->as.primitive(&res, args);
+                        returnValue = method->as.primitive(&res, args);
                         if (res.status) {
                             // The result is now in the first arg slot. Discard the other
                             // stack slots.
-                            fiber->dropStack(numArgs - 1);
+                            fiber->dropStack(numArgs);
+                            fiber->pushStack(returnValue);
                         } else {
                             // An error, fiber switch, or call frame change occurred.
-                            storeFrame();
                             // If we don't have a fiber to switch to, stop interpreting.
                             fiber = res.fiber;
                             this->m_fiber = fiber;
@@ -4438,7 +4542,6 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                                 if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                                 DISPATCH();
                             }
-                            loadFrame();
                         }
                         break;
                     }
@@ -4447,16 +4550,14 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         // We only care about missing arguments, not extras. The "- 1" is because
                         // numArgs includes the receiver, the function itself, which we don't want to
                         // count.
-                        if (numArgs - 1 < args[0].as<ObjClosure>()->getArity()) {
-                            this->m_fiber->setError("Function expects more arguments.");
+                        if (numArgs - 1 != args[0].as<ObjClosure>()->getArity()) {
+                            this->m_fiber->setError(std::format("Function expects {} argument(s).", args[0].as<ObjClosure>()->getArity()));
                             if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                             break;
                         }
-                        storeFrame();
                         PrimitiveInterface res(this->m_env, this->m_fiber);
                         res.writeFn = this->m_env->getWriteFn();
                         method->as.primitive(&res, args);
-                        loadFrame();
                         break;
                     }
                     case MethodType::FOREIGN: {
@@ -4467,14 +4568,11 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
                         break;
                     }
-                    case MethodType::BLOCK:
-                        storeFrame();
-                        fiber->callFunction((ObjClosure*)method->as.closure, numArgs);
-                        loadFrame();
-                        break;
+                    case MethodType::BLOCK: fiber->callFunction((ObjClosure*)method->as.closure, numArgs); break;
                     case MethodType::NONE: UNREACHABLE(); break;
-            }
-            DISPATCH();
+                }
+                loadFrame();
+                DISPATCH();
         }
         CASE_CODE(JUMP): {
             u16 offset = readShort();
@@ -4519,6 +4617,10 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             Value result = fiber->popStack();
             // Close any upvalues still in scope.
             fiber->closeUpvalues(stackStart);
+            if (fiber->getTopFrame().isEarlyReturn()) {
+                fiber->pushStack(result);
+                return LangResult::EARLY_RETURN;
+            }
             // If the fiber is complete, end it.
             if (fiber->getFrameCount() == 1) {
                 // See if there's another fiber to return to. If not, we're done.
@@ -4540,7 +4642,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 // Store the result of the block in the first slot, which is where the caller expects it.
                 stackStart[0] = result;
                 // Discard the stack slots for the call frame (leaving one slot for the result).
-                fiber->setStackTop(frame->stackStart + 1);
+                fiber->setStackTop(frame->getStack() + 1);
             }
             loadFrame();
             DISPATCH();
@@ -4556,10 +4658,10 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 u8 index = readByte();
                 if (isLocal) {
                     // Make an new upvalue to close over the parent's local variable.
-                    closure->setUpvalue(i, fiber->captureUpvalue(*this->m_env, frame->stackStart + index));
+                    closure->setUpvalue(i, fiber->captureUpvalue(*this->m_env, frame->getStack() + index));
                 } else {
                     // Use the same upvalue as the current call frame.
-                    closure->setUpvalue(i, frame->closure->getUpvalue(index));
+                    closure->setUpvalue(i, frame->getUpvalue(index));
                 }
             }
             DISPATCH();
@@ -4570,7 +4672,9 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
             DISPATCH();
         CASE_CODE(FOREIGN_CONSTRUCT): 
             ASSERT(stackStart[0].is<ObjType::CLASS>(), "'this' should be a class.");
+            storeFrame();
             this->createForeign(stackStart);
+            loadFrame();
             if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
             DISPATCH();
         CASE_CODE(CLASS): {
@@ -4804,7 +4908,7 @@ CRD_CODE LangResult Function::call() {
     }
     // handle->numFrames = 1;
     // CallFrame& frame = handle->frames.emplace_back();
-    handle->getFrame(0).ip = handle->getStack()[0].as<ObjClosure>()->getCode().data();
+    handle->getFrame(0).setIP(handle->getStack()[0].as<ObjClosure>()->getCode().data());
     // The first slot always holds the closure.
     handle->setStackTop(handle->getStack()+1);
     return result;
@@ -4875,6 +4979,7 @@ CRD_CODE extern void defaultErrorFn(LangResult type, std::string module, int lin
         case LangResult::COMPILE_ERROR: std::cerr << std::format("[{} line {}] {}\n", module, line, message); break;
         case LangResult::RUNTIME_ERROR: std::cerr << std::format("{}\n", message); break;
         case LangResult::ERROR_STACK_TRACE: std::cerr << std::format("[{} line {}] in {}\n", module, line, message); break;
+        case LangResult::EARLY_RETURN: std::cerr << std::format("[{} line {}] early return\n", module, line); break;
         case LangResult::SUCCESS: break;
         default: break;
     }
@@ -5090,6 +5195,31 @@ struct CompilerUpvalue {
     int index;
 };
 
+// Describes where a variable is declared.
+enum class Scope {
+    // A local variable in the current function.
+    LOCAL,
+    // A local variable declared in an enclosing function.
+    UPVALUE,
+    // A top-level module variable.
+    MODULE
+};
+
+enum class Jump {
+    // Emit a placeholder instruction for the jump to the end of the body. When
+    // we're done compiling the loop body and know where the end is, we'll
+    // replace these with `(u8)Opcode::JUMP` instructions with appropriate offsets.
+    // We use `(u8)Opcode::END` here because that can't occur in the middle of
+    // bytecode.
+    PLACEHOLDER,
+    // A jump to the beginning of a loop.
+    JUMP,
+    // A jump to the end of a conditional block.
+    JUMP_IF,
+    OR,
+    AND
+};
+
 struct Signature;
 
 // Bookkeeping information for compiling a class definition.
@@ -5119,21 +5249,38 @@ public:
     // level code. If there is a parent compiler, then this emits code in the
     // parent compiler to load the resulting function.
     ObjFn* finalizeCompilation(const char* debugName, int length);
-    int emitByte(int byte);
-    // Emits one bytecode instruction.
-    void emitOp(Opcode instruction);
-    // Emits one 16-bit argument, which will be written big endian.
-    void emitShort(int arg);
-    // Emits one bytecode instruction followed by a 8-bit argument. Returns the
-    // index of the argument in the bytecode.
-    int emitByteArg(Opcode instruction, int arg);
-    // Emits one bytecode instruction followed by a 16-bit argument, which will be
-    // written big endian.
-    void emitShortArg(Opcode instruction, int arg);
+    
+    void emitSuperClass();
+    void emitReturn() { this->emitOp(Opcode::RETURN); }
+    void emitEndModule() { this->emitOp(Opcode::END_MODULE); }
+    void finishBody(bool isInitializer, bool isExpressionBody);
+    void popExpression() { this->emitOp(Opcode::POP); }
+    void emitEmptyReturn(bool isInitializer) { this->emitOp(isInitializer ? Opcode::LOAD_LOCAL_0 : Opcode::NIL); }
+    void emitLoopOffset(int offset) { this->emitShortArg(Opcode::LOOP, offset); }
+
+    void emitCall(int arity, bool isSuper, int symbol) { this->emitShortArg(isSuper ? (Opcode)((u8)Opcode::SUPER_0 + arity) : (Opcode)((u8)Opcode::CALL_0 + arity), symbol); }
+
+    void importModule(int moduleConstant) {
+        this->emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
+        // Discard the unused result value from calling the module body's closure.
+        this->emitOp(Opcode::POP);
+    }
+    void importVariable(int sourceVariableConstant) { this->emitShortArg(Opcode::IMPORT_VARIABLE, sourceVariableConstant); }
+    void storeVariable(Scope scope, int index);
+    void loadVariable(Scope scope, int index);
+    void emitTrue() { this->emitOp(Opcode::TRUE); }
+    void emitFalse() { this->emitOp(Opcode::FALSE); }
+    void emitNil() { this->emitOp(Opcode::NIL); }
+
+    void defineMethod(int symbol, bool isStatic);
+    void field(ClassInfo* enclosingClass, bool isLoad, int field);
+    void createMetaclassConstructor(int arity, int symbol, bool isForeign);
+    int emitClass(bool isForeign);
+    
     // Emits [instruction] followed by a placeholder for a jump offset. The
     // placeholder can be patched by calling [jumpPatch]. Returns the index of the
     // placeholder.
-    int emitJump(Opcode instruction);
+    int emitJump(Jump instruction);
     // Replaces the placeholder argument for a previous CODE_JUMP or CODE_JUMP_IF
     // instruction with an offset that jumps to the current end of bytecode.
     void patchJump(int offset);
@@ -5219,6 +5366,18 @@ public:
     // identify the local, only 256 can be in scope at one time.
     static const int s_MAX_LOCALS;
 private:
+    int emitByte(int byte);
+    // Emits one 16-bit argument, which will be written big endian.
+    void emitShort(int arg);
+    // Emits one bytecode instruction.
+    void emitOp(Opcode instruction);
+    // Emits one bytecode instruction followed by a 8-bit argument. Returns the
+    // index of the argument in the bytecode.
+    int emitByteArg(Opcode instruction, int arg);
+    // Emits one bytecode instruction followed by a 16-bit argument, which will be
+    // written big endian.
+    void emitShortArg(Opcode instruction, int arg);
+
     Environment& m_obj;
     Parser& m_parser;
     ObjModule* m_module;
@@ -5266,17 +5425,6 @@ private:
     static const int s_MAX_JUMP = (1 << 16);
 };
 
-
-// Describes where a variable is declared.
-enum class Scope {
-    // A local variable in the current function.
-    LOCAL,
-    // A local variable declared in an enclosing function.
-    UPVALUE,
-    // A top-level module variable.
-    MODULE
-} ;
-
 // A reference to a variable and the scope where it is defined. This contains
 // enough information to emit correct code to load or store the variable.
 struct Variable {
@@ -5289,7 +5437,7 @@ struct Variable {
     // Emits the code to load [variable] onto the stack.
     void loadVariable();
     // Compiles a read or assignment to [variable].
-    void bareName();
+    void storeVariable();
     // Look up [name] in the current scope to see what variable it refers to.
     // Returns the variable either in module scope, local scope, or the enclosing
     // function's upvalue list. Returns a variable with index -1 if not found.
@@ -5348,10 +5496,10 @@ struct Signature {
     int getArity() { return m_arity; }
     void setName(std::string_view name) { m_name = name; }
 
-    void call(Opcode instruction);
+    void call(bool isSuper);
     // Compiles an (optional) argument list for a method call with [methodSignature]
     // and then calls it.
-    void methodCall(Opcode instruction);
+    void methodCall(bool isSuper);
     // Parses a comma-separated list of arguments. Modifies [signature] to include
     // the arity of the argument list.
     // Parses the rest of a comma-separated parameter list after the opening
@@ -5365,7 +5513,7 @@ struct Signature {
     bool maybeSetter();
     // Compiles a call whose name is the previously consumed token. This includes
     // getters, method calls with arguments, and setter calls.
-    static void namedCall(Analyser& p, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction);
+    static void namedCall(Analyser& p, Parser& parser, CodeGenerator& emit, bool canAssign, bool isSuper);
 
     // Gets the symbol for a method with [signature].
     int signatureSymbol();
@@ -5620,6 +5768,8 @@ public:
     Token& seePrevious() { return m_previous; }
     Token& seeCurrent() { return m_current; }
     Token& seeNext() { return m_next; }
+    // Lex the next token and store it in [parser.next].
+    void nextToken();
     bool hadError() { return m_hasError; }
     // Outputs a compile or syntax error. This also marks the compilation as having
     // an error, which ensures that the resulting code will be discarded and never
@@ -5629,6 +5779,7 @@ public:
     // after that. That's so that we can try to find as many compilation errors in
     // one pass as possible instead of just bailing at the first one.
     void printError(int line, std::string_view str);
+private:
     // Outputs a lexical error.
     void lexError(std::string_view mes);
     // Returns the current character the parser is sitting on.
@@ -5661,8 +5812,6 @@ public:
     void readRawString();
     // Finishes lexing a string literal.
     void readString();
-    // Lex the next token and store it in [parser.next].
-    void nextToken();
 private:
     // The table of reserved words and their associated token types.
     static const Keyword s_KEYWORDS[];
@@ -5712,13 +5861,10 @@ public:
     Parser(const char* source, bool printErrors, std::string_view name, ErrorFn error);
     Token& seePrevious() { return this->m_lexer.seePrevious(); }
     Token& seeCurrent() { return this->m_lexer.seeCurrent(); }
-    Token& seeNext() { return this->m_lexer.seeNext(); }
     // Advances the parser to the next token.
     void nextToken();
     // Returns the type of the current token.
     TokenType peek();
-    // Returns the type of the upcoming token.
-    TokenType peekNext();
     // Match with a token type.
     bool match(TokenType expected);
     // Consumes the current token if it is of the expected type. Emits an error
@@ -5731,8 +5877,6 @@ public:
     void consumeLine(std::string_view errorMessage);
     // Allows a newline to appear before a "." in a method call.
     void allowLineBeforeDot();
-    // Consumes the current token if it is a literal token. Returns the value of the
-    LexValue consumeLiteral(std::string_view message);
     // Returns the current line number in the source code.
     int getLine();
     // Outputs a compile or syntax error. This also marks the compilation as having
@@ -5746,6 +5890,8 @@ public:
     // Outputs a compile or syntax error. This also marks the compilation as having
     bool hasError();
 private:
+    // Returns the type of the upcoming token.
+    TokenType peekNext();
     // The lexer for the source code.
     Lexer m_lexer;
 };
@@ -6140,6 +6286,8 @@ CRD_CODE void GarbageCollector::markCompiler(Environment& env) {
 
 
 
+
+#include <format>
 
 namespace Cardinal {
 
@@ -6656,7 +6804,7 @@ CRD_CODE void ObjFiber::ensureStack(int needed) {
     if (this->m_stack.data() != oldStack) {
         // Stack pointer for each call frame.
         for (CallFrame& frame : this->m_frames) {
-            frame.stackStart = this->m_stack.data() + (frame.stackStart - oldStack);
+            frame.setStack(this->m_stack.data() + (frame.getStack() - oldStack));
         }
         // Open upvalues.
         for (ObjUpvalue* upvalue = this->m_openUpvalues;
@@ -7081,6 +7229,7 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
     if (closure == nullptr) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
     ObjFiber* fiber = this->create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
+    fiber->setState(FiberState::ROOT);
     this->popRoot();  // closure.
     return this->runFiber(fiber);
 }
@@ -7102,6 +7251,91 @@ CRD_CODE LangResult Environment::runFiber(ObjFiber* fiber) {
     LangResult result = interpreter.runInterpreter(fiber);
     this->m_fibers.pop_back();
     return result;
+}
+
+CRD_CODE Value Environment::runFiberReentrant(ObjFiber*& fiber, bool& status, int numArgs) {
+    Interpreter interpreter(this);
+    fiber->getTopFrame().setEarlyReturn();
+    switch (interpreter.runInterpreter(fiber)) {
+        case LangResult::EARLY_RETURN: {
+            Value returnValue = fiber->popStack();
+            fiber->dropStack(numArgs);
+            fiber->popFrame();
+            return returnValue;
+        }
+        case LangResult::SUCCESS: {
+            // Fiber has been paused or suspended and didn't return.
+            fiber = nullptr;
+            status = false;
+            return Value::Nil();
+        }
+        case LangResult::RUNTIME_ERROR: {
+            status = false;
+            return Value::Nil();
+        }
+        case LangResult::COMPILE_ERROR: UNREACHABLE(); break;
+        case LangResult::ERROR_STACK_TRACE: UNREACHABLE(); break;
+    }
+    UNREACHABLE();
+    return Value::Nil();
+}
+
+CRD_CODE Value Environment::runMethod(ObjFiber*& fiber, int symbol, bool& status, int numArgs) {
+    // The receiver is the first argument.
+    Value* args = fiber->getStackTop() - numArgs;
+    ObjClass* classObj = this->getClass(args[0]);
+    Method* method = nullptr;
+    if (symbol >= classObj->getMethodCount() ||
+        (method = &classObj->getMethod(symbol))->type == MethodType::NONE) {
+        fiber->setError(std::format("{} does not implement '{}'.", classObj->getName(), this->getMethodName(symbol)));
+        status = false;
+        return Value::Nil();
+    }
+    Value returnValue = Value::Nil();
+    switch (method->type) {
+        case MethodType::PRIMITIVE: {
+            PrimitiveInterface res(this, fiber);
+            res.writeFn = this->getWriteFn();
+            returnValue = method->as.primitive(&res, args);
+            if (res.status) {
+                fiber->dropStack(numArgs);
+                return returnValue;
+            }
+            else {
+                status = false;
+                return Value::Nil();
+            }
+        }
+        case MethodType::FUNCTION_CALL: {
+            ASSERT(args[0].is<ObjType::CLOSURE>(), "Receiver must be a closure.");
+            // We only care about missing arguments, not extras. The "- 1" is because
+            // numArgs includes the receiver, the function itself, which we don't want to
+            // count.
+            if (numArgs - 1 < args[0].as<ObjClosure>()->getArity()) {
+                fiber->setError("Function expects more arguments.");
+                return Value::Nil();
+            }
+            PrimitiveInterface res(this, fiber);
+            res.writeFn = this->getWriteFn();
+            method->as.primitive(&res, args);
+            return runFiberReentrant(fiber, status, numArgs);
+        }
+        case MethodType::FOREIGN: {
+            Arguments args = {nullptr, 0};
+            MethodHandler handle = {this, &args};
+            handle.args->args = fiber->getStackTop() - numArgs;
+            method->as.foreign(&handle);
+            // Discard the stack slots for the arguments and temporaries but leave one for the result.
+            fiber->dropStack(numArgs - 1);
+            return fiber->popStack();
+        }
+        case MethodType::BLOCK:
+            fiber->callFunction((ObjClosure*)method->as.closure, numArgs);
+            return runFiberReentrant(fiber, status, numArgs);
+        case MethodType::NONE: UNREACHABLE(); break;
+    }
+    UNREACHABLE();
+    return Value::Nil();
 }
 
 CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source, bool isExpression, bool printErrors) {
@@ -7229,7 +7463,7 @@ CRD_CODE void Debug::debugPrintStackTrace(ObjFiber* fiber, ErrorFn errorFn) {
     }
     for (int i = fiber->getFrameCount() - 1; i >= 0; i--) {
         CallFrame& frame = fiber->getFrame(i);
-        ObjFn* fn = frame.closure->getFunction();
+        ObjFn* fn = frame.getFn();
         // Skip over stub functions for calling methods from the C API.
         if (fn->getModule() == nullptr) continue;
         // The built-in core module has no name. We explicitly omit it from stack
@@ -7237,7 +7471,7 @@ CRD_CODE void Debug::debugPrintStackTrace(ObjFiber* fiber, ErrorFn errorFn) {
         // detail of what part of the core module is written in C and what is Custom.
         if (fn->getModuleName() == "") continue;
         // -1 because IP has advanced past the instruction that it just executed.
-        int line = fn->getLine(frame.ip - fn->getCode().data() - 1);
+        int line = fn->getLine(frame.getIP() - fn->getCode().data() - 1);
         errorFn(LangResult::ERROR_STACK_TRACE, fn->getModuleName(), line, fn->getName());
     }
 }
@@ -7301,16 +7535,14 @@ CRD_CODE std::string Debug::dumpInstruction(Environment* env, ObjFn* fn, int i, 
             break;
         }
         case OpcodeType::CALL: {
-            int numArgs = bytecode[i - 1] - (u8)Opcode::CALL_0;
             int symbol = readShort();
-            output += std::format("{}_{:<11d} {:5d} '{}'\n", name, numArgs, symbol, env->getMethodName(symbol));
+            output += std::format("{:<16} {:5d} '{}'\n", name, symbol, env->getMethodName(symbol));
             break;
         }
         case OpcodeType::SUPER: {
-            int numArgs = bytecode[i - 1] - (u8)Opcode::SUPER_0;
             int symbol = readShort();
             int superclass = readShort();
-            output += std::format("{}_{:<10d} {:5d} '{}' {:5d}\n", name, numArgs, symbol, env->getMethodName(symbol), superclass);
+            output += std::format("{:<16} {:5d} '{}' {:5d}\n", name, symbol, env->getMethodName(symbol), superclass);
             break;
         }
         case OpcodeType::JUMP: {
@@ -7370,9 +7602,9 @@ CRD_CODE std::string Debug::dumpStack(ObjFiber* fiber) {
     std::string stack = std::format("(fiber {:p}) ", static_cast<void*>(fiber));
     for (int i = 0; i < fiber->getFrameCount(); i++) {
         CallFrame& frame = fiber->getFrame(i);
-        stack += std::format("  (frame {} - {}) ", i, frame.closure->getFunction()->getName());
-        Value* end = (i == fiber->getFrameCount() - 1) ? fiber->getStackTop() : fiber->getFrame(i + 1).stackStart;
-        for (Value* slot = frame.stackStart; slot < end; slot++) stack += Debug::dumpValue(*slot) + " | ";
+        stack += std::format("  (frame {} - {}) ", i, frame.getFn()->getName());
+        Value* end = (i == fiber->getFrameCount() - 1) ? fiber->getStackTop() : fiber->getFrame(i + 1).getStack();
+        for (Value* slot = frame.getStack(); slot < end; slot++) stack += Debug::dumpValue(*slot) + " | ";
     }
     return stack + "\n";
 }
@@ -7414,9 +7646,9 @@ CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool is
                 break;
             }
         }
-        this->m_emit.emitOp(Opcode::END_MODULE);
+        this->m_emit.emitEndModule();
     }
-    this->m_emit.emitOp(Opcode::RETURN);
+    this->m_emit.emitReturn();
     // See if there are any implicitly declared module-level variables that never
     // got an explicit definition. They will have values that are numbers
     // indicating the line where the variable was first used.
@@ -7466,12 +7698,7 @@ CRD_CODE void Analyser::statement() {
         // Since we will be jumping out of the scope, make sure any locals in it
         // are discarded first.
         this->m_emit.discardLocals(this->m_loop->getScopeDepth() + 1);
-        // Emit a placeholder instruction for the jump to the end of the body. When
-        // we're done compiling the loop body and know where the end is, we'll
-        // replace these with `(u8)Opcode::JUMP` instructions with appropriate offsets.
-        // We use `(u8)Opcode::END` here because that can't occur in the middle of
-        // bytecode.
-        this->m_emit.emitJump(Opcode::END);
+        this->m_emit.emitJump(Jump::PLACEHOLDER);
     }
     else if (this->m_parser->match(TokenType::CONTINUE)) {
         if (this->m_loop == nullptr) {
@@ -7483,7 +7710,7 @@ CRD_CODE void Analyser::statement() {
         this->m_emit.discardLocals(this->m_loop->getScopeDepth() + 1);
         // emit a jump back to the top of the loop
         int loopOffset = this->m_emit.getCodeSize() - this->m_loop->getStart() + 2;
-        this->m_emit.emitShortArg(Opcode::LOOP, loopOffset);
+        this->m_emit.emitLoopOffset(loopOffset);
     }
     else if (this->m_parser->match(TokenType::FOR)) {
         ForStatement forstat(*this, *this->m_parser, this->m_emit);
@@ -7498,14 +7725,13 @@ CRD_CODE void Analyser::statement() {
         if (this->m_parser->peek() == TokenType::LINE) {
             // If there's no expression after return, initializers should 
             // return 'this' and regular methods should return null
-            Opcode result = this->m_isInitializer ? Opcode::LOAD_LOCAL_0 : Opcode::NIL;
-            this->m_emit.emitOp(result);
+            this->m_emit.emitEmptyReturn(this->m_isInitializer);
         }
         else {
             if (this->m_isInitializer) this->m_parser->parseError("A constructor cannot return a value.");
             this->expression();
         }
-        this->m_emit.emitOp(Opcode::RETURN);
+        this->m_emit.emitReturn();
     }
     else if (this->m_parser->match(TokenType::WHILE)) {
         WhileStatement whilestat(*this, *this->m_parser, this->m_emit);
@@ -7516,14 +7742,14 @@ CRD_CODE void Analyser::statement() {
         this->m_emit.pushScope();
         if (this->finishBlock()) {
             // Block was an expression, so discard it.
-            this->m_emit.emitOp(Opcode::POP);
+            this->m_emit.popExpression();
         }
         this->m_emit.popScope();
     }
     else {
         // Expression statement.
         this->expression();
-        this->m_emit.emitOp(Opcode::POP);
+        this->m_emit.popExpression();
     }
 }
 
@@ -7576,16 +7802,7 @@ CRD_CODE bool Analyser::finishBlock() {
 
 CRD_CODE void Analyser::finishBody() {
     bool isExpressionBody = this->finishBlock();
-    if (this->m_isInitializer) {
-        // If the initializer body evaluates to a value, discard it.
-        if (isExpressionBody) this->m_emit.emitOp(Opcode::POP);
-        // The receiver is always stored in the first local slot.
-        this->m_emit.emitOp(Opcode::LOAD_LOCAL_0);
-    } else if (!isExpressionBody) {
-        // Implicitly return null in statement bodies.
-        this->m_emit.emitOp(Opcode::NIL);
-    }
-    this->m_emit.emitOp(Opcode::RETURN);
+    this->m_emit.finishBody(this->m_isInitializer, isExpressionBody);
 }
 
 CRD_CODE Compiler::Compiler(Environment& env, Parser& parser) : analyser(env, parser) {}
@@ -7662,6 +7879,19 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
     return this->m_fn;
 }
 
+CRD_CODE void CodeGenerator::finishBody(bool isInitializer, bool isExpressionBody) {
+    if (isInitializer) {
+        // If the initializer body evaluates to a value, discard it.
+        if (isExpressionBody) this->emitOp(Opcode::POP);
+        // The receiver is always stored in the first local slot.
+        this->emitOp(Opcode::LOAD_LOCAL_0);
+    } else if (!isExpressionBody) {
+        // Implicitly return null in statement bodies.
+        this->emitOp(Opcode::NIL);
+    }
+    this->emitOp(Opcode::RETURN);
+}
+
 // Emits one single-byte argument. Returns its index.
 CRD_CODE int CodeGenerator::emitByte(int byte) {
     this->m_fn->pushInstruction(byte, this->m_parser.getLine());
@@ -7682,6 +7912,10 @@ CRD_CODE void CodeGenerator::emitShort(int arg) {
     this->emitByte(arg & 0xff);
 }
 
+CRD_CODE void CodeGenerator::emitSuperClass() {
+    this->emitShort(this->addConstant(Value::Nil()));
+}
+
 // Emits one bytecode instruction followed by a 8-bit argument. Returns the
 // index of the argument in the bytecode.
 CRD_CODE int CodeGenerator::emitByteArg(Opcode instruction, int arg) {
@@ -7699,8 +7933,17 @@ CRD_CODE void CodeGenerator::emitShortArg(Opcode instruction, int arg) {
 // Emits [instruction] followed by a placeholder for a jump offset. The
 // placeholder can be patched by calling [jumpPatch]. Returns the index of the
 // placeholder.
-CRD_CODE int CodeGenerator::emitJump(Opcode instruction) {
-    this->emitOp(instruction);
+CRD_CODE int CodeGenerator::emitJump(Jump instruction) {
+    switch (instruction) {
+        case Jump::JUMP: this->emitOp(Opcode::JUMP); break;
+        case Jump::JUMP_IF: this->emitOp(Opcode::JUMP_IF); break;
+        case Jump::OR: this->emitOp(Opcode::OR); break;
+        case Jump::AND: this->emitOp(Opcode::AND); break;
+        case Jump::PLACEHOLDER: this->emitOp(Opcode::END); break;
+        default:
+            this->m_parser.parseError("Invalid jump instruction.");
+            return -1;
+    }
     this->emitByte(0xff);
     return this->emitByte(0xff) - 1;
 }
@@ -7920,6 +8163,52 @@ CRD_CODE int CodeGenerator::discardLocals(int depth) {
     return this->m_numLocals - local - 1;
 }
 
+CRD_CODE void CodeGenerator::storeVariable(Scope scope, int index) {
+    switch (scope) {
+        case Scope::LOCAL: this->emitByteArg(Opcode::STORE_LOCAL, index); break;
+        case Scope::UPVALUE: this->emitByteArg(Opcode::STORE_UPVALUE, index); break;
+        case Scope::MODULE: this->emitShortArg(Opcode::STORE_MODULE_VAR, index); break;
+        default: break;
+    }
+}
+
+CRD_CODE void CodeGenerator::loadVariable(Scope scope, int index) {
+    switch (scope) {
+        case Scope::LOCAL: this->loadLocal(index); break;
+        case Scope::UPVALUE: this->emitByteArg(Opcode::LOAD_UPVALUE, index); break;
+        case Scope::MODULE: this->emitShortArg(Opcode::LOAD_MODULE_VAR, index); break;
+        default: break;
+    }
+}
+
+CRD_CODE void CodeGenerator::field(ClassInfo* enclosingClass, bool isLoad, int field) {
+    // If we're directly inside a method, use a more optimal instruction.
+    if (this->insideMethod(enclosingClass)) { 
+        this->emitByteArg(isLoad ? Opcode::LOAD_FIELD_THIS : Opcode::STORE_FIELD_THIS, field);
+    }
+    else {
+        this->loadThis();
+        this->emitByteArg(isLoad ? Opcode::LOAD_FIELD : Opcode::STORE_FIELD, field);
+    }
+}
+
+CRD_CODE void CodeGenerator::defineMethod(int symbol, bool isStatic) {
+    this->emitShortArg(isStatic ? Opcode::METHOD_STATIC : Opcode::METHOD_INSTANCE, symbol);
+}
+
+CRD_CODE void CodeGenerator::createMetaclassConstructor(int arity, int symbol, bool isForeign) {
+    this->emitOp(isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
+    this->emitShortArg((Opcode)(static_cast<u8>(Opcode::CALL_0) + arity), symbol);
+    this->emitOp(Opcode::RETURN);
+    this->finalizeCompilation("", 0);
+}
+
+CRD_CODE int CodeGenerator::emitClass(bool isForeign) {
+    if (!isForeign) return this->emitByteArg(Opcode::CLASS, 255);
+    this->emitOp(Opcode::FOREIGN_CLASS);
+    return -1;
+}
+
 /************************************************************************
  * VARIABLE
  ************************************************************************
@@ -7935,22 +8224,11 @@ CRD_CODE Variable::Variable(CodeGenerator& comp, const char* name, int length): 
 }
 
 CRD_CODE void Variable::loadVariable() {
-    switch (this->m_scope) {
-        case Scope::LOCAL: this->m_comp.loadLocal(this->m_index); break;
-        case Scope::UPVALUE: this->m_comp.emitByteArg(Opcode::LOAD_UPVALUE, this->m_index); break;
-        case Scope::MODULE: this->m_comp.emitShortArg(Opcode::LOAD_MODULE_VAR, this->m_index); break;
-        default: break;
-    }
+    this->m_comp.loadVariable(this->m_scope, this->m_index);
 }
 
-CRD_CODE void Variable::bareName() {
-    // Emit the store instruction.
-    switch (this->m_scope) {
-        case Scope::LOCAL: this->m_comp.emitByteArg(Opcode::STORE_LOCAL, this->m_index); break;
-        case Scope::UPVALUE: this->m_comp.emitByteArg(Opcode::STORE_UPVALUE, this->m_index); break;
-        case Scope::MODULE: this->m_comp.emitShortArg(Opcode::STORE_MODULE_VAR, this->m_index); break;
-        default: break;
-    }
+CRD_CODE void Variable::storeVariable() {
+    this->m_comp.storeVariable(this->m_scope, this->m_index);
 }
 
 CRD_CODE Variable Variable::resolveName(CodeGenerator& comp, const char* name, int length) {
@@ -8009,9 +8287,9 @@ CRD_CODE int Signature::signatureSymbol() {
     return this->m_emit.ensureMethodName(this->signatureToString());
 }
 
-CRD_CODE void Signature::call(Opcode instruction) {
+CRD_CODE void Signature::call(bool isSuper) {
     int symbol = this->signatureSymbol();
-    this->m_emit.emitShortArg((Opcode)(static_cast<u8>(instruction) + this->m_arity), symbol);
+    this->m_emit.emitCall(this->m_arity, isSuper, symbol);
     // Super calls need to be statically bound to the class's superclass. This
     // ensures we call the right method even when a method containing a super
     // call is inherited by another subclass.
@@ -8019,10 +8297,10 @@ CRD_CODE void Signature::call(Opcode instruction) {
     // superclass in a constant. So, here, we create a slot in the constant
     // table and store nullptr in it. When the method is bound, we'll look up the
     // superclass then and store it in the constant slot.
-    if (instruction == Opcode::SUPER_0) this->m_emit.emitShort(this->m_emit.addConstant(Value::Nil()));
+    if (isSuper) this->m_emit.emitSuperClass();
 }
 
-CRD_CODE void Signature::methodCall(Opcode instruction) {
+CRD_CODE void Signature::methodCall(bool isSuper) {
     // Make a new signature that contains the updated arity and type based on
     // the arguments we find.
     Signature called(this->m_name, SignatureType::GETTER, 0, this->m_comp, this->m_parser, this->m_emit);
@@ -8060,7 +8338,7 @@ CRD_CODE void Signature::methodCall(Opcode instruction) {
         if (called.m_type != SignatureType::METHOD) this->m_parser.parseError("A superclass constructor must have an argument list.");
         called.m_type = SignatureType::INITIALIZER;
     }
-    called.call(instruction);
+    called.call(isSuper);
 }
 
 CRD_CODE void Signature::finishArgOrParamList(bool isArgList) {
@@ -8095,7 +8373,7 @@ CRD_CODE bool Signature::maybeSetter() {
     return true;
 }
 
-CRD_CODE void Signature::namedCall(Analyser& comp, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction) {
+CRD_CODE void Signature::namedCall(Analyser& comp, Parser& parser, CodeGenerator& emit, bool canAssign, bool isSuper) {
     // Get the token for the method name.
     Token& token = parser.seePrevious();
     std::string_view name(token.start, token.length);
@@ -8107,10 +8385,10 @@ CRD_CODE void Signature::namedCall(Analyser& comp, Parser& parser, CodeGenerator
         signature.m_arity = 1;
         // Compile the assigned value.
         comp.expression();
-        signature.call(instruction);
+        signature.call(isSuper);
     }
     else {
-        signature.methodCall(instruction);
+        signature.methodCall(isSuper);
         parser.allowLineBeforeDot();
     }
 }
@@ -8127,7 +8405,7 @@ CRD_CODE void infix_operator(Analyser& comp, Parser& parse, CodeGenerator& emit,
     comp.parsePrecedence((Precedence)(static_cast<u8>(rule.precedence) + 1));
     // Call the operator method on the left-hand side.
     Signature signature(rule.name, SignatureType::METHOD, 1, comp, parse, emit);
-    signature.call(Opcode::CALL_0);
+    signature.call(false);
 }
 
 CRD_CODE void prefix_unaryOp(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
@@ -8168,18 +8446,24 @@ CRD_CODE void signature_unary(Analyser& comp, Parser& parse, CodeGenerator& emit
     sign.setType(SignatureType::GETTER);
 }
 
-CRD_CODE void prefix_constant(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
+CRD_CODE void prefix_constant(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     Token& prev = parse.seePrevious();
-    if (prev.type == TokenType::NUMBER) emit.emitConstant(Value(std::get<double>(prev.value.value)));
-    else if (prev.type == TokenType::STRING) {
-        const char* str = std::get<LexValue::str_type>(prev.value.value).data();
-        int len = std::get<LexValue::str_type>(prev.value.value).length();
-        emit.emitConstant(Value(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), str, len)));
+    switch (prev.type) {
+        case TokenType::NUMBER: emit.emitConstant(Value(std::get<double>(prev.value.value))); break;
+        case TokenType::STRING: {
+            const char* str = std::get<LexValue::str_type>(prev.value.value).data();
+            int len = std::get<LexValue::str_type>(prev.value.value).length();
+            emit.emitConstant(Value(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), str, len)));
+            break;
+        }
+        case TokenType::TRUE: emit.emitTrue(); break;
+        case TokenType::FALSE: emit.emitFalse(); break;
+        case TokenType::NIL: emit.emitNil(); break;
+        default: parse.parseError("Invalid constant."); break;
     }
-    else emit.emitOp(code);
 }
 
-CRD_CODE void infix_logical(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
+CRD_CODE void infix_logical(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Jump code) {
     parse.ignoreNewlines();
     int jump = emit.emitJump(code);
     comp.parsePrecedence(rule.precedence);
@@ -8190,13 +8474,13 @@ CRD_CODE void infix_conditional(Analyser& comp, Parser& parse, CodeGenerator& em
     // Ignore newline after '?'.
     parse.ignoreNewlines();
     // Jump to the else branch if the condition is false.
-    int ifJump = emit.emitJump(Opcode::JUMP_IF);
+    int ifJump = emit.emitJump(Jump::JUMP_IF);
     // Compile the then branch.
     comp.parsePrecedence(Precedence::CONDITIONAL);
     parse.consume(TokenType::COLON, "Expect ':' after then branch of conditional operator.");
     parse.ignoreNewlines();
     // Jump over the else branch when the if branch is taken.
-    int elseJump = emit.emitJump(Opcode::JUMP);
+    int elseJump = emit.emitJump(Jump::JUMP);
     // Compile the else branch.
     emit.patchJump(ifJump);
     comp.parsePrecedence(Precedence::ASSIGNMENT);
@@ -8207,7 +8491,7 @@ CRD_CODE void infix_conditional(Analyser& comp, Parser& parse, CodeGenerator& em
 CRD_CODE void infix_call(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     parse.ignoreNewlines();
     parse.consume(TokenType::NAME, "Expect method name after '.'.");
-    Signature::namedCall(comp, parse, emit, canAssign, Opcode::CALL_0);
+    Signature::namedCall(comp, parse, emit, canAssign, false);
 }
 
 // A parenthesized expression.
@@ -8258,7 +8542,7 @@ CRD_CODE void infix_listmap(Analyser& comp, Parser& parse, CodeGenerator& emit, 
         signature.validateNumParameters();
         comp.expression();
     }
-    signature.call(Opcode::CALL_0);
+    signature.call(false);
 }
 
 CRD_CODE void signature_listmap(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
@@ -8295,12 +8579,12 @@ CRD_CODE void prefix_classkeyword(Analyser& comp, Parser& parse, CodeGenerator& 
     if (isSuper && parse.match(TokenType::DOT)) {
         // Compile the superclass call.
         parse.consume(TokenType::NAME, "Expect method name after 'super.'.");
-        Signature::namedCall(comp, parse, emit, canAssign, Opcode::SUPER_0);
+        Signature::namedCall(comp, parse, emit, canAssign, true);
     } else if (isSuper && enclosingClassComp != nullptr) {
         // No explicit name, so use the name of the enclosing method. Make sure we
         // check that enclosingClass isn't nullptr first. We've already reported the
         // error, but we don't want to crash here.
-        enclosingClassComp->getEnclosingClassSignature()->methodCall(Opcode::SUPER_0);
+        enclosingClassComp->getEnclosingClassSignature()->methodCall(true);
     }
 }
 
@@ -8332,14 +8616,7 @@ CRD_CODE void prefix_field(Analyser& comp, Parser& parse, CodeGenerator& emit, G
         comp.expression();
         isLoad = false;
     }
-    // If we're directly inside a method, use a more optimal instruction.
-    if (emit.insideMethod(enclosingClass)) { 
-        emit.emitByteArg(isLoad ? Opcode::LOAD_FIELD_THIS : Opcode::STORE_FIELD_THIS, field);
-    }
-    else {
-        emit.loadThis();
-        emit.emitByteArg(isLoad ? Opcode::LOAD_FIELD : Opcode::STORE_FIELD, field);
-    }
+    emit.field(enclosingClass, isLoad, field);
     parse.allowLineBeforeDot();
 }
 
@@ -8356,7 +8633,7 @@ CRD_CODE void prefix_staticfield(Analyser& comp, Parser& parse, CodeGenerator& e
     if (classAnalyser->resolveLocal(token.start, token.length) == -1) {
         int symbol = classAnalyser->declareVariable(nullptr);
         // Implicitly initialize it to null.
-        classAnalyser->emitOp(Opcode::NIL);
+        classAnalyser->emitNil();
         classAnalyser->defineVariable(symbol);
     }
     // It definitely exists now, so resolve it properly. This is different from
@@ -8366,7 +8643,7 @@ CRD_CODE void prefix_staticfield(Analyser& comp, Parser& parse, CodeGenerator& e
     if (canAssign && parse.match(TokenType::EQ)) {
         // Compile the right-hand side.
         comp.expression();
-        variable.bareName();
+        variable.storeVariable();
     } else {
         variable.loadVariable();
         parse.allowLineBeforeDot();
@@ -8382,7 +8659,7 @@ CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, Gr
         if (canAssign && parse.match(TokenType::EQ)) {
             // Compile the right-hand side.
             comp.expression();
-            variable.bareName();
+            variable.storeVariable();
         } else {
             variable.loadVariable();
             parse.allowLineBeforeDot();
@@ -8393,7 +8670,7 @@ CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, Gr
     CodeGenerator* test = emit.getEnclosingClassCompiler();
     if (isLocalName(std::string_view(token.start, token.length)) && test != nullptr && test->getEnclosingClass() != nullptr) {
         emit.loadThis();
-        Signature::namedCall(comp, parse, emit, canAssign, Opcode::CALL_0);
+        Signature::namedCall(comp, parse, emit, canAssign, false);
         return;
     }
     // Otherwise, look for a module-level variable with the name.
@@ -8409,7 +8686,7 @@ CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, Gr
     if (canAssign && parse.match(TokenType::EQ)) {
         // Compile the right-hand side.
         comp.expression();
-        variable.bareName();
+        variable.storeVariable();
     } else {
         variable.loadVariable();
         parse.allowLineBeforeDot();
@@ -8505,10 +8782,10 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
     /* TokenType::LTLT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, "<<"),
     /* TokenType::GTGT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, ">>"),
     /* TokenType::PIPE          */ makeInfixOperator(Precedence::BITWISE_OR, "|"),
-    /* TokenType::PIPEPIPE      */ makeInfix(Precedence::LOGICAL_OR, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::OR); }),
+    /* TokenType::PIPEPIPE      */ makeInfix(Precedence::LOGICAL_OR, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Jump::OR); }),
     /* TokenType::CARET         */ makeInfixOperator(Precedence::BITWISE_XOR, "^"),
     /* TokenType::AMP           */ makeInfixOperator(Precedence::BITWISE_AND, "&"),
-    /* TokenType::AMPAMP        */ makeInfix(Precedence::LOGICAL_AND, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::AND); }),
+    /* TokenType::AMPAMP        */ makeInfix(Precedence::LOGICAL_AND, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Jump::AND); }),
     /* TokenType::BANG          */ makePrefixOperator("!"),
     /* TokenType::TILDE         */ makePrefixOperator("~"),
     /* TokenType::QUESTION      */ makeInfix(Precedence::ASSIGNMENT, infix_conditional),
@@ -8524,7 +8801,7 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
     /* TokenType::CLASS         */ GrammarRule(),
     /* TokenType::CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, Precedence::NONE, nullptr),
     /* TokenType::ELSE          */ GrammarRule(),
-    /* TokenType::FALSE         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::FALSE); }),
+    /* TokenType::FALSE         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
     /* TokenType::FOR           */ GrammarRule(),
     /* TokenType::FOREIGN       */ GrammarRule(),
     /* TokenType::IF            */ GrammarRule(),
@@ -8532,19 +8809,19 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
     /* TokenType::AS            */ GrammarRule(),
     /* TokenType::IN            */ GrammarRule(),
     /* TokenType::IS            */ makeInfixOperator(Precedence::IS, "is"),
-    /* TokenType::NIL          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::NIL); }),
+    /* TokenType::NIL          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
     /* TokenType::RETURN        */ GrammarRule(),
     /* TokenType::STATIC        */ GrammarRule(),
     /* TokenType::SUPER         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, true); }),
     /* TokenType::THIS          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, false); }),
-    /* TokenType::TRUE          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::TRUE); }),
+    /* TokenType::TRUE          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
     /* TokenType::VAR           */ GrammarRule(),
     /* TokenType::WHILE         */ GrammarRule(),
     /* TokenType::FIELD         */ makePrefix(prefix_field),
     /* TokenType::STATIC_FIELD  */ makePrefix(prefix_staticfield),
     /* TokenType::NAME          */ GrammarRule(prefix_name, nullptr, signature_name, Precedence::NONE, nullptr),
-    /* TokenType::NUMBER        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
-    /* TokenType::STRING        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
+    /* TokenType::NUMBER        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
+    /* TokenType::STRING        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
     /* TokenType::LINE          */ GrammarRule(),
     /* TokenType::INTERPOLATION */ makePrefix(stringInterpolation),
     /* TokenType::ERROR         */ GrammarRule(),
@@ -8564,13 +8841,13 @@ CRD_CODE void IfStatement::compile() {
     this->m_compiler.expression();
     this->m_parser.consume(TokenType::RIGHT_PAREN, "Expect ')' after if condition.");
     // Jump to the else branch if the condition is false.
-    int ifJump = this->m_emit.emitJump(Opcode::JUMP_IF);
+    int ifJump = this->m_emit.emitJump(Jump::JUMP_IF);
     // Compile the then branch.
     this->m_compiler.statement();
     // Compile the else branch if there is one.
     if (this->m_parser.match(TokenType::ELSE)) {
         // Jump over the else branch when the if branch is taken.
-        int elseJump = this->m_emit.emitJump(Opcode::JUMP);
+        int elseJump = this->m_emit.emitJump(Jump::JUMP);
         this->m_emit.patchJump(ifJump);
         this->m_compiler.statement();
         // Patch the jump over the else.
@@ -8589,7 +8866,7 @@ CRD_CODE void Loop::startLoop() {
 }
 
 CRD_CODE void Loop::testExitLoop() {
-    this->m_exitJump = this->m_emit.emitJump(Opcode::JUMP_IF);
+    this->m_exitJump = this->m_emit.emitJump(Jump::JUMP_IF);
 }
 
 CRD_CODE void Loop::loopBody() {
@@ -8601,7 +8878,7 @@ CRD_CODE void Loop::endLoop() {
     // We don't check for overflow here since the forward jump over the loop body
     // will report an error for the same problem.
     int loopOffset = this->m_emit.getCodeSize() - this->m_start + 2;
-    this->m_emit.emitShortArg(Opcode::LOOP, loopOffset);
+    this->m_emit.emitLoopOffset(loopOffset);
     this->m_emit.patchJump(this->m_exitJump);
     this->m_emit.replacePlaceholderJump(this->m_body);
     this->m_compiler.setLoop(this->m_enclosing);
@@ -8639,7 +8916,7 @@ CRD_CODE void ForStatement::compile() {
     }
     int seqSlot = this->m_emit.addLocal("seq ", 4);
     // Create another hidden local for the iterator object.
-    this->m_emit.emitOp(Opcode::NIL);
+    this->m_emit.emitNil();
     int iterSlot = this->m_emit.addLocal("iter ", 5);
     this->m_parser.consume(TokenType::RIGHT_PAREN, "Expect ')' after loop expression.");
     this->startLoop();
@@ -8648,7 +8925,7 @@ CRD_CODE void ForStatement::compile() {
     this->m_emit.loadLocal(iterSlot);
     // Update and test the iterator.
     this->m_emit.callMethod(1, "iterate(_)", 10);
-    this->m_emit.emitByteArg(Opcode::STORE_LOCAL, iterSlot);
+    this->m_emit.storeVariable(Scope::LOCAL, iterSlot);
     this->testExitLoop();
     // Get the current value in the sequence by calling ".iteratorValue".
     this->m_emit.loadLocal(seqSlot);
@@ -8678,7 +8955,7 @@ CRD_CODE void VariableDefinition::compile() {
     }
     else {
         // Default initialize it to null.
-        this->m_emit.emitOp(Opcode::NIL);
+        this->m_emit.emitNil();
     }
     // Now put it in scope.
     int symbol = this->m_emit.declareVariable(&nameToken);
@@ -8691,10 +8968,7 @@ CRD_CODE void ImportDefinition::compile() {
     const char* module = (const char*) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).data();
     int len = (int) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).length();
     int moduleConstant = this->m_emit.addConstant(Value(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), module, len)));
-    // Load the module.
-    this->m_emit.emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
-    // Discard the unused result value from calling the module body's closure.
-    this->m_emit.emitOp(Opcode::POP);
+    this->m_emit.importModule(moduleConstant);
     // The for clause is optional.
     if (!this->m_parser.match(TokenType::FOR)) return;
     // Compile the comma-separated list of variables to import.
@@ -8720,7 +8994,7 @@ CRD_CODE void ImportDefinition::compile() {
             slot = this->m_emit.declareVariable(&sourceVariableToken);
         }
         // Load the variable from the other module.
-        this->m_emit.emitShortArg(Opcode::IMPORT_VARIABLE, sourceVariableConstant);
+        this->m_emit.importVariable(sourceVariableConstant);
         // Store the result in the variable here.
         this->m_emit.defineVariable(slot);
     } while (this->m_parser.match(TokenType::COMMA));
@@ -8741,9 +9015,7 @@ CRD_CODE void ClassDefinition::compile() {
     else this->m_emit.loadCoreVariable("Object");
     // Store a placeholder for the number of fields argument. We don't know the
     // count until we've compiled all the methods to see which fields are used.
-    int numFieldsInstruction = -1;
-    if (this->m_isForeign) this->m_emit.emitOp(Opcode::FOREIGN_CLASS);
-    else numFieldsInstruction =this->m_emit.emitByteArg(Opcode::CLASS, 255);
+    int numFieldsInstruction = this->m_emit.emitClass(this->m_isForeign);
     // Store it in its name.
     this->m_emit.defineVariable(classVariable.getIndex());
     // Push a local variable scope. Static fields in a class body are hoisted out
@@ -8777,10 +9049,7 @@ CRD_CODE void ClassDefinition::compile() {
 
 CRD_CODE void ClassDefinition::createConstructor(Signature& signature, int initializerSymbol) {
     Analyser methodAnalyser(this->m_compiler.getEnvironment(), true, &this->m_emit, &this->m_parser);
-    methodAnalyser.getEmitter().emitOp(this->m_emit.getEnclosingClass()->isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
-    methodAnalyser.getEmitter().emitShortArg((Opcode)(static_cast<u8>(Opcode::CALL_0) + signature.getArity()), initializerSymbol);
-    methodAnalyser.getEmitter().emitOp(Opcode::RETURN);
-    methodAnalyser.getEmitter().finalizeCompilation("", 0);
+    methodAnalyser.getEmitter().createMetaclassConstructor(signature.getArity(), initializerSymbol, this->m_emit.getEnclosingClass()->isForeign);
 }
 
 CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int methodSymbol) {
@@ -8790,9 +9059,7 @@ CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStati
     // stack. To skip past those, we just load the class each time right before
     // defining a method.
     classVariable.loadVariable();
-    // Define the method.
-    Opcode instruction = isStatic ? Opcode::METHOD_STATIC : Opcode::METHOD_INSTANCE;
-    this->m_emit.emitShortArg(instruction, methodSymbol);
+    this->m_emit.defineMethod(methodSymbol, isStatic);
 }
 
 CRD_CODE int ClassDefinition::declareMethod(Signature& signature, std::string_view name) {
@@ -9375,17 +9642,6 @@ CRD_CODE void Parser::allowLineBeforeDot() {
     if (this->peek() == TokenType::LINE && this->peekNext() == TokenType::DOT) {
         this->nextToken();
     }
-}
-
-CRD_CODE LexValue Parser::consumeLiteral(std::string_view message) {
-    if(this->match(TokenType::FALSE))  return LexValue{LexValue::LexType::BOOL, false};
-    if(this->match(TokenType::TRUE))   return LexValue{LexValue::LexType::BOOL, true};
-    if(this->match(TokenType::NUMBER)) return this->m_lexer.seePrevious().value;
-    if(this->match(TokenType::STRING)) return this->m_lexer.seePrevious().value;
-    if(this->match(TokenType::NAME))   return this->m_lexer.seePrevious().value;
-    this->parseError(message);
-    this->nextToken();
-    return LexValue{LexValue::LexType::NIL, 0.0};
 }
 
 CRD_CODE int Parser::getLine() {

@@ -50,9 +50,7 @@
     // debugging and may be more portable.
     //
     // Defaults to on.
-    #ifndef NAN_TAGGING
-        #define NAN_TAGGING 0
-    #endif
+    #define NAN_TAGGING 0
 
     // If true, the VM's interpreter loop uses computed gotos. See this for more:
     // http://gcc.gnu.org/onlinedocs/gcc-3.1.1/gcc/Labels-as-Values.html
@@ -60,39 +58,12 @@
     // support.
     // see https://bullno1.com/blog/switched-goto for alternative
     // Defaults to true on supported compilers.
-    #ifndef COMPUTED_GOTO
-        #if defined(_MSC_VER) && !defined(__clang__)
-            // No computed gotos in Visual Studio.
-            #define COMPUTED_GOTO 0
-        #else
-            #define COMPUTED_GOTO 1
-        #endif
+    #if !defined(_MSC_VER) || defined(__clang__)
+        #define COMPUTED_GOTO 1
     #endif
-
 #else 
     // Set this to true to print Stacktraces during runtime errors.
     #define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
-
-    // Set this to true to stress test the GC. It will perform a collection before
-    // every allocation. This is useful to ensure that memory is always correctly
-    // reachable.
-    #define DEBUG_GC_STRESS 0
-
-    // Set this to true to log memory operations as they occur.
-    #define DEBUG_TRACE_MEMORY 0
-
-    // Set this to true to log garbage collections as they occur.
-    #define DEBUG_TRACE_GC 0
-
-    // Set this to true to print out the compiled bytecode of each function.
-    #define DEBUG_DUMP_COMPILED_CODE 0
-
-    // Set this to trace each instruction as it's executed.
-    #define DEBUG_TRACE_INSTRUCTIONS 0
-
-    // Set this to true to print out during evaluation of the core library compilation.
-    // This is useful for debugging the core library itself.
-    #define DEBUG_CORE 0
 
     // These flags let you control some details of the interpreter's implementation.
     // Usually they trade-off a bit of portability for speed. They default to the
@@ -112,13 +83,8 @@
     // support.
     // see https://bullno1.com/blog/switched-goto for alternative
     // Defaults to true on supported compilers.
-    #ifndef COMPUTED_GOTO
-        #if defined(_MSC_VER) && !defined(__clang__)
-            // No computed gotos in Visual Studio.
-            #define COMPUTED_GOTO 0
-        #else
-            #define COMPUTED_GOTO 1
-        #endif
+    #if !defined(_MSC_VER) || defined(__clang__)
+        #define COMPUTED_GOTO 1
     #endif
 #endif
 
