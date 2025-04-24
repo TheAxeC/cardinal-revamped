@@ -1,11 +1,30 @@
 // This brute force test basically validates that the map can grow and shrink
 // its capacity while still behaving correctly.
 
-var add = Fn.new { |a|
-  Fiber.suspend()
-  return a[0] > 0
-} 
-var fishes = [1, 2, 3]
-System.print(fishes.test(add))
-// add.call(fishes)
-System.print("okay")
+// var add = Fn.new { |a|
+//   if (a > 0) {
+//     return Fn.call(a-1)
+//   } else {
+//     return c + d
+//     return b
+//   }
+// } 
+// // var fishes = [1, 2, 3]
+// // System.print(fishes.test(add))
+// System.print(add.call(2))
+// System.print("okay")
+
+class Iter {
+  construct new(value) { _value = value }
+  iterate(iterator) { _value }
+  iteratorValue(iterator) { "value" }
+}
+
+// False and null are false.
+var a = Iter.new(false)
+
+for (n in a) {
+  System.print("bad")
+  break
+}
+

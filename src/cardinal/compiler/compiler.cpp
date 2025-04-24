@@ -36,9 +36,9 @@ CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool is
                 break;
             }
         }
-        this->m_emit.emitOp(Opcode::END_MODULE);
+        this->m_emit.emitEndModule();
     }
-    this->m_emit.emitOp(Opcode::RETURN);
+    this->m_emit.emitReturn();
     // See if there are any implicitly declared module-level variables that never
     // got an explicit definition. They will have values that are numbers
     // indicating the line where the variable was first used.
@@ -88,12 +88,7 @@ CRD_CODE void Analyser::statement() {
         // Since we will be jumping out of the scope, make sure any locals in it
         // are discarded first.
         this->m_emit.discardLocals(this->m_loop->getScopeDepth() + 1);
-        // Emit a placeholder instruction for the jump to the end of the body. When
-        // we're done compiling the loop body and know where the end is, we'll
-        // replace these with `(u8)Opcode::JUMP` instructions with appropriate offsets.
-        // We use `(u8)Opcode::END` here because that can't occur in the middle of
-        // bytecode.
-        this->m_emit.emitJump(Opcode::END);
+        this->m_emit.emitJump(Jump::PLACEHOLDER);
     }
     else if (this->m_parser->match(TokenType::CONTINUE)) {
         if (this->m_loop == nullptr) {
@@ -105,7 +100,7 @@ CRD_CODE void Analyser::statement() {
         this->m_emit.discardLocals(this->m_loop->getScopeDepth() + 1);
         // emit a jump back to the top of the loop
         int loopOffset = this->m_emit.getCodeSize() - this->m_loop->getStart() + 2;
-        this->m_emit.emitShortArg(Opcode::LOOP, loopOffset);
+        this->m_emit.emitLoopOffset(loopOffset);
     }
     else if (this->m_parser->match(TokenType::FOR)) {
         ForStatement forstat(*this, *this->m_parser, this->m_emit);
@@ -120,14 +115,13 @@ CRD_CODE void Analyser::statement() {
         if (this->m_parser->peek() == TokenType::LINE) {
             // If there's no expression after return, initializers should 
             // return 'this' and regular methods should return null
-            Opcode result = this->m_isInitializer ? Opcode::LOAD_LOCAL_0 : Opcode::NIL;
-            this->m_emit.emitOp(result);
+            this->m_emit.emitEmptyReturn(this->m_isInitializer);
         }
         else {
             if (this->m_isInitializer) this->m_parser->parseError("A constructor cannot return a value.");
             this->expression();
         }
-        this->m_emit.emitOp(Opcode::RETURN);
+        this->m_emit.emitReturn();
     }
     else if (this->m_parser->match(TokenType::WHILE)) {
         WhileStatement whilestat(*this, *this->m_parser, this->m_emit);
@@ -138,14 +132,14 @@ CRD_CODE void Analyser::statement() {
         this->m_emit.pushScope();
         if (this->finishBlock()) {
             // Block was an expression, so discard it.
-            this->m_emit.emitOp(Opcode::POP);
+            this->m_emit.popExpression();
         }
         this->m_emit.popScope();
     }
     else {
         // Expression statement.
         this->expression();
-        this->m_emit.emitOp(Opcode::POP);
+        this->m_emit.popExpression();
     }
 }
 
@@ -198,16 +192,7 @@ CRD_CODE bool Analyser::finishBlock() {
 
 CRD_CODE void Analyser::finishBody() {
     bool isExpressionBody = this->finishBlock();
-    if (this->m_isInitializer) {
-        // If the initializer body evaluates to a value, discard it.
-        if (isExpressionBody) this->m_emit.emitOp(Opcode::POP);
-        // The receiver is always stored in the first local slot.
-        this->m_emit.emitOp(Opcode::LOAD_LOCAL_0);
-    } else if (!isExpressionBody) {
-        // Implicitly return null in statement bodies.
-        this->m_emit.emitOp(Opcode::NIL);
-    }
-    this->m_emit.emitOp(Opcode::RETURN);
+    this->m_emit.finishBody(this->m_isInitializer, isExpressionBody);
 }
 
 CRD_CODE Compiler::Compiler(Environment& env, Parser& parser) : analyser(env, parser) {}

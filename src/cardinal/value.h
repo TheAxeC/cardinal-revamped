@@ -388,7 +388,7 @@ public:
     // is already defined, or -2 if there are too many variables defined.
     // Returns -3 if this is a top-level lowercase variable (localname) that was
     // used before being defined.
-    int defineVariable(Environment& env, const char* name, size_t length, Value value, int* line);
+    int defineVariable(Environment& env, const char* name, size_t length, Value value, int* line=nullptr);
     void defineForeignClass(Environment& env, std::string& className, ForeignClassMethods methods);
     void defineForeignMethod(Environment& env, std::string& className, int symbol, bool isStatic, ForeignMethodFn method);
     ForeignClassData& ensureForeignClass(Environment& env, std::string& className);
@@ -545,6 +545,7 @@ public:
     inline void setStack(Value* stackStart) { this->stackStart = stackStart; }
     inline bool isEarlyReturn() const { return this->earlyReturn; }
     inline void setEarlyReturn() { this->earlyReturn = true; }
+    inline ObjClosure* getClosure() const { return this->closure; }
 private:
     // Pointer to the current (really next-to-be-executed) instruction in the
     // function's bytecode.

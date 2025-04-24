@@ -47,6 +47,4 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 * Remove core_source
 * optimize method_call, for, fibers, fib, delta_blue, binary_trees, api_call
-* codegen function for code generation
-* panic mode / recursion / class as expression (maybe class is just function? )
-* algebraic effect handler with multishot continuations (Ocaml or lisp like with type)
+* algebraic effect handler with multishot continuations (register, Ocaml or lisp like with type)

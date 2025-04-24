@@ -47,9 +47,9 @@ CRD_CODE int Signature::signatureSymbol() {
     return this->m_emit.ensureMethodName(this->signatureToString());
 }
 
-CRD_CODE void Signature::call(Opcode instruction) {
+CRD_CODE void Signature::call(bool isSuper) {
     int symbol = this->signatureSymbol();
-    this->m_emit.emitShortArg((Opcode)(static_cast<u8>(instruction) + this->m_arity), symbol);
+    this->m_emit.emitCall(this->m_arity, isSuper, symbol);
     // Super calls need to be statically bound to the class's superclass. This
     // ensures we call the right method even when a method containing a super
     // call is inherited by another subclass.
@@ -57,10 +57,10 @@ CRD_CODE void Signature::call(Opcode instruction) {
     // superclass in a constant. So, here, we create a slot in the constant
     // table and store nullptr in it. When the method is bound, we'll look up the
     // superclass then and store it in the constant slot.
-    if (instruction == Opcode::SUPER_0) this->m_emit.emitShort(this->m_emit.addConstant(Value::Nil()));
+    if (isSuper) this->m_emit.emitSuperClass();
 }
 
-CRD_CODE void Signature::methodCall(Opcode instruction) {
+CRD_CODE void Signature::methodCall(bool isSuper) {
     // Make a new signature that contains the updated arity and type based on
     // the arguments we find.
     Signature called(this->m_name, SignatureType::GETTER, 0, this->m_comp, this->m_parser, this->m_emit);
@@ -98,7 +98,7 @@ CRD_CODE void Signature::methodCall(Opcode instruction) {
         if (called.m_type != SignatureType::METHOD) this->m_parser.parseError("A superclass constructor must have an argument list.");
         called.m_type = SignatureType::INITIALIZER;
     }
-    called.call(instruction);
+    called.call(isSuper);
 }
 
 CRD_CODE void Signature::finishArgOrParamList(bool isArgList) {
@@ -133,7 +133,7 @@ CRD_CODE bool Signature::maybeSetter() {
     return true;
 }
 
-CRD_CODE void Signature::namedCall(Analyser& comp, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction) {
+CRD_CODE void Signature::namedCall(Analyser& comp, Parser& parser, CodeGenerator& emit, bool canAssign, bool isSuper) {
     // Get the token for the method name.
     Token& token = parser.seePrevious();
     std::string_view name(token.start, token.length);
@@ -145,10 +145,10 @@ CRD_CODE void Signature::namedCall(Analyser& comp, Parser& parser, CodeGenerator
         signature.m_arity = 1;
         // Compile the assigned value.
         comp.expression();
-        signature.call(instruction);
+        signature.call(isSuper);
     }
     else {
-        signature.methodCall(instruction);
+        signature.methodCall(isSuper);
         parser.allowLineBeforeDot();
     }
 }
@@ -165,7 +165,7 @@ CRD_CODE void infix_operator(Analyser& comp, Parser& parse, CodeGenerator& emit,
     comp.parsePrecedence((Precedence)(static_cast<u8>(rule.precedence) + 1));
     // Call the operator method on the left-hand side.
     Signature signature(rule.name, SignatureType::METHOD, 1, comp, parse, emit);
-    signature.call(Opcode::CALL_0);
+    signature.call(false);
 }
 
 CRD_CODE void prefix_unaryOp(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
@@ -206,18 +206,24 @@ CRD_CODE void signature_unary(Analyser& comp, Parser& parse, CodeGenerator& emit
     sign.setType(SignatureType::GETTER);
 }
 
-CRD_CODE void prefix_constant(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
+CRD_CODE void prefix_constant(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     Token& prev = parse.seePrevious();
-    if (prev.type == TokenType::NUMBER) emit.emitConstant(Value(std::get<double>(prev.value.value)));
-    else if (prev.type == TokenType::STRING) {
-        const char* str = std::get<LexValue::str_type>(prev.value.value).data();
-        int len = std::get<LexValue::str_type>(prev.value.value).length();
-        emit.emitConstant(Value(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), str, len)));
+    switch (prev.type) {
+        case TokenType::NUMBER: emit.emitConstant(Value(std::get<double>(prev.value.value))); break;
+        case TokenType::STRING: {
+            const char* str = std::get<LexValue::str_type>(prev.value.value).data();
+            int len = std::get<LexValue::str_type>(prev.value.value).length();
+            emit.emitConstant(Value(comp.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, comp.getEnvironment(), str, len)));
+            break;
+        }
+        case TokenType::TRUE: emit.emitTrue(); break;
+        case TokenType::FALSE: emit.emitFalse(); break;
+        case TokenType::NIL: emit.emitNil(); break;
+        default: parse.parseError("Invalid constant."); break;
     }
-    else emit.emitOp(code);
 }
 
-CRD_CODE void infix_logical(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Opcode code) {
+CRD_CODE void infix_logical(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign, Jump code) {
     parse.ignoreNewlines();
     int jump = emit.emitJump(code);
     comp.parsePrecedence(rule.precedence);
@@ -228,13 +234,13 @@ CRD_CODE void infix_conditional(Analyser& comp, Parser& parse, CodeGenerator& em
     // Ignore newline after '?'.
     parse.ignoreNewlines();
     // Jump to the else branch if the condition is false.
-    int ifJump = emit.emitJump(Opcode::JUMP_IF);
+    int ifJump = emit.emitJump(Jump::JUMP_IF);
     // Compile the then branch.
     comp.parsePrecedence(Precedence::CONDITIONAL);
     parse.consume(TokenType::COLON, "Expect ':' after then branch of conditional operator.");
     parse.ignoreNewlines();
     // Jump over the else branch when the if branch is taken.
-    int elseJump = emit.emitJump(Opcode::JUMP);
+    int elseJump = emit.emitJump(Jump::JUMP);
     // Compile the else branch.
     emit.patchJump(ifJump);
     comp.parsePrecedence(Precedence::ASSIGNMENT);
@@ -245,7 +251,7 @@ CRD_CODE void infix_conditional(Analyser& comp, Parser& parse, CodeGenerator& em
 CRD_CODE void infix_call(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) {
     parse.ignoreNewlines();
     parse.consume(TokenType::NAME, "Expect method name after '.'.");
-    Signature::namedCall(comp, parse, emit, canAssign, Opcode::CALL_0);
+    Signature::namedCall(comp, parse, emit, canAssign, false);
 }
 
 // A parenthesized expression.
@@ -296,7 +302,7 @@ CRD_CODE void infix_listmap(Analyser& comp, Parser& parse, CodeGenerator& emit, 
         signature.validateNumParameters();
         comp.expression();
     }
-    signature.call(Opcode::CALL_0);
+    signature.call(false);
 }
 
 CRD_CODE void signature_listmap(Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, Signature& sign) {
@@ -333,12 +339,12 @@ CRD_CODE void prefix_classkeyword(Analyser& comp, Parser& parse, CodeGenerator& 
     if (isSuper && parse.match(TokenType::DOT)) {
         // Compile the superclass call.
         parse.consume(TokenType::NAME, "Expect method name after 'super.'.");
-        Signature::namedCall(comp, parse, emit, canAssign, Opcode::SUPER_0);
+        Signature::namedCall(comp, parse, emit, canAssign, true);
     } else if (isSuper && enclosingClassComp != nullptr) {
         // No explicit name, so use the name of the enclosing method. Make sure we
         // check that enclosingClass isn't nullptr first. We've already reported the
         // error, but we don't want to crash here.
-        enclosingClassComp->getEnclosingClassSignature()->methodCall(Opcode::SUPER_0);
+        enclosingClassComp->getEnclosingClassSignature()->methodCall(true);
     }
 }
 
@@ -370,14 +376,7 @@ CRD_CODE void prefix_field(Analyser& comp, Parser& parse, CodeGenerator& emit, G
         comp.expression();
         isLoad = false;
     }
-    // If we're directly inside a method, use a more optimal instruction.
-    if (emit.insideMethod(enclosingClass)) { 
-        emit.emitByteArg(isLoad ? Opcode::LOAD_FIELD_THIS : Opcode::STORE_FIELD_THIS, field);
-    }
-    else {
-        emit.loadThis();
-        emit.emitByteArg(isLoad ? Opcode::LOAD_FIELD : Opcode::STORE_FIELD, field);
-    }
+    emit.field(enclosingClass, isLoad, field);
     parse.allowLineBeforeDot();
 }
 
@@ -394,7 +393,7 @@ CRD_CODE void prefix_staticfield(Analyser& comp, Parser& parse, CodeGenerator& e
     if (classAnalyser->resolveLocal(token.start, token.length) == -1) {
         int symbol = classAnalyser->declareVariable(nullptr);
         // Implicitly initialize it to null.
-        classAnalyser->emitOp(Opcode::NIL);
+        classAnalyser->emitNil();
         classAnalyser->defineVariable(symbol);
     }
     // It definitely exists now, so resolve it properly. This is different from
@@ -404,7 +403,7 @@ CRD_CODE void prefix_staticfield(Analyser& comp, Parser& parse, CodeGenerator& e
     if (canAssign && parse.match(TokenType::EQ)) {
         // Compile the right-hand side.
         comp.expression();
-        variable.bareName();
+        variable.storeVariable();
     } else {
         variable.loadVariable();
         parse.allowLineBeforeDot();
@@ -420,7 +419,7 @@ CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, Gr
         if (canAssign && parse.match(TokenType::EQ)) {
             // Compile the right-hand side.
             comp.expression();
-            variable.bareName();
+            variable.storeVariable();
         } else {
             variable.loadVariable();
             parse.allowLineBeforeDot();
@@ -431,7 +430,7 @@ CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, Gr
     CodeGenerator* test = emit.getEnclosingClassCompiler();
     if (isLocalName(std::string_view(token.start, token.length)) && test != nullptr && test->getEnclosingClass() != nullptr) {
         emit.loadThis();
-        Signature::namedCall(comp, parse, emit, canAssign, Opcode::CALL_0);
+        Signature::namedCall(comp, parse, emit, canAssign, false);
         return;
     }
     // Otherwise, look for a module-level variable with the name.
@@ -447,7 +446,7 @@ CRD_CODE void prefix_name(Analyser& comp, Parser& parse, CodeGenerator& emit, Gr
     if (canAssign && parse.match(TokenType::EQ)) {
         // Compile the right-hand side.
         comp.expression();
-        variable.bareName();
+        variable.storeVariable();
     } else {
         variable.loadVariable();
         parse.allowLineBeforeDot();
@@ -543,10 +542,10 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
     /* TokenType::LTLT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, "<<"),
     /* TokenType::GTGT          */ makeInfixOperator(Precedence::BITWISE_SHIFT, ">>"),
     /* TokenType::PIPE          */ makeInfixOperator(Precedence::BITWISE_OR, "|"),
-    /* TokenType::PIPEPIPE      */ makeInfix(Precedence::LOGICAL_OR, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::OR); }),
+    /* TokenType::PIPEPIPE      */ makeInfix(Precedence::LOGICAL_OR, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Jump::OR); }),
     /* TokenType::CARET         */ makeInfixOperator(Precedence::BITWISE_XOR, "^"),
     /* TokenType::AMP           */ makeInfixOperator(Precedence::BITWISE_AND, "&"),
-    /* TokenType::AMPAMP        */ makeInfix(Precedence::LOGICAL_AND, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Opcode::AND); }),
+    /* TokenType::AMPAMP        */ makeInfix(Precedence::LOGICAL_AND, [](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { infix_logical(comp, parse, emit, rule, canAssign, Jump::AND); }),
     /* TokenType::BANG          */ makePrefixOperator("!"),
     /* TokenType::TILDE         */ makePrefixOperator("~"),
     /* TokenType::QUESTION      */ makeInfix(Precedence::ASSIGNMENT, infix_conditional),
@@ -562,7 +561,7 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
     /* TokenType::CLASS         */ GrammarRule(),
     /* TokenType::CONSTRUCT     */ GrammarRule(nullptr, nullptr, signature_constructor, Precedence::NONE, nullptr),
     /* TokenType::ELSE          */ GrammarRule(),
-    /* TokenType::FALSE         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::FALSE); }),
+    /* TokenType::FALSE         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
     /* TokenType::FOR           */ GrammarRule(),
     /* TokenType::FOREIGN       */ GrammarRule(),
     /* TokenType::IF            */ GrammarRule(),
@@ -570,19 +569,19 @@ CRD_CODE GrammarRule GrammarRule::s_rules[] = {
     /* TokenType::AS            */ GrammarRule(),
     /* TokenType::IN            */ GrammarRule(),
     /* TokenType::IS            */ makeInfixOperator(Precedence::IS, "is"),
-    /* TokenType::NIL          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::NIL); }),
+    /* TokenType::NIL          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
     /* TokenType::RETURN        */ GrammarRule(),
     /* TokenType::STATIC        */ GrammarRule(),
     /* TokenType::SUPER         */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, true); }),
     /* TokenType::THIS          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_classkeyword(comp, parse, emit, rule, canAssign, false); }),
-    /* TokenType::TRUE          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::TRUE); }),
+    /* TokenType::TRUE          */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
     /* TokenType::VAR           */ GrammarRule(),
     /* TokenType::WHILE         */ GrammarRule(),
     /* TokenType::FIELD         */ makePrefix(prefix_field),
     /* TokenType::STATIC_FIELD  */ makePrefix(prefix_staticfield),
     /* TokenType::NAME          */ GrammarRule(prefix_name, nullptr, signature_name, Precedence::NONE, nullptr),
-    /* TokenType::NUMBER        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
-    /* TokenType::STRING        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign, Opcode::CONSTANT); }),
+    /* TokenType::NUMBER        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
+    /* TokenType::STRING        */ makePrefix([](Analyser& comp, Parser& parse, CodeGenerator& emit, GrammarRule& rule, bool canAssign) { prefix_constant(comp, parse, emit, rule, canAssign); }),
     /* TokenType::LINE          */ GrammarRule(),
     /* TokenType::INTERPOLATION */ makePrefix(stringInterpolation),
     /* TokenType::ERROR         */ GrammarRule(),
@@ -602,13 +601,13 @@ CRD_CODE void IfStatement::compile() {
     this->m_compiler.expression();
     this->m_parser.consume(TokenType::RIGHT_PAREN, "Expect ')' after if condition.");
     // Jump to the else branch if the condition is false.
-    int ifJump = this->m_emit.emitJump(Opcode::JUMP_IF);
+    int ifJump = this->m_emit.emitJump(Jump::JUMP_IF);
     // Compile the then branch.
     this->m_compiler.statement();
     // Compile the else branch if there is one.
     if (this->m_parser.match(TokenType::ELSE)) {
         // Jump over the else branch when the if branch is taken.
-        int elseJump = this->m_emit.emitJump(Opcode::JUMP);
+        int elseJump = this->m_emit.emitJump(Jump::JUMP);
         this->m_emit.patchJump(ifJump);
         this->m_compiler.statement();
         // Patch the jump over the else.
@@ -627,7 +626,7 @@ CRD_CODE void Loop::startLoop() {
 }
 
 CRD_CODE void Loop::testExitLoop() {
-    this->m_exitJump = this->m_emit.emitJump(Opcode::JUMP_IF);
+    this->m_exitJump = this->m_emit.emitJump(Jump::JUMP_IF);
 }
 
 CRD_CODE void Loop::loopBody() {
@@ -639,7 +638,7 @@ CRD_CODE void Loop::endLoop() {
     // We don't check for overflow here since the forward jump over the loop body
     // will report an error for the same problem.
     int loopOffset = this->m_emit.getCodeSize() - this->m_start + 2;
-    this->m_emit.emitShortArg(Opcode::LOOP, loopOffset);
+    this->m_emit.emitLoopOffset(loopOffset);
     this->m_emit.patchJump(this->m_exitJump);
     this->m_emit.replacePlaceholderJump(this->m_body);
     this->m_compiler.setLoop(this->m_enclosing);
@@ -677,7 +676,7 @@ CRD_CODE void ForStatement::compile() {
     }
     int seqSlot = this->m_emit.addLocal("seq ", 4);
     // Create another hidden local for the iterator object.
-    this->m_emit.emitOp(Opcode::NIL);
+    this->m_emit.emitNil();
     int iterSlot = this->m_emit.addLocal("iter ", 5);
     this->m_parser.consume(TokenType::RIGHT_PAREN, "Expect ')' after loop expression.");
     this->startLoop();
@@ -686,7 +685,7 @@ CRD_CODE void ForStatement::compile() {
     this->m_emit.loadLocal(iterSlot);
     // Update and test the iterator.
     this->m_emit.callMethod(1, "iterate(_)", 10);
-    this->m_emit.emitByteArg(Opcode::STORE_LOCAL, iterSlot);
+    this->m_emit.storeVariable(Scope::LOCAL, iterSlot);
     this->testExitLoop();
     // Get the current value in the sequence by calling ".iteratorValue".
     this->m_emit.loadLocal(seqSlot);
@@ -716,7 +715,7 @@ CRD_CODE void VariableDefinition::compile() {
     }
     else {
         // Default initialize it to null.
-        this->m_emit.emitOp(Opcode::NIL);
+        this->m_emit.emitNil();
     }
     // Now put it in scope.
     int symbol = this->m_emit.declareVariable(&nameToken);
@@ -729,10 +728,7 @@ CRD_CODE void ImportDefinition::compile() {
     const char* module = (const char*) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).data();
     int len = (int) std::get<LexValue::str_type>(this->m_parser.seePrevious().value.value).length();
     int moduleConstant = this->m_emit.addConstant(Value(this->m_compiler.getEnvironment().create<ObjString>(MemoryTag::OBJ_STRING, this->m_compiler.getEnvironment(), module, len)));
-    // Load the module.
-    this->m_emit.emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
-    // Discard the unused result value from calling the module body's closure.
-    this->m_emit.emitOp(Opcode::POP);
+    this->m_emit.importModule(moduleConstant);
     // The for clause is optional.
     if (!this->m_parser.match(TokenType::FOR)) return;
     // Compile the comma-separated list of variables to import.
@@ -758,7 +754,7 @@ CRD_CODE void ImportDefinition::compile() {
             slot = this->m_emit.declareVariable(&sourceVariableToken);
         }
         // Load the variable from the other module.
-        this->m_emit.emitShortArg(Opcode::IMPORT_VARIABLE, sourceVariableConstant);
+        this->m_emit.importVariable(sourceVariableConstant);
         // Store the result in the variable here.
         this->m_emit.defineVariable(slot);
     } while (this->m_parser.match(TokenType::COMMA));
@@ -779,9 +775,7 @@ CRD_CODE void ClassDefinition::compile() {
     else this->m_emit.loadCoreVariable("Object");
     // Store a placeholder for the number of fields argument. We don't know the
     // count until we've compiled all the methods to see which fields are used.
-    int numFieldsInstruction = -1;
-    if (this->m_isForeign) this->m_emit.emitOp(Opcode::FOREIGN_CLASS);
-    else numFieldsInstruction =this->m_emit.emitByteArg(Opcode::CLASS, 255);
+    int numFieldsInstruction = this->m_emit.emitClass(this->m_isForeign);
     // Store it in its name.
     this->m_emit.defineVariable(classVariable.getIndex());
     // Push a local variable scope. Static fields in a class body are hoisted out
@@ -815,10 +809,7 @@ CRD_CODE void ClassDefinition::compile() {
 
 CRD_CODE void ClassDefinition::createConstructor(Signature& signature, int initializerSymbol) {
     Analyser methodAnalyser(this->m_compiler.getEnvironment(), true, &this->m_emit, &this->m_parser);
-    methodAnalyser.getEmitter().emitOp(this->m_emit.getEnclosingClass()->isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
-    methodAnalyser.getEmitter().emitShortArg((Opcode)(static_cast<u8>(Opcode::CALL_0) + signature.getArity()), initializerSymbol);
-    methodAnalyser.getEmitter().emitOp(Opcode::RETURN);
-    methodAnalyser.getEmitter().finalizeCompilation("", 0);
+    methodAnalyser.getEmitter().createMetaclassConstructor(signature.getArity(), initializerSymbol, this->m_emit.getEnclosingClass()->isForeign);
 }
 
 CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStatic, int methodSymbol) {
@@ -828,9 +819,7 @@ CRD_CODE void ClassDefinition::defineMethod(Variable classVariable, bool isStati
     // stack. To skip past those, we just load the class each time right before
     // defining a method.
     classVariable.loadVariable();
-    // Define the method.
-    Opcode instruction = isStatic ? Opcode::METHOD_STATIC : Opcode::METHOD_INSTANCE;
-    this->m_emit.emitShortArg(instruction, methodSymbol);
+    this->m_emit.defineMethod(methodSymbol, isStatic);
 }
 
 CRD_CODE int ClassDefinition::declareMethod(Signature& signature, std::string_view name) {

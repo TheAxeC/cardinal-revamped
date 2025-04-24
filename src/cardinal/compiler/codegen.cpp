@@ -67,6 +67,19 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
     return this->m_fn;
 }
 
+CRD_CODE void CodeGenerator::finishBody(bool isInitializer, bool isExpressionBody) {
+    if (isInitializer) {
+        // If the initializer body evaluates to a value, discard it.
+        if (isExpressionBody) this->emitOp(Opcode::POP);
+        // The receiver is always stored in the first local slot.
+        this->emitOp(Opcode::LOAD_LOCAL_0);
+    } else if (!isExpressionBody) {
+        // Implicitly return null in statement bodies.
+        this->emitOp(Opcode::NIL);
+    }
+    this->emitOp(Opcode::RETURN);
+}
+
 // Emits one single-byte argument. Returns its index.
 CRD_CODE int CodeGenerator::emitByte(int byte) {
     this->m_fn->pushInstruction(byte, this->m_parser.getLine());
@@ -87,6 +100,10 @@ CRD_CODE void CodeGenerator::emitShort(int arg) {
     this->emitByte(arg & 0xff);
 }
 
+CRD_CODE void CodeGenerator::emitSuperClass() {
+    this->emitShort(this->addConstant(Value::Nil()));
+}
+
 // Emits one bytecode instruction followed by a 8-bit argument. Returns the
 // index of the argument in the bytecode.
 CRD_CODE int CodeGenerator::emitByteArg(Opcode instruction, int arg) {
@@ -104,8 +121,17 @@ CRD_CODE void CodeGenerator::emitShortArg(Opcode instruction, int arg) {
 // Emits [instruction] followed by a placeholder for a jump offset. The
 // placeholder can be patched by calling [jumpPatch]. Returns the index of the
 // placeholder.
-CRD_CODE int CodeGenerator::emitJump(Opcode instruction) {
-    this->emitOp(instruction);
+CRD_CODE int CodeGenerator::emitJump(Jump instruction) {
+    switch (instruction) {
+        case Jump::JUMP: this->emitOp(Opcode::JUMP); break;
+        case Jump::JUMP_IF: this->emitOp(Opcode::JUMP_IF); break;
+        case Jump::OR: this->emitOp(Opcode::OR); break;
+        case Jump::AND: this->emitOp(Opcode::AND); break;
+        case Jump::PLACEHOLDER: this->emitOp(Opcode::END); break;
+        default:
+            this->m_parser.parseError("Invalid jump instruction.");
+            return -1;
+    }
     this->emitByte(0xff);
     return this->emitByte(0xff) - 1;
 }
@@ -325,6 +351,52 @@ CRD_CODE int CodeGenerator::discardLocals(int depth) {
     return this->m_numLocals - local - 1;
 }
 
+CRD_CODE void CodeGenerator::storeVariable(Scope scope, int index) {
+    switch (scope) {
+        case Scope::LOCAL: this->emitByteArg(Opcode::STORE_LOCAL, index); break;
+        case Scope::UPVALUE: this->emitByteArg(Opcode::STORE_UPVALUE, index); break;
+        case Scope::MODULE: this->emitShortArg(Opcode::STORE_MODULE_VAR, index); break;
+        default: break;
+    }
+}
+
+CRD_CODE void CodeGenerator::loadVariable(Scope scope, int index) {
+    switch (scope) {
+        case Scope::LOCAL: this->loadLocal(index); break;
+        case Scope::UPVALUE: this->emitByteArg(Opcode::LOAD_UPVALUE, index); break;
+        case Scope::MODULE: this->emitShortArg(Opcode::LOAD_MODULE_VAR, index); break;
+        default: break;
+    }
+}
+
+CRD_CODE void CodeGenerator::field(ClassInfo* enclosingClass, bool isLoad, int field) {
+    // If we're directly inside a method, use a more optimal instruction.
+    if (this->insideMethod(enclosingClass)) { 
+        this->emitByteArg(isLoad ? Opcode::LOAD_FIELD_THIS : Opcode::STORE_FIELD_THIS, field);
+    }
+    else {
+        this->loadThis();
+        this->emitByteArg(isLoad ? Opcode::LOAD_FIELD : Opcode::STORE_FIELD, field);
+    }
+}
+
+CRD_CODE void CodeGenerator::defineMethod(int symbol, bool isStatic) {
+    this->emitShortArg(isStatic ? Opcode::METHOD_STATIC : Opcode::METHOD_INSTANCE, symbol);
+}
+
+CRD_CODE void CodeGenerator::createMetaclassConstructor(int arity, int symbol, bool isForeign) {
+    this->emitOp(isForeign ? Opcode::FOREIGN_CONSTRUCT : Opcode::CONSTRUCT);
+    this->emitShortArg((Opcode)(static_cast<u8>(Opcode::CALL_0) + arity), symbol);
+    this->emitOp(Opcode::RETURN);
+    this->finalizeCompilation("", 0);
+}
+
+CRD_CODE int CodeGenerator::emitClass(bool isForeign) {
+    if (!isForeign) return this->emitByteArg(Opcode::CLASS, 255);
+    this->emitOp(Opcode::FOREIGN_CLASS);
+    return -1;
+}
+
 /************************************************************************
  * VARIABLE
  ************************************************************************
@@ -340,22 +412,11 @@ CRD_CODE Variable::Variable(CodeGenerator& comp, const char* name, int length): 
 }
 
 CRD_CODE void Variable::loadVariable() {
-    switch (this->m_scope) {
-        case Scope::LOCAL: this->m_comp.loadLocal(this->m_index); break;
-        case Scope::UPVALUE: this->m_comp.emitByteArg(Opcode::LOAD_UPVALUE, this->m_index); break;
-        case Scope::MODULE: this->m_comp.emitShortArg(Opcode::LOAD_MODULE_VAR, this->m_index); break;
-        default: break;
-    }
+    this->m_comp.loadVariable(this->m_scope, this->m_index);
 }
 
-CRD_CODE void Variable::bareName() {
-    // Emit the store instruction.
-    switch (this->m_scope) {
-        case Scope::LOCAL: this->m_comp.emitByteArg(Opcode::STORE_LOCAL, this->m_index); break;
-        case Scope::UPVALUE: this->m_comp.emitByteArg(Opcode::STORE_UPVALUE, this->m_index); break;
-        case Scope::MODULE: this->m_comp.emitShortArg(Opcode::STORE_MODULE_VAR, this->m_index); break;
-        default: break;
-    }
+CRD_CODE void Variable::storeVariable() {
+    this->m_comp.storeVariable(this->m_scope, this->m_index);
 }
 
 CRD_CODE Variable Variable::resolveName(CodeGenerator& comp, const char* name, int length) {

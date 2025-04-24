@@ -502,8 +502,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         // We only care about missing arguments, not extras. The "- 1" is because
                         // numArgs includes the receiver, the function itself, which we don't want to
                         // count.
-                        if (numArgs - 1 < args[0].as<ObjClosure>()->getArity()) {
-                            this->m_fiber->setError("Function expects more arguments.");
+                        if (numArgs - 1 != args[0].as<ObjClosure>()->getArity()) {
+                            this->m_fiber->setError(std::format("Function expects {} argument(s).", args[0].as<ObjClosure>()->getArity()));
                             if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                             break;
                         }

@@ -45,10 +45,10 @@ struct Signature {
     int getArity() { return m_arity; }
     void setName(std::string_view name) { m_name = name; }
 
-    void call(Opcode instruction);
+    void call(bool isSuper);
     // Compiles an (optional) argument list for a method call with [methodSignature]
     // and then calls it.
-    void methodCall(Opcode instruction);
+    void methodCall(bool isSuper);
     // Parses a comma-separated list of arguments. Modifies [signature] to include
     // the arity of the argument list.
     // Parses the rest of a comma-separated parameter list after the opening
@@ -62,7 +62,7 @@ struct Signature {
     bool maybeSetter();
     // Compiles a call whose name is the previously consumed token. This includes
     // getters, method calls with arguments, and setter calls.
-    static void namedCall(Analyser& p, Parser& parser, CodeGenerator& emit, bool canAssign, Opcode instruction);
+    static void namedCall(Analyser& p, Parser& parser, CodeGenerator& emit, bool canAssign, bool isSuper);
 
     // Gets the symbol for a method with [signature].
     int signatureSymbol();

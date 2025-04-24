@@ -15,61 +15,115 @@
 // These flags are useful for debugging and hacking on the language itself. They are not
 // intended to be used for production code. They default to off.
 
-// Set this to true to print Stacktraces during runtime errors.
-#define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
+#ifdef CRD_DEBUG_BUILD
+    // Set this to true to print Stacktraces during runtime errors.
+    #define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
 
-// Set this to true to stress test the GC. It will perform a collection before
-// every allocation. This is useful to ensure that memory is always correctly
-// reachable.
-#define DEBUG_GC_STRESS 0
+    // Set this to true to stress test the GC. It will perform a collection before
+    // every allocation. This is useful to ensure that memory is always correctly
+    // reachable.
+    #define DEBUG_GC_STRESS 0
 
-// Set this to true to log memory operations as they occur.
-#define DEBUG_TRACE_MEMORY 0
+    // Set this to true to log memory operations as they occur.
+    #define DEBUG_TRACE_MEMORY 0
 
-// Set this to true to log garbage collections as they occur.
-#define DEBUG_TRACE_GC 0
+    // Set this to true to log garbage collections as they occur.
+    #define DEBUG_TRACE_GC 0
 
-// Set this to true to print out the compiled bytecode of each function.
-#define DEBUG_DUMP_COMPILED_CODE 0
+    // Set this to true to print out the compiled bytecode of each function.
+    #define DEBUG_DUMP_COMPILED_CODE 0
 
-// Set this to trace each instruction as it's executed.
-#define DEBUG_TRACE_INSTRUCTIONS 0
+    // Set this to trace each instruction as it's executed.
+    #define DEBUG_TRACE_INSTRUCTIONS 0
 
-// Set this to true to print out during evaluation of the core library compilation.
-// This is useful for debugging the core library itself.
-#define DEBUG_CORE 0
+    // Set this to true to print out during evaluation of the core library compilation.
+    // This is useful for debugging the core library itself.
+    #define DEBUG_CORE 0
 
-// These flags let you control some details of the interpreter's implementation.
-// Usually they trade-off a bit of portability for speed. They default to the
-// most efficient behavior.
+    // These flags let you control some details of the interpreter's implementation.
+    // Usually they trade-off a bit of portability for speed. They default to the
+    // most efficient behavior.
+
+    // If true, then the language uses a NaN-tagged double for its core value
+    // representation. Otherwise, it uses a larger more conventional struct. The
+    // former is significantly faster and more compact. The latter is useful for
+    // debugging and may be more portable.
+    //
+    // Defaults to on.
+    #ifndef NAN_TAGGING
+        #define NAN_TAGGING 0
+    #endif
+
+    // If true, the VM's interpreter loop uses computed gotos. See this for more:
+    // http://gcc.gnu.org/onlinedocs/gcc-3.1.1/gcc/Labels-as-Values.html
+    // Enabling this speeds up the main dispatch loop a bit, but requires compiler
+    // support.
+    // see https://bullno1.com/blog/switched-goto for alternative
+    // Defaults to true on supported compilers.
+    #ifndef COMPUTED_GOTO
+        #if defined(_MSC_VER) && !defined(__clang__)
+            // No computed gotos in Visual Studio.
+            #define COMPUTED_GOTO 0
+        #else
+            #define COMPUTED_GOTO 1
+        #endif
+    #endif
+
+#else 
+    // Set this to true to print Stacktraces during runtime errors.
+    #define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
+
+    // Set this to true to stress test the GC. It will perform a collection before
+    // every allocation. This is useful to ensure that memory is always correctly
+    // reachable.
+    #define DEBUG_GC_STRESS 0
+
+    // Set this to true to log memory operations as they occur.
+    #define DEBUG_TRACE_MEMORY 0
+
+    // Set this to true to log garbage collections as they occur.
+    #define DEBUG_TRACE_GC 0
+
+    // Set this to true to print out the compiled bytecode of each function.
+    #define DEBUG_DUMP_COMPILED_CODE 0
+
+    // Set this to trace each instruction as it's executed.
+    #define DEBUG_TRACE_INSTRUCTIONS 0
+
+    // Set this to true to print out during evaluation of the core library compilation.
+    // This is useful for debugging the core library itself.
+    #define DEBUG_CORE 0
+
+    // These flags let you control some details of the interpreter's implementation.
+    // Usually they trade-off a bit of portability for speed. They default to the
+    // most efficient behavior.
+
+    // If true, then the language uses a NaN-tagged double for its core value
+    // representation. Otherwise, it uses a larger more conventional struct. The
+    // former is significantly faster and more compact. The latter is useful for
+    // debugging and may be more portable.
+    //
+    // Defaults to on.
+    #define NAN_TAGGING 1
+
+    // If true, the VM's interpreter loop uses computed gotos. See this for more:
+    // http://gcc.gnu.org/onlinedocs/gcc-3.1.1/gcc/Labels-as-Values.html
+    // Enabling this speeds up the main dispatch loop a bit, but requires compiler
+    // support.
+    // see https://bullno1.com/blog/switched-goto for alternative
+    // Defaults to true on supported compilers.
+    #ifndef COMPUTED_GOTO
+        #if defined(_MSC_VER) && !defined(__clang__)
+            // No computed gotos in Visual Studio.
+            #define COMPUTED_GOTO 0
+        #else
+            #define COMPUTED_GOTO 1
+        #endif
+    #endif
+#endif
 
 // File extension for source files.
 #define FILE_EXTENSION ".crd"
-
-// If true, then the language uses a NaN-tagged double for its core value
-// representation. Otherwise, it uses a larger more conventional struct. The
-// former is significantly faster and more compact. The latter is useful for
-// debugging and may be more portable.
-//
-// Defaults to on.
-#ifndef NAN_TAGGING
-    #define NAN_TAGGING 1
-#endif
-
-// If true, the VM's interpreter loop uses computed gotos. See this for more:
-// http://gcc.gnu.org/onlinedocs/gcc-3.1.1/gcc/Labels-as-Values.html
-// Enabling this speeds up the main dispatch loop a bit, but requires compiler
-// support.
-// see https://bullno1.com/blog/switched-goto for alternative
-// Defaults to true on supported compilers.
-#ifndef COMPUTED_GOTO
-    #if defined(_MSC_VER) && !defined(__clang__)
-        // No computed gotos in Visual Studio.
-        #define COMPUTED_GOTO 0
-    #else
-        #define COMPUTED_GOTO 1
-    #endif
-#endif
 
 // This flag control the behavior of the language and VM. 
 // They are intended to be set by the build system, not by hand.

@@ -395,16 +395,16 @@ class System {
 class Meta {
     static eval(source) {
         if (!(source is String)) Fiber.abort("Source code must be a string.")
-        var closure = compile_(source, false, false)
+        var closure = compile(source, false, false)
         if (closure == null) Fiber.abort("Could not compile source code.")
         closure.call()
     }
     static compileExpression(source) {
         if (!(source is String)) Fiber.abort("Source code must be a string.")
-        return compile_(source, true, true)
+        return compile(source, true, true)
     }
     static compile(source) {
         if (!(source is String)) Fiber.abort("Source code must be a string.")
-        return compile_(source, false, true)
+        return compile(source, false, true)
     }
 }

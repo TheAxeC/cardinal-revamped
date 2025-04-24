@@ -23,6 +23,8 @@ public:
     Token& seePrevious() { return m_previous; }
     Token& seeCurrent() { return m_current; }
     Token& seeNext() { return m_next; }
+    // Lex the next token and store it in [parser.next].
+    void nextToken();
     bool hadError() { return m_hasError; }
     // Outputs a compile or syntax error. This also marks the compilation as having
     // an error, which ensures that the resulting code will be discarded and never
@@ -32,6 +34,7 @@ public:
     // after that. That's so that we can try to find as many compilation errors in
     // one pass as possible instead of just bailing at the first one.
     void printError(int line, std::string_view str);
+private:
     // Outputs a lexical error.
     void lexError(std::string_view mes);
     // Returns the current character the parser is sitting on.
@@ -64,8 +67,6 @@ public:
     void readRawString();
     // Finishes lexing a string literal.
     void readString();
-    // Lex the next token and store it in [parser.next].
-    void nextToken();
 private:
     // The table of reserved words and their associated token types.
     static const Keyword s_KEYWORDS[];
@@ -115,13 +116,10 @@ public:
     Parser(const char* source, bool printErrors, std::string_view name, ErrorFn error);
     Token& seePrevious() { return this->m_lexer.seePrevious(); }
     Token& seeCurrent() { return this->m_lexer.seeCurrent(); }
-    Token& seeNext() { return this->m_lexer.seeNext(); }
     // Advances the parser to the next token.
     void nextToken();
     // Returns the type of the current token.
     TokenType peek();
-    // Returns the type of the upcoming token.
-    TokenType peekNext();
     // Match with a token type.
     bool match(TokenType expected);
     // Consumes the current token if it is of the expected type. Emits an error
@@ -134,8 +132,6 @@ public:
     void consumeLine(std::string_view errorMessage);
     // Allows a newline to appear before a "." in a method call.
     void allowLineBeforeDot();
-    // Consumes the current token if it is a literal token. Returns the value of the
-    LexValue consumeLiteral(std::string_view message);
     // Returns the current line number in the source code.
     int getLine();
     // Outputs a compile or syntax error. This also marks the compilation as having
@@ -149,6 +145,8 @@ public:
     // Outputs a compile or syntax error. This also marks the compilation as having
     bool hasError();
 private:
+    // Returns the type of the upcoming token.
+    TokenType peekNext();
     // The lexer for the source code.
     Lexer m_lexer;
 };

@@ -348,12 +348,40 @@ CRD_CODE primitiveMap fnFuncMethods[] = {
     {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 15); }},
     {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 16); }}};
 
+static Value call_recursive(PrimitiveInterface* meth, Value* args, int numArgs) {
+    // +1 to include the function itself.
+    if (numArgs != meth->fiber->getTopFrame().getArity()) {
+        return meth->setError(std::format("Function expects {} argument(s).", meth->fiber->getTopFrame().getArity()));
+    }
+    meth->fiber->callFunction(meth->fiber->getTopFrame().getClosure(), numArgs + 1);
+    meth->status = false;
+    return Value::Nil();
+}
+
 CRD_CODE primitiveMap fnMetaMethods[] = {
     {"new(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Argument")) return Value::Nil();
         // The block argument is already a function, so just return it.
         return (args[1]);
-    }}};
+    }},
+    {"call()", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 0); }},
+    {"call(_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 1); }},
+    {"call(_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 2); }},
+    {"call(_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 3); }},
+    {"call(_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 4); }},
+    {"call(_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 5); }},
+    {"call(_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 6); }},
+    {"call(_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 7); }},
+    {"call(_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 8); }},
+    {"call(_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 9); }},
+    {"call(_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 10); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 11); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 12); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 13); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 14); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 15); }},
+    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 16); }}
+};
 
 CRD_CODE primitiveMap fnMethods[] = {
     {"arity", [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -361,7 +389,8 @@ CRD_CODE primitiveMap fnMethods[] = {
     }},
     {"toString", [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, "<fn>"));
-    }}};
+    }}
+};
 
 CRD_CODE primitiveFuncList fnFuncs = {
     sizeof(fnMethods) / sizeof(fnMethods[0]),
@@ -1161,7 +1190,7 @@ CRD_CODE primitiveFuncList systemMetaFuncs = {
     systemMeta};
 
 CRD_CODE primitiveMap metamMeta[] = {
-    {"compile_(_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+    {"compile(_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Source code")) return Value::Nil();
         if (!Validation::validateBool(meth, args[2], "isExpression")) return Value::Nil();
         if (!Validation::validateBool(meth, args[3], "PrintErrors")) return Value::Nil();

@@ -30,6 +30,31 @@ struct CompilerUpvalue {
     int index;
 };
 
+// Describes where a variable is declared.
+enum class Scope {
+    // A local variable in the current function.
+    LOCAL,
+    // A local variable declared in an enclosing function.
+    UPVALUE,
+    // A top-level module variable.
+    MODULE
+};
+
+enum class Jump {
+    // Emit a placeholder instruction for the jump to the end of the body. When
+    // we're done compiling the loop body and know where the end is, we'll
+    // replace these with `(u8)Opcode::JUMP` instructions with appropriate offsets.
+    // We use `(u8)Opcode::END` here because that can't occur in the middle of
+    // bytecode.
+    PLACEHOLDER,
+    // A jump to the beginning of a loop.
+    JUMP,
+    // A jump to the end of a conditional block.
+    JUMP_IF,
+    OR,
+    AND
+};
+
 struct Signature;
 
 // Bookkeeping information for compiling a class definition.
@@ -59,21 +84,38 @@ public:
     // level code. If there is a parent compiler, then this emits code in the
     // parent compiler to load the resulting function.
     ObjFn* finalizeCompilation(const char* debugName, int length);
-    int emitByte(int byte);
-    // Emits one bytecode instruction.
-    void emitOp(Opcode instruction);
-    // Emits one 16-bit argument, which will be written big endian.
-    void emitShort(int arg);
-    // Emits one bytecode instruction followed by a 8-bit argument. Returns the
-    // index of the argument in the bytecode.
-    int emitByteArg(Opcode instruction, int arg);
-    // Emits one bytecode instruction followed by a 16-bit argument, which will be
-    // written big endian.
-    void emitShortArg(Opcode instruction, int arg);
+    
+    void emitSuperClass();
+    void emitReturn() { this->emitOp(Opcode::RETURN); }
+    void emitEndModule() { this->emitOp(Opcode::END_MODULE); }
+    void finishBody(bool isInitializer, bool isExpressionBody);
+    void popExpression() { this->emitOp(Opcode::POP); }
+    void emitEmptyReturn(bool isInitializer) { this->emitOp(isInitializer ? Opcode::LOAD_LOCAL_0 : Opcode::NIL); }
+    void emitLoopOffset(int offset) { this->emitShortArg(Opcode::LOOP, offset); }
+
+    void emitCall(int arity, bool isSuper, int symbol) { this->emitShortArg(isSuper ? (Opcode)((u8)Opcode::SUPER_0 + arity) : (Opcode)((u8)Opcode::CALL_0 + arity), symbol); }
+
+    void importModule(int moduleConstant) {
+        this->emitShortArg(Opcode::IMPORT_MODULE, moduleConstant);
+        // Discard the unused result value from calling the module body's closure.
+        this->emitOp(Opcode::POP);
+    }
+    void importVariable(int sourceVariableConstant) { this->emitShortArg(Opcode::IMPORT_VARIABLE, sourceVariableConstant); }
+    void storeVariable(Scope scope, int index);
+    void loadVariable(Scope scope, int index);
+    void emitTrue() { this->emitOp(Opcode::TRUE); }
+    void emitFalse() { this->emitOp(Opcode::FALSE); }
+    void emitNil() { this->emitOp(Opcode::NIL); }
+
+    void defineMethod(int symbol, bool isStatic);
+    void field(ClassInfo* enclosingClass, bool isLoad, int field);
+    void createMetaclassConstructor(int arity, int symbol, bool isForeign);
+    int emitClass(bool isForeign);
+    
     // Emits [instruction] followed by a placeholder for a jump offset. The
     // placeholder can be patched by calling [jumpPatch]. Returns the index of the
     // placeholder.
-    int emitJump(Opcode instruction);
+    int emitJump(Jump instruction);
     // Replaces the placeholder argument for a previous CODE_JUMP or CODE_JUMP_IF
     // instruction with an offset that jumps to the current end of bytecode.
     void patchJump(int offset);
@@ -159,6 +201,18 @@ public:
     // identify the local, only 256 can be in scope at one time.
     static const int s_MAX_LOCALS;
 private:
+    int emitByte(int byte);
+    // Emits one 16-bit argument, which will be written big endian.
+    void emitShort(int arg);
+    // Emits one bytecode instruction.
+    void emitOp(Opcode instruction);
+    // Emits one bytecode instruction followed by a 8-bit argument. Returns the
+    // index of the argument in the bytecode.
+    int emitByteArg(Opcode instruction, int arg);
+    // Emits one bytecode instruction followed by a 16-bit argument, which will be
+    // written big endian.
+    void emitShortArg(Opcode instruction, int arg);
+
     Environment& m_obj;
     Parser& m_parser;
     ObjModule* m_module;
@@ -206,17 +260,6 @@ private:
     static const int s_MAX_JUMP = (1 << 16);
 };
 
-
-// Describes where a variable is declared.
-enum class Scope {
-    // A local variable in the current function.
-    LOCAL,
-    // A local variable declared in an enclosing function.
-    UPVALUE,
-    // A top-level module variable.
-    MODULE
-} ;
-
 // A reference to a variable and the scope where it is defined. This contains
 // enough information to emit correct code to load or store the variable.
 struct Variable {
@@ -229,7 +272,7 @@ struct Variable {
     // Emits the code to load [variable] onto the stack.
     void loadVariable();
     // Compiles a read or assignment to [variable].
-    void bareName();
+    void storeVariable();
     // Look up [name] in the current scope to see what variable it refers to.
     // Returns the variable either in module scope, local scope, or the enclosing
     // function's upvalue list. Returns a variable with index -1 if not found.

@@ -514,17 +514,6 @@ CRD_CODE void Parser::allowLineBeforeDot() {
     }
 }
 
-CRD_CODE LexValue Parser::consumeLiteral(std::string_view message) {
-    if(this->match(TokenType::FALSE))  return LexValue{LexValue::LexType::BOOL, false};
-    if(this->match(TokenType::TRUE))   return LexValue{LexValue::LexType::BOOL, true};
-    if(this->match(TokenType::NUMBER)) return this->m_lexer.seePrevious().value;
-    if(this->match(TokenType::STRING)) return this->m_lexer.seePrevious().value;
-    if(this->match(TokenType::NAME))   return this->m_lexer.seePrevious().value;
-    this->parseError(message);
-    this->nextToken();
-    return LexValue{LexValue::LexType::NIL, 0.0};
-}
-
 CRD_CODE int Parser::getLine() {
     return this->m_lexer.seePrevious().line;
 }
