@@ -13,7 +13,7 @@ CRD_CODE Analyser::Analyser(Environment& env, bool isMethod, CodeGenerator* pare
     : m_parser(parser), m_emit(env, *parser, isMethod, parent), m_env(env) {
 }
 
-CRD_CODE ObjFn* Analyser::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
+CRD_CODE ObjFn* Analyser::compile(ObjModule* module, bool isExpression) {
     this->m_env.setCompiler(&m_emit);
     this->m_emit.setModule(module);
     this->m_emit.setFunction(this->m_env.create<ObjFn>(MemoryTag::OBJ_FN, this->m_env, this->m_emit.getModule(), this->m_emit.getNumLocals()));
@@ -197,8 +197,8 @@ CRD_CODE void Analyser::finishBody() {
 
 CRD_CODE Compiler::Compiler(Environment& env, Parser& parser) : analyser(env, parser) {}
 
-CRD_CODE ObjFn* Compiler::compile(ObjModule* module, const char* source, bool isExpression, bool printErrors) {
-    return this->analyser.compile(module, source, isExpression, printErrors);
+CRD_CODE ObjFn* Compiler::compile(ObjModule* module, bool isExpression) {
+    return this->analyser.compile(module, isExpression);
 }
 
 } // namespace Cardinal

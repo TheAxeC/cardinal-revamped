@@ -52,7 +52,7 @@ namespace Cardinal {
     typedef void* (*ReallocateFn)(void* memory, unsigned int newSize, void* userData);
 
     // Displays a string of text to the user.
-    typedef void (*WriteFn)(std::string& text);
+    typedef void (*WriteFn)(std::string text);
 
     class ModuleLoader {
     public:
@@ -251,7 +251,7 @@ namespace Cardinal {
         void setReturn(const char* param, int length=-1);
         void setReturn(ExternalValue* param);
 
-        void interpret(const char* sourcePath, const char* source);
+        void interpret(std::string sourcePath, std::string& source);
         // TODO: add compile function
 
         // Creates a new instance of the foreign class stored in [classSlot] with [size]
@@ -334,7 +334,7 @@ namespace Cardinal {
         ~VirtualMachine();
 
         static int getVersion();
-        LangResult interpret(const char* sourcePath, const char* source);
+        LangResult interpret(std::string sourcePath, std::string& source);
         void collectGarbage();
 
         ForeignInterface getForeignInterface();

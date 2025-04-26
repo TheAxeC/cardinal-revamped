@@ -14,17 +14,10 @@
 // System.print(add.call(2))
 // System.print("okay")
 
-class Iter {
-  construct new(value) { _value = value }
-  iterate(iterator) { _value }
-  iteratorValue(iterator) { "value" }
-}
 
-// False and null are false.
-var a = Iter.new(false)
+var y
 
-for (n in a) {
-  System.print("bad")
-  break
-}
+Meta.eval("y = 2")
+
+System.print(y) // expect: 2
 

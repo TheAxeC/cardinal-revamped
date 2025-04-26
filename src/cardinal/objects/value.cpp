@@ -951,7 +951,7 @@ CRD_CODE void Environment::freeHandle(Handle* handle) {
     this->destroy<Handle>(handle);
 }
 
-CRD_CODE LangResult Environment::runSource(const char* module, const char* source) {
+CRD_CODE LangResult Environment::runSource(std::string module, std::string& source) {
     ObjClosure* closure = this->compileSource(module, source, false, true);
     if (closure == nullptr) return LangResult::COMPILE_ERROR;
     this->pushRoot((Obj*)closure);
@@ -961,14 +961,14 @@ CRD_CODE LangResult Environment::runSource(const char* module, const char* sourc
     return this->runFiber(fiber);
 }
 
-CRD_CODE ObjClosure* Environment::compileSource(const char* module, const char* source, bool isExpression, bool printErrors) {
+CRD_CODE ObjClosure* Environment::compileSource(std::string module, std::string& source, bool isExpression, bool printErrors) {
     Value nameValue = Value::Nil();
-    if (module != nullptr) {
+    if (module != "") {
         nameValue = Value(this->create<ObjString>(MemoryTag::OBJ_STRING, *this, module));
         this->pushRoot(nameValue.asObj());
     }
     ObjClosure* closure = this->compileInModule(nameValue, source, isExpression, printErrors);
-    if (module != nullptr) this->popRoot();  // nameValue.
+    if (module != "") this->popRoot();  // nameValue.
     return closure;
 }
 
@@ -1065,13 +1065,13 @@ CRD_CODE Value Environment::runMethod(ObjFiber*& fiber, int symbol, bool& status
     return Value::Nil();
 }
 
-CRD_CODE ObjClosure* Environment::compileInModule(Value name, const char* source, bool isExpression, bool printErrors) {
+CRD_CODE ObjClosure* Environment::compileInModule(Value name, std::string& source, bool isExpression, bool printErrors) {
     // See if the module has already been loaded.
     ObjModule* module = this->makeModule(name);
     std::string str_name = module->getName() != "" ? module->getName() : "<unknown>";
-    Parser p(source, printErrors, str_name, this->m_config.errorFn);
+    Parser p(source.c_str(), printErrors, str_name, this->m_config.errorFn);
     Compiler comp(*this, p);
-    ObjFn* fn = comp.compile(module, source, isExpression, printErrors);
+    ObjFn* fn = comp.compile(module, isExpression);
     if (fn == nullptr) return nullptr;
     // Functions are always wrapped in closures.
     this->pushRoot((Obj*)fn);

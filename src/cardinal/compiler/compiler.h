@@ -18,7 +18,7 @@ public:
     // Otherwise, [source] should be a series of top level statements.
     // If [printErrors] is `true`, any compile errors are output to stderr.
     // Otherwise, they are silently discarded.
-    ObjFn* compile(ObjModule* module, const char* source, bool isExpression, bool printErrors);
+    ObjFn* compile(ObjModule* module, bool isExpression);
     // Parses an expression. Unlike statements, expressions leave a resulting value on the stack.
     void expression();
     // Compiles a simple statement. These can only appear at the top-level or
@@ -82,7 +82,7 @@ public:
     // Otherwise, [source] should be a series of top level statements.
     // If [printErrors] is `true`, any compile errors are output to stderr.
     // Otherwise, they are silently discarded.
-    ObjFn* compile(ObjModule* module, const char* source, bool isExpression, bool printErrors);
+    ObjFn* compile(ObjModule* module, bool isExpression);
 private:
     Analyser analyser;
 };

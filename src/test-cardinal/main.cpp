@@ -13,7 +13,7 @@ void method(Cardinal::MethodHandler* handle) {
     handle->setReturn(result);
 }
 
-const char* testScript =
+std::string testScript =
     "class Test {\n"
     "  static method(a, b, c, d) { a + b + c + d }\n"
     "}\n";
@@ -95,7 +95,7 @@ Cardinal::LangResult runFile(Cardinal::VirtualMachine* vm, const char* path) {
     std::filesystem::path module(path);
     module.replace_extension();
     std::string path_string{module.string()};
-    Cardinal::LangResult result = vm->interpret(path_string.c_str(), source.c_str());
+    Cardinal::LangResult result = vm->interpret(path_string, source);
     return result;
 }
 

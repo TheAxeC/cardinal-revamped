@@ -4,7 +4,7 @@
 
 namespace Cardinal {
 
-extern void defaultWriter(std::string& str);
+extern void defaultWriter(std::string str);
 
 extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message);
 

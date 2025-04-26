@@ -8,7 +8,7 @@
 
 namespace Cardinal {
 
-CRD_CODE extern void defaultWriter(std::string& str) { std::cout << str.c_str(); }
+CRD_CODE extern void defaultWriter(std::string str) { std::cout << str.c_str(); }
 
 CRD_CODE extern void defaultErrorFn(LangResult type, std::string module, int line, std::string message) {
     switch (type) {

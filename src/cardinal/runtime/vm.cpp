@@ -25,7 +25,7 @@ CRD_CODE VirtualMachine::~VirtualMachine() {
     reallocate(this->env, 0, this->env->getUserData());
 }
 
-CRD_CODE LangResult VirtualMachine::interpret(const char* module, const char* source) {
+CRD_CODE LangResult VirtualMachine::interpret(std::string module, std::string& source) {
     return env->runSource(module, source);
 }
 
@@ -200,7 +200,7 @@ CRD_CODE Value Interpreter::importModule(Value name) {
         this->m_env->popRoot();  // name.
         return Value::Nil();
     }
-    ObjClosure* moduleClosure = this->m_env->compileInModule(name, source.c_str(), false, true);
+    ObjClosure* moduleClosure = this->m_env->compileInModule(name, source, false, true);
     if (moduleClosure == nullptr) {
         this->m_fiber->setError(std::format("Could not compile module '{}'.", name.as<ObjString>()->value()));
         this->m_env->popRoot();  // name.

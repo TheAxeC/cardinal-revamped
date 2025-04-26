@@ -57,13 +57,18 @@ struct primitiveFuncList {
 class CoreFunctionality {
 public:
     CoreFunctionality(Environment* env);
+
+    
 private:
-    void setupClassDiagram(ObjModule* coreModule);
-    ObjClass* setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
-    void registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type = MethodType::PRIMITIVE);  
-    ObjClass* defineClass(const char* name);
-    ObjClass* defineFullClass(ObjClass* cls, const char* name);
-    ObjClass* initializeCoreType(const char* name, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
+    ObjClass* setupClassDiagram(ObjModule* coreModule);
+    ObjClass* setupBaseClass(std::string name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
+    void registerPrimitiveFunc(ObjClass* cls, std::string name, Primitive func, MethodType type = MethodType::PRIMITIVE);  
+    ObjClass* defineClass(std::string name);
+    ObjClass* defineFullClass(ObjClass* cls, std::string name);
+
+    ObjClass* createCoreType(std::string name, ObjClass* superclass, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
+    ObjClass* initializeCoreType(std::string name, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
+
     Environment* m_env;
     ObjModule* m_coreModule;
     primitiveFuncList m_empty = {0, nullptr};

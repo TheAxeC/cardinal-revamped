@@ -98,7 +98,7 @@ CRD_CODE ExternalValue MethodHandler::initForeign(int size) {
     return {this->env->makeHandle(Value(foreign)), this->env};
 }
 
-CRD_CODE void MethodHandler::interpret(const char* sourcePath, const char* source) {
+CRD_CODE void MethodHandler::interpret(std::string sourcePath, std::string& source) {
     this->env->runSource(sourcePath, source);
 }
 

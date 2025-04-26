@@ -378,7 +378,7 @@ def main():
         return
     wd = os.getcwd()
     os.chdir(CRD_BIN)
-    walk(join(CRD_DIR, join('utils', 'test')), run_test, ignored=['random', 'api'])
+    walk(join(CRD_DIR, join('utils', 'test')), run_test, ignored=['api'])
     # walk(join(CRD_DIR, 'utils', 'test', 'api'), run_api_test)
     print_line()
     if failed == 0:

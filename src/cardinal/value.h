@@ -990,11 +990,11 @@ public:
 
     Handle* makeHandle(Value value);
     void freeHandle(Handle* handle);
-    LangResult runSource(const char* module, const char* source);
+    LangResult runSource(std::string module, std::string& source);
     // Compile [source] in the context of [module] and wrap in a fiber that can
     // execute it.
     // Returns nullptr if a compile error occurred.
-    ObjClosure* compileSource(const char* module, const char* source, bool isExpression, bool printErrors);
+    ObjClosure* compileSource(std::string module, std::string& source, bool isExpression, bool printErrors);
 
     LangResult runFiber(ObjFiber* fiber);
 
@@ -1013,7 +1013,7 @@ public:
 
     // Compile [source] in the context of [module] and wrap in a fiber that can execute it.
     // Returns nullptr if a compile error occurred.
-    ObjClosure* compileInModule(Value name, const char* source, bool isExpression, bool printErrors);
+    ObjClosure* compileInModule(Value name, std::string& source, bool isExpression, bool printErrors);
     ObjFiber* createFunctionCall(const char* signature);
     void collectGarbage();
     Obj* getFirstObject();
@@ -1109,6 +1109,10 @@ private:
     // recently pushed object can be released.
     Obj* m_tempRoots[Environment::s_MAX_TEMP_ROOTS];
     int m_numTempRoots = 0;
+
+    int m_iterSymbol = -1;
+    int m_iterValueSymbol = -1;
+    int m_toStringSymbol = -1;
 };
 
 class PrimitiveInterface {

@@ -85,7 +85,7 @@ CRD_CODE primitiveFuncList objectMethodList = {
     sizeof(objectMethods) / sizeof(objectMethods[0]),
     objectMethods};
 
-CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
+CRD_CODE ObjClass* CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     // Define the root Object class. This has to be done a little specially
     // because it has no superclass.
     ObjClass* cls = this->defineClass("Object");
@@ -110,6 +110,7 @@ CRD_CODE void CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     objectMetaclass->bindSuperclass(*this->m_env, clscls);
     for (int i=0;i<classMetaMethodList.length;i++) 
         this->registerPrimitiveFunc(objectMetaclass, classMetaMethodList.list[i].name, classMetaMethodList.list[i].prim);
+    return cls;
 }
 
 /**********************************************************
@@ -1180,6 +1181,28 @@ CRD_CODE primitiveMap systemMeta[] = {
         meth->env->collectGarbage();
         return Value::Nil();
     }},
+    {"print()", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (meth->writeFn != nullptr) meth->writeFn("\n");
+        return Value::Nil();
+    }},
+    // {"print(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+    //     if (meth->writeFn != nullptr) {
+    //         int callMethod = meth->env->findMethodName("toString");
+    //         Value string = meth->env->runMethodArgs(meth->fiber, callMethod, meth->status, args[1], args[0]);
+    //         if (!string.is<ObjType::STRING>()) meth->writeFn("[invalid toString]");
+    //         else meth->writeFn(string.as<ObjString>()->value());
+    //     }
+    //     return Value::Nil();
+    // }},
+    // {"writeObject_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+    //     if (meth->writeFn != nullptr) {
+    //         int callMethod = meth->env->findMethodName("toString");
+    //         Value string = meth->env->runMethodArgs(meth->fiber, callMethod, meth->status, args[1], args[0]);
+    //         if (!string.is<ObjType::STRING>()) meth->writeFn("[invalid toString]");
+    //         else meth->writeFn(string.as<ObjString>()->value());
+    //     }
+    //     return Value::Nil();
+    // }},
     {"writeString_(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (meth->writeFn != nullptr) meth->writeFn(args[1].as<ObjString>()->value());
         return (args[1]);
@@ -1189,22 +1212,44 @@ CRD_CODE primitiveFuncList systemMetaFuncs = {
     sizeof(systemMeta) / sizeof(systemMeta[0]),
     systemMeta};
 
+static ObjClosure* compile(PrimitiveInterface* meth, std::string& source, bool isExpression, bool printErrors) {
+    // Look up the module surrounding the callsite. This is brittle. The -2 walks
+    // up the callstack assuming that the meta module has one level of
+    // indirection before hitting the user's code. Any change to meta may require
+    // this constant to be tweaked.
+    ObjFiber* currentFiber = meth->fiber;
+    ObjFn* fn = currentFiber->getTopFrame().getFn();
+    std::string& module = fn->getModuleName();
+    ObjClosure* closure = meth->env->compileSource(module, source, isExpression, printErrors);
+    return closure;
+}
+
 CRD_CODE primitiveMap metamMeta[] = {
     {"compile(_,_,_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateString(meth, args[1], "Source code")) return Value::Nil();
         if (!Validation::validateBool(meth, args[2], "isExpression")) return Value::Nil();
         if (!Validation::validateBool(meth, args[3], "PrintErrors")) return Value::Nil();
-        // Look up the module surrounding the callsite. This is brittle. The -2 walks
-        // up the callstack assuming that the meta module has one level of
-        // indirection before hitting the user's code. Any change to meta may require
-        // this constant to be tweaked.
-        ObjFiber* currentFiber = meth->fiber;
-        ObjFn* fn = currentFiber->getFrame(currentFiber->getFrameCount() - 2).getFn();
-        std::string& module = fn->getModuleName();
-        ObjClosure* closure = meth->env->compileSource(module.c_str(), args[1].as<ObjString>()->value().c_str(), args[2].asBool(), args[3].asBool());
+        ObjClosure* closure = compile(meth, args[1].as<ObjString>()->value(), args[2].asBool(), args[3].asBool());
         return (closure == nullptr) ? Value::Nil() : Value(closure);
     }},
-    
+    {"eval(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Source code")) return Value::Nil();
+        ObjClosure* closure = compile(meth, args[1].as<ObjString>()->value(), false, true);
+        if (closure == nullptr) return meth->setError("Could not compile the source code.");
+        meth->fiber->callFunction(closure, 1);
+        meth->status = false;
+        return Value::Nil();
+    }},
+    {"compileExpression(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Source code")) return Value::Nil();
+        ObjClosure* closure = compile(meth, args[1].as<ObjString>()->value(), true, true);
+        return (closure == nullptr) ? Value::Nil() : Value(closure);
+    }},
+    {"compile(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
+        if (!Validation::validateString(meth, args[1], "Source code")) return Value::Nil();
+        ObjClosure* closure = compile(meth, args[1].as<ObjString>()->value(), false, true);
+        return (closure == nullptr) ? Value::Nil() : Value(closure);
+    }},
     {"getModuleVariables(_)", [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateKey(meth, args[1])) return Value::Nil();
         if (!Validation::validateString(meth, args[1], "Module name")) return Value::Nil();
@@ -1232,20 +1277,27 @@ CRD_CODE primitiveFuncList metaMetaFuncs = {
 CRD_CODE CoreFunctionality::CoreFunctionality(Environment* env): m_env(env) {
     this->m_coreModule = this->m_env->create<ObjModule>(MemoryTag::OBJ_MODULE, *this->m_env, "");
     this->m_env->addModule(Value::Nil(), this->m_coreModule);
-    this->setupClassDiagram(this->m_coreModule);
-    // The rest of the classes can now be defined normally.
-    this->m_env->runSource(nullptr, coreModuleSource);
-    this->initializeCoreType("Bool", boolMethodList, ObjType::VAL_BOOL, this->m_empty, this->m_empty);
-    this->initializeCoreType("Fiber", fiberFuncs, ObjType::FIBER, fiberMetaFuncs, this->m_empty);
-    this->initializeCoreType("Fn", fnFuncs, ObjType::FN, fnMetaFuncs, fnFuncFuncs);
-    this->initializeCoreType("Nil", nullFuncs, ObjType::VAL_NIL, this->m_empty, this->m_empty);
-    this->initializeCoreType("Num", numFuncs, ObjType::VAL_NUM, numMetaFuncs, this->m_empty);
+    ObjClass* objectClass = this->setupClassDiagram(this->m_coreModule);
+    this->createCoreType("Bool", objectClass, boolMethodList, ObjType::VAL_BOOL, this->m_empty, this->m_empty);
+    this->createCoreType("Fiber", objectClass, fiberFuncs, ObjType::FIBER, fiberMetaFuncs, this->m_empty);
+    this->createCoreType("Fn", objectClass, fnFuncs, ObjType::FN, fnMetaFuncs, fnFuncFuncs);
+    this->createCoreType("Nil", objectClass, nullFuncs, ObjType::VAL_NIL, this->m_empty, this->m_empty);
+    this->createCoreType("Num", objectClass, numFuncs, ObjType::VAL_NUM, numMetaFuncs, this->m_empty);
+    this->createCoreType("Meta", objectClass, this->m_empty, ObjType::VAL_OBJ, metaMetaFuncs, this->m_empty);
+
+    std::string coreModuleSourceStr(coreModuleSource);
+    this->m_env->runSource("", coreModuleSourceStr);
+    
+    
+    // MapSequence / SkipSequence / TakeSequence / WhereSequence
+    //Sequence 
     ObjClass* stringCls = this->initializeCoreType("String", stringFuncs, ObjType::STRING, stringMetaFuncs, this->m_empty);
+    // StringByteSequence / StringCodePointSequence
     this->initializeCoreType("List", listFuncs, ObjType::LIST, listMetaFuncs, this->m_empty);
     this->initializeCoreType("Map", mapFuncs, ObjType::MAP, mapMetaFuncs, this->m_empty);
+    // MapEntry / MapKeySequence / MapValueSequence
     this->initializeCoreType("Range", rangeFuncs, ObjType::RANGE, this->m_empty, this->m_empty);
     this->initializeCoreType("System", this->m_empty, ObjType::VAL_OBJ, systemMetaFuncs, this->m_empty);
-    this->initializeCoreType("Meta", this->m_empty, ObjType::VAL_OBJ, metaMetaFuncs, this->m_empty);
     // While bootstrapping the core types and running the core module, a number
     // of string objects have been created, many of which were instantiated
     // before stringClass was stored in the VM. Some of them *must* be created
@@ -1258,19 +1310,31 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Environment* env): m_env(env) {
     }
 }
 
-CRD_CODE ObjClass* CoreFunctionality::initializeCoreType(const char* name, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
+CRD_CODE ObjClass* CoreFunctionality::createCoreType(std::string name, ObjClass* superclass, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
+    ObjClass* newcls = this->defineFullClass(superclass, name);
+    for (int i=0;i<metaFuncs.length;i++) 
+        this->registerPrimitiveFunc(newcls->classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
+    for (int i=0;i<funcs.length;i++) 
+        this->registerPrimitiveFunc(newcls, funcs.list[i].name, funcs.list[i].prim);
+    for (int i=0;i<funcFuncs.length;i++) 
+        this->registerPrimitiveFunc(newcls, funcFuncs.list[i].name, funcFuncs.list[i].prim, MethodType::FUNCTION_CALL);
+    if (type != ObjType::VAL_OBJ) this->m_env->setClass(newcls, type);
+    return newcls;
+} 
+
+CRD_CODE ObjClass* CoreFunctionality::initializeCoreType(std::string name, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
     if (type == ObjType::VAL_OBJ) return this->setupBaseClass(name, funcs, metaFuncs, funcFuncs);
     return this->m_env->setClass(this->setupBaseClass(name, funcs, metaFuncs, funcFuncs), type);
 }
 
-CRD_CODE void CoreFunctionality::registerPrimitiveFunc(ObjClass* cls, const char* name, Primitive func, MethodType type) {
+CRD_CODE void CoreFunctionality::registerPrimitiveFunc(ObjClass* cls, std::string name, Primitive func, MethodType type) {
     int symbol = this->m_env->ensureMethodName(name);
     Method method = {type, {.primitive = func}};
     cls->bindMethod(*this->m_env, symbol, method);
 }
 
-CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(const char* name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
-    ObjClass* newcls = this->m_coreModule->findVariable(*m_env, name).as<ObjClass>(); 
+CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(std::string name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs) {
+    ObjClass* newcls = this->m_coreModule->findVariable(*m_env, name.c_str()).as<ObjClass>(); 
     for (int i=0;i<metaFuncs.length;i++) 
         this->registerPrimitiveFunc(newcls->classObj, metaFuncs.list[i].name, metaFuncs.list[i].prim);
     for (int i=0;i<funcs.length;i++) 
@@ -1280,17 +1344,15 @@ CRD_CODE ObjClass* CoreFunctionality::setupBaseClass(const char* name, primitive
     return newcls;
 }
 
-CRD_CODE ObjClass* CoreFunctionality::defineClass(const char* name) {
-    std::string nameStr(name);
-    ObjClass* classObj = ObjClass::createSingleClass(*m_env, 0, nameStr);
-    this->m_coreModule->defineVariable(*m_env, name, nameStr.length(), Value(classObj), nullptr);
+CRD_CODE ObjClass* CoreFunctionality::defineClass(std::string name) {
+    ObjClass* classObj = ObjClass::createSingleClass(*m_env, 0, name);
+    this->m_coreModule->defineVariable(*m_env, name.c_str(), name.length(), Value(classObj), nullptr);
     return classObj;
 }
 
-CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, const char* name) {
-    std::string nameStr(name);
-    ObjClass* classObj = ObjClass::create(*m_env, cls, 0, nameStr);
-    this->m_coreModule->defineVariable(*m_env, name, nameStr.length(), Value(classObj), nullptr);
+CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, std::string name) {
+    ObjClass* classObj = ObjClass::create(*m_env, cls, 0, name);
+    this->m_coreModule->defineVariable(*m_env, name.c_str(), name.length(), Value(classObj), nullptr);
     return classObj;
 }
 
