@@ -5,23 +5,6 @@ find_package(Python3 REQUIRED)
 set(PYTHON_EXECUTABLE ${Python3_EXECUTABLE})
 
 # ------------------------------------------------------------------------------
-# Target: generate_core_header
-# Description: Converts .crd file into a C string header (.inc)
-# ------------------------------------------------------------------------------
-add_custom_command(
-    OUTPUT ${MAINDIR}/src/cardinal/core/core_source.inc
-    COMMAND ${PYTHON_EXECUTABLE} ${MAINDIR}/utils/scripts/crd_to_c_string.py
-            ${MAINDIR}/src/cardinal/core/core_source.inc
-            ${MAINDIR}/src/cardinal/core/core_source.crd
-    DEPENDS ${MAINDIR}/src/cardinal/core/core_source.crd
-    COMMENT "Generating C string header from .crd"
-)
-
-add_custom_target(generate_core_header
-    DEPENDS ${MAINDIR}/src/cardinal/core/core_source.inc
-)
-
-# ------------------------------------------------------------------------------
 # Target: generate_amalgamation
 # Description: Generates a single-header version of the source code
 # ------------------------------------------------------------------------------

@@ -1,23 +1,25 @@
-// This brute force test basically validates that the map can grow and shrink
-// its capacity while still behaving correctly.
+class TestSequence is Sequence {
+  construct new() {}
 
-// var add = Fn.new { |a|
-//   if (a > 0) {
-//     return Fn.call(a-1)
-//   } else {
-//     return c + d
-//     return b
-//   }
-// } 
-// // var fishes = [1, 2, 3]
-// // System.print(fishes.test(add))
-// System.print(add.call(2))
-// System.print("okay")
+  iterate(iterator) {
+    if (iterator == null) return 1
+    if (iterator == 3) return false
+    return iterator + 1
+  }
 
+  iteratorValue(iterator) { iterator }
+}
 
-var y
+var test = TestSequence.new().take(3)
 
-Meta.eval("y = 2")
+System.print(test is Sequence) // expect: true
+System.print(test) // expect: instance of TakeSequence
 
-System.print(y) // expect: 2
+// Taking 0 produces empty list.
+System.print(test.take(0).isEmpty) // expect: true
 
+// Taking 1 works.
+System.print(test.take(1).toList) // expect: [1]
+
+// Taking more than length of sequence produces whole sequence.
+System.print(test.take(4).toList) // expect: [1, 2, 3]

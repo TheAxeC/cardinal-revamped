@@ -779,6 +779,8 @@ class ObjInstance: public Obj {
     friend class GarbageCollector;
 public:
     ObjInstance(Environment& env, ObjClass* classObj);
+    Value& getField(int index) { return this->m_fields[index]; }
+    void setField(int index, Value value) { this->m_fields[index] = value; }
     Value& operator[](int index) { return this->m_fields[index]; }
     const Value& operator[](int index) const { return this->m_fields[index]; }
 private:
@@ -1000,13 +1002,13 @@ public:
 
     Value runFiberReentrant(ObjFiber*& fiber, bool& status, int numArgs);
 
-    Value runMethodArgs(ObjFiber*& fiber, int symbol, bool& status, Value caller, Value arg) {
+    Value runMethodArgs(ObjFiber*& fiber, int symbol, bool& status, Value caller, const std::initializer_list<Value>& args = {}) {
         int stackSize = (int)(fiber->getStackTop() - fiber->getStack());
-        int needed = stackSize + 2;
+        int needed = stackSize + args.size() + 1;
         fiber->ensureStack(needed);
         fiber->pushStack(caller);
-        fiber->pushStack(arg);
-        return this->runMethod(fiber, symbol, status, 2);
+        for (auto arg : args) fiber->pushStack(arg);
+        return this->runMethod(fiber, symbol, status, args.size() + 1);
     }
 
     Value runMethod(ObjFiber*& fiber, int symbol, bool& status, int numArgs);
@@ -1064,6 +1066,14 @@ public:
                cls == this->m_nullClass || cls == this->m_numClass || cls == this->m_stringClass ||
                cls == this->m_rangeClass;
     }
+
+    int iterSymbol = -1;
+    int iterValueSymbol = -1;
+    int toStringSymbol = -1;
+    int call1Symbol = -1;
+    int call2Symbol = -1;
+    int valueIteratorValue_Symbol = -1;
+    int keyIteratorValue_Symbol = -1;
 private:
     ObjModule* makeModule(Value name);
     // Memory management data:
@@ -1109,10 +1119,6 @@ private:
     // recently pushed object can be released.
     Obj* m_tempRoots[Environment::s_MAX_TEMP_ROOTS];
     int m_numTempRoots = 0;
-
-    int m_iterSymbol = -1;
-    int m_iterValueSymbol = -1;
-    int m_toStringSymbol = -1;
 };
 
 class PrimitiveInterface {

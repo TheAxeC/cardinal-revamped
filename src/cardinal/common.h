@@ -36,6 +36,9 @@
     // Set this to trace each instruction as it's executed.
     #define DEBUG_TRACE_INSTRUCTIONS 0
 
+    // Set this to true to print out all functions and classes defined in the core library
+    #define DEBUG_TRACE_CORE_LIBRARY 0
+
     // Set this to true to print out during evaluation of the core library compilation.
     // This is useful for debugging the core library itself.
     #define DEBUG_CORE 0

@@ -4,14 +4,18 @@
 
 namespace Cardinal {
 
-struct primitiveMap {
-    const char* name;
-    Primitive prim;
+enum class PrimitiveType {
+    DEFAULT,
+    STATIC,
+    FUNCTION_CALL,
 };
 
-struct primitiveFuncList {
-    int length;
-    primitiveMap* list;
+struct PrimitiveMap {
+    const char* name;
+    PrimitiveType type;
+    Primitive prim;
+
+    PrimitiveMap(const char* name, PrimitiveType type, Primitive prim) : name(name), type(type), prim(prim) {}
 };
 
 // This module defines the built-in classes and their primitives methods that
@@ -57,21 +61,15 @@ struct primitiveFuncList {
 class CoreFunctionality {
 public:
     CoreFunctionality(Environment* env);
-
-    
 private:
     ObjClass* setupClassDiagram(ObjModule* coreModule);
-    ObjClass* setupBaseClass(std::string name, primitiveFuncList funcs, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
-    void registerPrimitiveFunc(ObjClass* cls, std::string name, Primitive func, MethodType type = MethodType::PRIMITIVE);  
+    void registerPrimitiveFunc(ObjClass* cls, std::string name, Primitive func, std::string debugName, MethodType type = MethodType::PRIMITIVE);  
     ObjClass* defineClass(std::string name);
-    ObjClass* defineFullClass(ObjClass* cls, std::string name);
-
-    ObjClass* createCoreType(std::string name, ObjClass* superclass, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
-    ObjClass* initializeCoreType(std::string name, primitiveFuncList funcs, ObjType type, primitiveFuncList metaFuncs, primitiveFuncList funcFuncs);
+    ObjClass* defineFullClass(ObjClass* cls, std::string name, int numFields);
+    ObjClass* createCoreType(std::string name, std::vector<PrimitiveMap>& funcs, ObjClass* superclass, int numFields = 0, ObjType type = ObjType::VAL_OBJ);
 
     Environment* m_env;
     ObjModule* m_coreModule;
-    primitiveFuncList m_empty = {0, nullptr};
 };
 
 } // namespace Cardinal

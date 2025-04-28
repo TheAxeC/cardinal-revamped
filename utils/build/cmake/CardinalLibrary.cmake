@@ -8,7 +8,6 @@ set(CARDINAL_SOURCES
 
     ${MAINDIR}/src/cardinal/core/core.cpp
     ${MAINDIR}/src/cardinal/core/validation.cpp
-    ${MAINDIR}/src/cardinal/core/core_source.inc
 
     ${MAINDIR}/src/cardinal/objects/default.cpp
     ${MAINDIR}/src/cardinal/objects/foreign.cpp
@@ -21,9 +20,6 @@ set(CARDINAL_SOURCES
 list(LENGTH CARDINAL_SOURCES CARDINAL_SOURCE_COUNT)
 message(STATUS "Configured static library 'cardinal' with ${CARDINAL_SOURCE_COUNT} source files.")
 add_library(cardinal STATIC ${CARDINAL_SOURCES})
-
-# Ensure .crd file is converted before build
-add_dependencies(cardinal generate_core_header)
 
 # Target properties
 set_target_properties(cardinal PROPERTIES

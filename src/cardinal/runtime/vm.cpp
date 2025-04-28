@@ -473,17 +473,18 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                     if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                     DISPATCH();
                 }
-                storeFrame();
                 switch (method->type) {
                     case MethodType::PRIMITIVE: {
                         PrimitiveInterface res(this->m_env, this->m_fiber);
                         res.writeFn = this->m_env->getWriteFn();
+                        storeFrame();
                         returnValue = method->as.primitive(&res, args);
                         if (res.status) {
                             // The result is now in the first arg slot. Discard the other
                             // stack slots.
                             fiber->dropStack(numArgs);
                             fiber->pushStack(returnValue);
+                            loadFrame();
                         } else {
                             // An error, fiber switch, or call frame change occurred.
                             // If we don't have a fiber to switch to, stop interpreting.
@@ -494,6 +495,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                                 if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                                 DISPATCH();
                             }
+                            loadFrame();
                         }
                         break;
                     }
@@ -507,23 +509,26 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                             if (!runtimeError()) return LangResult::RUNTIME_ERROR;
                             break;
                         }
+                        storeFrame();
                         PrimitiveInterface res(this->m_env, this->m_fiber);
                         res.writeFn = this->m_env->getWriteFn();
                         method->as.primitive(&res, args);
+                        loadFrame();
                         break;
                     }
                     case MethodType::FOREIGN: {
                         handle.args->args = fiber->getStackTop() - numArgs;
+                        storeFrame();
                         method->as.foreign(&handle);
                         // Discard the stack slots for the arguments and temporaries but leave one for the result.
                         fiber->dropStack(numArgs - 1);
                         if (fiber->hasError() && !runtimeError()) return LangResult::RUNTIME_ERROR;
+                        loadFrame();
                         break;
                     }
-                    case MethodType::BLOCK: fiber->callFunction((ObjClosure*)method->as.closure, numArgs); break;
+                    case MethodType::BLOCK: storeFrame(); fiber->callFunction((ObjClosure*)method->as.closure, numArgs); loadFrame(); break;
                     case MethodType::NONE: UNREACHABLE(); break;
                 }
-                loadFrame();
                 DISPATCH();
         }
         CASE_CODE(JUMP): {

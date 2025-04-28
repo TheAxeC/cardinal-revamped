@@ -1039,7 +1039,8 @@ CRD_CODE Value Environment::runMethod(ObjFiber*& fiber, int symbol, bool& status
             // numArgs includes the receiver, the function itself, which we don't want to
             // count.
             if (numArgs - 1 < args[0].as<ObjClosure>()->getArity()) {
-                fiber->setError("Function expects more arguments.");
+                fiber->setError(std::format("Function expects {} argument(s).", args[0].as<ObjClosure>()->getArity()));
+                status = false;
                 return Value::Nil();
             }
             PrimitiveInterface res(this, fiber);
