@@ -5,6 +5,9 @@
 namespace Cardinal {
 class Validation {
 public:
+    // Validates that [value] is an integer within `[0, count)`. Also allows
+    // negative indices which map backwards from the end. Returns the valid positive
+    // index value. If invalid, reports an error and returns `u32_max`.
     static u32 validateIndexValue(PrimitiveInterface* vm, u32 count, double value, const char* argName);
                     
     // Validates that the given [arg] is a function. Returns true if it is. If not,

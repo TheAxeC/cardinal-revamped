@@ -7,6 +7,20 @@
 // This header is *not* intended to be included by code outside of this project
 // itself.
 
+// Includes
+// #include <string>
+// #include <vector>
+// #include <unordered_map>
+// #include <format>
+
+// Core.cpp
+// #include <cfloat>
+
+// Default.cpp
+// #include <fstream>
+// #include <sstream>
+// #include <iostream>
+
 /**********************************************************
  * CONFIGURATION
  **********************************************************
@@ -38,10 +52,6 @@
 
     // Set this to true to print out all functions and classes defined in the core library
     #define DEBUG_TRACE_CORE_LIBRARY 0
-
-    // Set this to true to print out during evaluation of the core library compilation.
-    // This is useful for debugging the core library itself.
-    #define DEBUG_CORE 0
 
     // These flags let you control some details of the interpreter's implementation.
     // Usually they trade-off a bit of portability for speed. They default to the

@@ -4,7 +4,6 @@
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
     #include "utils/debug.h"
-    #include <iostream>
 #endif
 
 namespace Cardinal {

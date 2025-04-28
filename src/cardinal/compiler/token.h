@@ -1,6 +1,5 @@
 #pragma once
 
-#include <variant>
 #include <string>
 #include "common.h"
 

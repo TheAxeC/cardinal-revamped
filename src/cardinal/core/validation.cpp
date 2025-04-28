@@ -1,11 +1,7 @@
-#include <cmath>
-
 #include "validation.h"
 
 namespace Cardinal {
-// Validates that [value] is an integer within `[0, count)`. Also allows
-// negative indices which map backwards from the end. Returns the valid positive
-// index value. If invalid, reports an error and returns `u32_max`.
+
 CRD_CODE u32 Validation::validateIndexValue(PrimitiveInterface* vm, u32 count, double value, const char* argName) {
     if (!Validation::validateIntValue(vm, value, argName)) return u32_max;
     // Negative indices count from the end.

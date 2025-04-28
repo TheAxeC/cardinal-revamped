@@ -1,8 +1,3 @@
-#include <cmath>
-#include <cstdio>
-#include <cstdarg>
-#include <cstring>
-
 #include "cardinal.h"
 #include "opcodes.h"
 #include "value.h"
@@ -876,13 +871,8 @@ CRD_CODE Environment::Environment(Configuration& config): m_config(config) {
         this->m_config.moduleLoader = this->create<DefaultModuleLoader>(MemoryTag::MODULE_LOADER);
         this->m_allocModuleLoader = true;
     }
-    // this->vm->methodNames.init();
     this->m_modules = this->create<ObjMap>(MemoryTag::OBJ_MAP, *this);
-    #if DEBUG_CORE
-        this->vm->initialised = true;
-    #endif
     CoreFunctionality core(this);
-    this->m_initialised = true;
 }
 
 CRD_CODE Environment::~Environment() {

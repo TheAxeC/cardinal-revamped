@@ -45,6 +45,5 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 ## Refactoring
 
-* Remove core_source
 * optimize method_call, for, fibers, fib, delta_blue, binary_trees, api_call
 * algebraic effect handler with multishot continuations (register, Ocaml or lisp like with type)

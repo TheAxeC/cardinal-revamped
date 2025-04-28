@@ -2,11 +2,7 @@
 
 #include "validation.h"
 
-#include <cctype>
-#include <cerrno>
 #include <cfloat>
-#include <cmath>
-#include <ctime>
 #include <format>
 
 namespace Cardinal {
@@ -496,16 +492,6 @@ static std::vector<PrimitiveMap> fnMethods = {
     {"call(_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 4); }},
     {"call(_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 5); }},
     {"call(_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 6); }},
-    {"call(_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 7); }},
-    {"call(_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 8); }},
-    {"call(_,_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 9); }},
-    {"call(_,_,_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 10); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 11); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 12); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 13); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 14); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 15); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::FUNCTION_CALL, [](PrimitiveInterface* meth, Value* args) -> Value { return call_fn(meth, args, 16); }},
 
     {"new(_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Argument")) return Value::Nil();
@@ -519,16 +505,6 @@ static std::vector<PrimitiveMap> fnMethods = {
     {"call(_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 4); }},
     {"call(_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 5); }},
     {"call(_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 6); }},
-    {"call(_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 7); }},
-    {"call(_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 8); }},
-    {"call(_,_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 9); }},
-    {"call(_,_,_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 10); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 11); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 12); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 13); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 14); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 15); }},
-    {"call(_,_,_,_,_,_,_,_,_,_,_,_,_,_,_,_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return call_recursive(meth, args, 16); }},
 
     {"arity", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value((double)args[0].as<ObjClosure>()->getArity());
@@ -846,7 +822,7 @@ CRD_CODE static std::vector<PrimitiveMap> numMethods = {
         return Value((double)number);
     }},
     {"infinity", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)INFINITY); }},
-    {"nan", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return Value::NaN(); }}, // Max bits: 0x7FFFFFFFFFFFFFFF
+    {"nan", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return Value::NaN(); }},
     {"pi", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)3.14159265358979323846264338327950288); }},
     {"tau", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)6.28318530717958647692528676655900577); }},
     {"largest", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { return Value((double)DBL_MAX); }},
@@ -918,23 +894,8 @@ CRD_CODE static std::vector<PrimitiveMap> numMethods = {
     {"abs", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value((double)fabs(args[0].asNum()));
     }},
-    {"acos", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)acos(args[0].asNum()));
-    }},
-    {"asin", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)asin(args[0].asNum()));
-    }},
-    {"atan", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)atan(args[0].asNum()));
-    }},
-    {"cbrt", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)cbrt(args[0].asNum()));
-    }},
     {"ceil", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value((double)ceil(args[0].asNum()));
-    }},
-    {"cos", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)cos(args[0].asNum()));
     }},
     {"floor", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value((double)floor(args[0].asNum()));
@@ -945,14 +906,8 @@ CRD_CODE static std::vector<PrimitiveMap> numMethods = {
     {"round", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value((double)round(args[0].asNum()));
     }},
-    {"sin", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)sin(args[0].asNum()));
-    }},
     {"sqrt", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value((double)sqrt(args[0].asNum()));
-    }},
-    {"tan", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return Value((double)tan(args[0].asNum()));
     }},
     {"log", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         return Value((double)log(args[0].asNum()));
@@ -966,10 +921,6 @@ CRD_CODE static std::vector<PrimitiveMap> numMethods = {
     {"%(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateNum(meth, args[1], "Right operand")) return Value::Nil();
         return Value((double)fmod(args[0].asNum(), args[1].asNum()));
-    }},
-    {"atan(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        if (!Validation::validateNum(meth, args[1], "x value")) return Value::Nil();
-        return Value((double)atan2(args[0].asNum(), args[1].asNum()));
     }},
     {"==(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!args[1].isNum()) return Value::False();
@@ -1037,13 +988,9 @@ CRD_CODE static std::vector<PrimitiveMap> numMethods = {
     }},
     {"sign", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         double value = args[0].asNum();
-        if (value > 0) {
-            return Value((double)1);
-        } else if (value < 0) {
-            return Value((double)-1);
-        } else {
-            return Value((double)0);
-        }
+        if (value > 0) return Value((double)1);
+        else if (value < 0) return Value((double)-1);
+        else return Value((double)0);
     }},
     {"toString", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         // Edge case: If the value is NaN or infinity, different versions of libc
@@ -1705,7 +1652,7 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Environment* env): m_env(env) {
     this->createCoreType("SkipSequence", skipSequenceMethods, sequenceCls, 2);
     this->createCoreType("TakeSequence", takeSequenceMethods, sequenceCls, 3);
     this->createCoreType("WhereSequence", whereSequenceMethods, sequenceCls, 2);
-    ObjClass* stringCls = this->createCoreType("String", stringMethods, sequenceCls, 0, ObjType::STRING);
+    this->createCoreType("String", stringMethods, sequenceCls, 0, ObjType::STRING);
     this->createCoreType("StringByteSequence", stringByteSequenceMethods, sequenceCls, 1);
     this->createCoreType("StringCodePointSequence", stringCodePointSequence, sequenceCls, 1);
     this->createCoreType("List", listMethods, sequenceCls, 0, ObjType::LIST);
@@ -1713,17 +1660,6 @@ CRD_CODE CoreFunctionality::CoreFunctionality(Environment* env): m_env(env) {
     this->createCoreType("MapKeySequence", mapKeySequenceMethods, sequenceCls, 1);
     this->createCoreType("MapValueSequence", mapValueSequenceMethods, sequenceCls, 1);
     this->createCoreType("Range", rangeMethods, sequenceCls, 0, ObjType::RANGE);
-    
-    // While bootstrapping the core types and running the core module, a number
-    // of string objects have been created, many of which were instantiated
-    // before stringClass was stored in the VM. Some of them *must* be created
-    // first -- the ObjClass for string itself has a reference to the ObjString
-    // for its name.
-    // These all currently have a nullptr classObj pointer, so go back and assign
-    // them now that the string class is known.
-    for (Obj* obj = this->m_env->getFirstObject(); obj != nullptr; obj = obj->next) {
-        if (obj->type == ObjType::STRING) obj->classObj = stringCls;
-    }
 }
 
 CRD_CODE ObjClass* CoreFunctionality::createCoreType(std::string name, std::vector<PrimitiveMap>& funcs, ObjClass* superclass, int numFields, ObjType type) {

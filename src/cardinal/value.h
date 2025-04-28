@@ -5,7 +5,6 @@
 
 #include <unordered_map>
 #include <vector>
-#include <list>
 
 namespace Cardinal {
 

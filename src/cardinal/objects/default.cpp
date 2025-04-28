@@ -1,7 +1,6 @@
 #include "default.h"
 #include "common.h"
 
-#include <filesystem>
 #include <fstream>
 #include <sstream>
 #include <iostream>
