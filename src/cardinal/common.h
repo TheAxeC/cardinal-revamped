@@ -78,6 +78,11 @@
     // Set this to true to print Stacktraces during runtime errors.
     #define DEBUG_RUNTIME_ERROR_STACK_TRACE 1
 
+    // Set this to true to stress test the GC. It will perform a collection before
+    // every allocation. This is useful to ensure that memory is always correctly
+    // reachable.
+    #define DEBUG_GC_STRESS 0
+
     // These flags let you control some details of the interpreter's implementation.
     // Usually they trade-off a bit of portability for speed. They default to the
     // most efficient behavior.
@@ -222,4 +227,23 @@ enum class MemoryTag {
     MODULE_LOADER,
 
     MAX_TAGS ///< Maximum number of memory tags.
+};
+
+constexpr const char* MemoryTagNames[] = {
+    "Unknown",
+    "PMR",
+    "Class",
+    "Closure",
+    "Fiber",
+    "Fn",
+    "Foreign",
+    "Instance",
+    "List",
+    "Map",
+    "Module",
+    "Range",
+    "String",
+    "Upvalue",
+    "Handle",
+    "ModuleLoader"
 };

@@ -73,7 +73,7 @@ CRD_CODE ObjClass* CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     // because it has no superclass.
     ObjClass* cls = this->defineClass("Object");
     #if DEBUG_TRACE_CORE_LIBRARY
-        this->m_env->getWriteFn()(std::format("Defining class: Object (superclass: None, metaClass: Object metaclass) with 0 fields\n"));
+        this->m_env->write(std::format("Defining class: Object (superclass: None, metaClass: Object metaclass) with 0 fields\n"));
     #endif
     this->m_env->setClass(cls, ObjType::VAL_OBJ);
     for(PrimitiveMap& method : objectMethods) this->registerPrimitiveFunc(cls, method.name, method.prim, "");
@@ -83,7 +83,7 @@ CRD_CODE ObjClass* CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     this->m_env->setClass(clscls, ObjType::CLASS);
     clscls->bindSuperclass(*this->m_env, cls);
     #if DEBUG_TRACE_CORE_LIBRARY
-        this->m_env->getWriteFn()(std::format("Defining class: Class (superclass: Object, metaClass: Class) with 0 fields\n"));
+        this->m_env->write(std::format("Defining class: Class (superclass: Object, metaClass: Class) with 0 fields\n"));
     #endif
     for(PrimitiveMap& method : classMethods) this->registerPrimitiveFunc(clscls, method.name, method.prim, "");
 
@@ -96,7 +96,7 @@ CRD_CODE ObjClass* CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     // Do this after wiring up the metaclasses so objectMetaclass doesn't get collected.
     objectMetaclass->bindSuperclass(*this->m_env, clscls);
     #if DEBUG_TRACE_CORE_LIBRARY
-        this->m_env->getWriteFn()(std::format("Defining class: Object metaclass (superclass: Class, metaClass: Class) with 0 fields\n"));
+        this->m_env->write(std::format("Defining class: Object metaclass (superclass: Class, metaClass: Class) with 0 fields\n"));
     #endif
     for(PrimitiveMap& method : classMetaMethods) this->registerPrimitiveFunc(objectMetaclass, method.name, method.prim, "static ");
     return cls;
@@ -110,7 +110,7 @@ CRD_CODE ObjClass* CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
 CRD_CODE static Value join(PrimitiveInterface* meth, Value* args, std::string sep) {
     bool first = true;
     std::string result = "";
-    Value caller = args[0];
+    Value caller = meth->env->createRoot(args[0]);
     Value iter = Value::Nil();
     while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
         if (!meth->status) break;
@@ -121,6 +121,7 @@ CRD_CODE static Value join(PrimitiveInterface* meth, Value* args, std::string se
         if (!string.is<ObjType::STRING>()) result += "[invalid toString]";
         else result += string.as<ObjString>()->value();
     }
+    meth->env->popRoot(1);
     return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, result));
 }
 
@@ -128,59 +129,72 @@ CRD_CODE static std::vector<PrimitiveMap> sequenceMethods = {
     {"all(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Predicate")) return Value::Nil();
         Value iter = Value::Nil();
-        Value caller = args[0];
-        Value predicate = args[1];
+        Value caller = meth->env->createRoot(args[0]);
+        Value predicate = meth->env->createRoot(args[1]);
         Value result = Value::True();
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
             Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
             if (!meth->status) break;
             result = meth->env->runMethodArgs(meth->fiber, meth->env->call1Symbol, meth->status, predicate, {element});
-            if (result.isFalsy()) return result;
+            if (result.isFalsy()) {
+                meth->env->popRoot(2);
+                return result;
+            }
         }
+        meth->env->popRoot(2);
         return result;
     }},
     {"any(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Predicate")) return Value::Nil();
         Value iter = Value::Nil();
-        Value caller = args[0];
-        Value predicate = args[1];
+        Value caller = meth->env->createRoot(args[0]);
+        Value predicate = meth->env->createRoot(args[1]);
         Value result = Value::False();
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
             Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
             if (!meth->status) break;
             result = meth->env->runMethodArgs(meth->fiber, meth->env->call1Symbol, meth->status, predicate, {element});
-            if (!result.isFalsy()) return result;
+            if (!result.isFalsy()) {
+                meth->env->popRoot(2);
+                return result;
+            }
         }
+        meth->env->popRoot(2);
         return result;
     }},
     {"contains(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         Value iter = Value::Nil();
-        Value caller = args[0];
-        Value argument = args[1];
+        Value caller = meth->env->createRoot(args[0]);
+        Value argument = meth->env->createRoot(args[1]);
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
             Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
-            if (element == argument) return Value::True();
+            if (element == argument) {
+                meth->env->popRoot(2);
+                return Value::True();
+            }
         }
+        meth->env->popRoot(2);
         return Value::False();
     }},
     {"count", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         Value iter = Value::Nil();
-        Value caller = args[0];
+        Value caller = meth->env->createRoot(args[0]);
         int count = 0;
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
             count++;
         }
+        meth->env->popRoot(1);
         return Value((double)count);
     }},
     {"count(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Predicate")) return Value::Nil();
         Value iter = Value::Nil();
-        Value caller = args[0];
-        Value predicate = args[1];
+        Value caller = meth->env->createRoot(args[0]);
+        Value predicate = meth->env->createRoot(args[1]);
         int count = 0;
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
@@ -189,19 +203,21 @@ CRD_CODE static std::vector<PrimitiveMap> sequenceMethods = {
             Value result = meth->env->runMethodArgs(meth->fiber, meth->env->call1Symbol, meth->status, predicate, {element});
             if (!result.isFalsy()) count++;
         }
+        meth->env->popRoot(2);
         return Value((double)count);
     }},
     {"each(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Predicate")) return Value::Nil();
         Value iter = Value::Nil();
-        Value caller = args[0];
-        Value predicate = args[1];
+        Value caller = meth->env->createRoot(args[0]);
+        Value predicate = meth->env->createRoot(args[1]);
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
             Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
             if (!meth->status) break;
             meth->env->runMethodArgs(meth->fiber, meth->env->call1Symbol, meth->status, predicate, {element});
         }
+        meth->env->popRoot(2);
         return Value::Nil();
     }},
     {"isEmpty", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -244,31 +260,35 @@ CRD_CODE static std::vector<PrimitiveMap> sequenceMethods = {
     }},
     {"reduce(_,_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[2], "Reducer")) return Value::Nil();
-        Value reducer = args[2];
-        Value caller = args[0];
+        Value reducer = meth->env->createRoot(args[2]);
+        Value caller = meth->env->createRoot(args[0]);
         Value iter =  Value::Nil();
-        Value accumulator = args[1];
+        Value accumulator = meth->env->createRoot(args[1]);
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
             Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
             if (!meth->status) break;
-            accumulator = meth->env->runMethodArgs(meth->fiber, meth->env->call2Symbol, meth->status, reducer, {accumulator, element});
+            meth->env->popRoot(1);
+            accumulator = meth->env->createRoot(meth->env->runMethodArgs(meth->fiber, meth->env->call2Symbol, meth->status, reducer, {accumulator, element}));
         }
+        meth->env->popRoot(3);
         return accumulator;
     }},
     {"reduce(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (!Validation::validateFn(meth, args[1], "Reducer")) return Value::Nil();
-        Value reducer = args[1];
-        Value caller = args[0];
+        Value reducer = meth->env->createRoot(args[1]);
+        Value caller = meth->env->createRoot(args[0]);
         Value iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {Value::Nil()});
         if (iter.isFalsy()) return meth->setError("Can't reduce an empty sequence.");
-        Value accumulator = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
+        Value accumulator = meth->env->createRoot(meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter}));
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
             Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
             if (!meth->status) break;
-            accumulator = meth->env->runMethodArgs(meth->fiber, meth->env->call2Symbol, meth->status, reducer, {accumulator, element});
+            meth->env->popRoot(1);
+            accumulator = meth->env->createRoot(meth->env->runMethodArgs(meth->fiber, meth->env->call2Symbol, meth->status, reducer, {accumulator, element}));
         }
+        meth->env->popRoot(3);
         return accumulator;
     }},
     {"join()", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -281,13 +301,16 @@ CRD_CODE static std::vector<PrimitiveMap> sequenceMethods = {
     }},
     {"toList", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         Value iter = Value::Nil();
-        Value caller = args[0];
+        Value caller = meth->env->createRoot(args[0]);
+        Value element = meth->env->createRoot(Value::Nil());
         ObjList* result = meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, 0);
+        meth->env->pushRoot(result);
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
-            Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
+            element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
             result->append(element);
         }
+        meth->env->popRoot(3);
         return Value(result);
     }}
 };
@@ -636,6 +659,7 @@ CRD_CODE static std::vector<PrimitiveMap> listMethods = {
     }},
     {"toString", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = args[0].as<ObjList>();
+        meth->env->pushRoot(list);
         std::string result = "[";
         for (u32 i = 0; i < list->count(); i++) {
             if (i > 0) result += ", ";
@@ -644,19 +668,22 @@ CRD_CODE static std::vector<PrimitiveMap> listMethods = {
             else result += string.as<ObjString>()->value();
         }
         result += "]";
+        meth->env->popRoot(1);
         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, result));
     }},
     {"+(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjList* list = args[0].as<ObjList>();
         ObjList* result = meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, list->count());
+        meth->env->pushRoot(result);
         for (u32 i = 0; i < list->count(); i++) result->append(list->get(i));
         Value iter = Value::Nil();
-        Value caller = args[1];
+        Value caller = meth->env->createRoot(args[1]);
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller, {iter})).isFalsy()) {
             if (!meth->status) break;
             Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller, {iter});
             result->append(element);   
         }
+        meth->env->popRoot(2);
         return Value(result);
     }}
 };
@@ -766,21 +793,24 @@ CRD_CODE static std::vector<PrimitiveMap> mapMethods = {
     }},
     {"toString", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         ObjMap* map = args[0].as<ObjMap>();
+        meth->env->pushRoot(map);
         std::string result = "{";
         bool first = true;
         for (u32 i = 0; i < map->capacity(); i++) {
             if (map->getElementKey(i).isUndefined()) continue;
             if (!first) result += ", ";
             first = false;
-            Value string1 = meth->env->runMethodArgs(meth->fiber, meth->env->toStringSymbol, meth->status, map->getElementKey(i));
-            Value string2 = meth->env->runMethodArgs(meth->fiber, meth->env->toStringSymbol, meth->status, map->getElementValue(i));
+            Value string1 = meth->env->createRoot(meth->env->runMethodArgs(meth->fiber, meth->env->toStringSymbol, meth->status, map->getElementKey(i)));
+            Value string2 = meth->env->createRoot(meth->env->runMethodArgs(meth->fiber, meth->env->toStringSymbol, meth->status, map->getElementValue(i)));
             if (!string1.is<ObjType::STRING>()) result += "[invalid toString]";
             else result += string1.as<ObjString>()->value();
             result += ": ";
             if (!string2.is<ObjType::STRING>()) result += "[invalid toString]";
             else result += string2.as<ObjString>()->value();
+            meth->env->popRoot(2);
         }
         result += "}";
+        meth->env->popRoot();
         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, result));
     }}
 };
@@ -1291,14 +1321,15 @@ CRD_CODE static std::vector<PrimitiveMap> mapEntryMethods = {
         return args[0].as<ObjInstance>()->getField(1);
     }},
     {"toString", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        Value string1 = meth->env->runMethodArgs(meth->fiber, meth->env->toStringSymbol, meth->status, args[0].as<ObjInstance>()->getField(0));
-        Value string2 = meth->env->runMethodArgs(meth->fiber, meth->env->toStringSymbol, meth->status, args[0].as<ObjInstance>()->getField(1));
+        Value string1 = meth->env->createRoot(meth->env->runMethodArgs(meth->fiber, meth->env->toStringSymbol, meth->status, args[0].as<ObjInstance>()->getField(0)));
+        Value string2 = meth->env->createRoot(meth->env->runMethodArgs(meth->fiber, meth->env->toStringSymbol, meth->status, args[0].as<ObjInstance>()->getField(1)));
         std::string res = "";
         if (!string1.is<ObjType::STRING>()) res += "[invalid toString]";
         else res += string1.as<ObjString>()->value();
         res += ":";
         if (!string2.is<ObjType::STRING>()) res += "[invalid toString]";
         else res += string2.as<ObjString>()->value();
+        meth->env->popRoot(2);
         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, res));
     }}
 };
@@ -1448,10 +1479,15 @@ CRD_CODE static std::vector<PrimitiveMap> mapSequenceMethods = {
         return meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]});
     }},
     {"iteratorValue(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        Value caller = args[0];
+        Value caller = meth->env->createRoot(args[0]);
         Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]});
-        if (!meth->status) return Value::Nil();
-        return meth->env->runMethodArgs(meth->fiber, meth->env->call1Symbol, meth->status, caller.as<ObjInstance>()->getField(1), {element});
+        if (!meth->status) {
+            meth->env->popRoot();
+            return Value::Nil();
+        }
+        Value res = meth->env->runMethodArgs(meth->fiber, meth->env->call1Symbol, meth->status, caller.as<ObjInstance>()->getField(1), {element});
+        meth->env->popRoot();
+        return res;
     }}
 };
 
@@ -1466,7 +1502,7 @@ CRD_CODE static std::vector<PrimitiveMap> skipSequenceMethods = {
         if (!args[1].isFalsy()) {
             return meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]});
         }
-        Value caller = args[0];
+        Value caller = meth->env->createRoot(args[0]);
         Value iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller.as<ObjInstance>()->getField(0), {args[1]});
         if (!meth->status) return Value::Nil();
         Value count = caller.as<ObjInstance>()->getField(1);
@@ -1475,6 +1511,7 @@ CRD_CODE static std::vector<PrimitiveMap> skipSequenceMethods = {
             if (!meth->status) return Value::Nil();
             count = Value(count.asNum() - 1);
         }
+        meth->env->popRoot(1);
         return iter;
     }},
     {"iteratorValue(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -1510,7 +1547,7 @@ CRD_CODE static std::vector<PrimitiveMap> whereSequenceMethods = {
     }},
     {"iterate(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
         Value iter = args[1];
-        Value caller = args[0];
+        Value caller = meth->env->createRoot(args[0]);
         while (meth->status && !(iter = meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, caller.as<ObjInstance>()->getField(0), {iter})).isFalsy()) {
             if (!meth->status) break;
             Value element = meth->env->runMethodArgs(meth->fiber, meth->env->iterValueSymbol, meth->status, caller.as<ObjInstance>()->getField(0), {iter});
@@ -1518,6 +1555,7 @@ CRD_CODE static std::vector<PrimitiveMap> whereSequenceMethods = {
             Value result = meth->env->runMethodArgs(meth->fiber, meth->env->call1Symbol, meth->status, caller.as<ObjInstance>()->getField(1), {element});
             if (!result.isFalsy()) break;
         }
+        meth->env->popRoot(1);
         return iter;
     }},
     {"iteratorValue(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -1535,8 +1573,7 @@ CRD_CODE static std::vector<PrimitiveMap> systemMethods = {
         return Value((double)(double)clock() / CLOCKS_PER_SEC);
     }},
     {"gc()", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value {
-        meth->env->collectGarbage();
-        return Value::Nil();
+        return Value(meth->env->collectGarbage());
     }},
     {"memInfo()", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value {
         meth->env->checkMemoryUsage();
@@ -1613,13 +1650,15 @@ CRD_CODE static std::vector<PrimitiveMap> metaMethods = {
         ObjModule* module = meth->env->getModule(args[1]);
         if (module == nullptr) return meth->setError(std::format("Could not find a module named '{}'.", args[1].as<ObjString>()->value()));
         ObjList* names = meth->env->create<ObjList>(MemoryTag::OBJ_LIST, *meth->env, module->getVariableCount());
+        meth->env->pushRoot(names);
         // Initialize the elements to null in case a collection happens when we
         // allocate the strings below.
         for (int i = 0; i < module->getVariableCount(); i++) {
-            // TODO These need to be pinned, otherwise they can be collected
             Value symbol = Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, module->getVariableName(i)));
+            meth->env->pushRoot(symbol.asObj());
             names->append(symbol);
         }
+        meth->env->popRoot(module->getVariableCount() + 1);
         return Value(names);
     }}
 };
@@ -1684,7 +1723,7 @@ CRD_CODE void CoreFunctionality::registerPrimitiveFunc(ObjClass* cls, std::strin
     Method method = {type, {.primitive = func}};
     cls->bindMethod(*this->m_env, symbol, method);
     #if DEBUG_TRACE_CORE_LIBRARY
-        this->m_env->getWriteFn()(std::format("    Registering {}primitive function: {}\n", debugName, name));
+        this->m_env->write(std::format("    Registering {}primitive function: {}\n", debugName, name));
     #endif
 }
 
@@ -1698,7 +1737,7 @@ CRD_CODE ObjClass* CoreFunctionality::defineFullClass(ObjClass* cls, std::string
     ObjClass* classObj = ObjClass::create(*m_env, cls, numFields, name);
     this->m_coreModule->defineVariable(*m_env, name.c_str(), name.length(), Value(classObj), nullptr);
     #if DEBUG_TRACE_CORE_LIBRARY
-        this->m_env->getWriteFn()(std::format("Defining class: {} (superclass {}, metaClass: {} ({} / {})) with {} fields\n", name, cls->getName(), classObj->classObj->getName(), classObj->classObj->getSuperclass()->getName(), classObj->classObj->classObj->getName(), numFields));
+        this->m_env->write(std::format("Defining class: {} (superclass {}, metaClass: {} ({} / {})) with {} fields\n", name, cls->getName(), classObj->classObj->getName(), classObj->classObj->getSuperclass()->getName(), classObj->classObj->classObj->getName(), numFields));
     #endif
     return classObj;
 }

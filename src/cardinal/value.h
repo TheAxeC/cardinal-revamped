@@ -6,6 +6,10 @@
 #include <unordered_map>
 #include <vector>
 
+#if DEBUG_TRACE_MEMORY
+#include <format>
+#endif
+
 namespace Cardinal {
 
 // This defines the built-in types and their core representations in memory.
@@ -947,13 +951,23 @@ public:
 
     inline void pushRoot(Obj* obj) {
         ASSERT(obj != nullptr, "Can't root nullptr.");
-        ASSERT(this->m_numTempRoots < Environment::s_MAX_TEMP_ROOTS, "Too many temporary roots.");
-        this->m_tempRoots[this->m_numTempRoots++] = obj;
+        // ASSERT(this->m_numTempRoots < Environment::s_MAX_TEMP_ROOTS, "Too many temporary roots.");
+        // this->m_tempRoots[this->m_numTempRoots++] = obj;
+        this->m_tmpRoots.emplace_back(obj);
     }
 
-    inline void popRoot() {
-        ASSERT(this->m_numTempRoots > 0, "No temporary roots to release.");
-        this->m_numTempRoots--;
+    inline Value& createRoot(Value val) { 
+        this->m_tmpRoots.emplace_back(val); 
+        return this->m_tmpRoots.back();
+    }
+
+    inline void popRoot(int count=1) {
+        // ASSERT(this->m_numTempRoots > 0, "No temporary roots to release.");
+        // this->m_numTempRoots--;
+        for (int i = 0; i < count; i++) {
+            ASSERT(!this->m_tmpRoots.empty(), "No temporary roots to release.");
+            this->m_tmpRoots.pop_back();
+        }
     }
 
     inline void setCompiler(CodeGenerator* compiler) {
@@ -980,14 +994,26 @@ public:
 
     template <class T, class... Args>
     T* create(MemoryTag tag, Args&&...p_args) {
-        this->allocatedObjects[(u8)tag]++;
+        this->checkCollect(sizeof(T));
+        #if DEBUG_TRACE_MEMORY
+        this->m_allocatedObjects[(u8)tag]++;
+        T* ret = new (static_cast<T*>(this->m_reallocateFn(nullptr, sizeof(T), this->m_config.userData))) T(p_args...);
+        this->write(std::format("Create {} ({}, {})\n", MemoryTagNames[(u8)tag], sizeof(T), (size_t)ret));
+        return ret;
+        #else
+        this->m_allocatedObjects[(u8)tag]++;
         return new (static_cast<T*>(this->m_reallocateFn(nullptr, sizeof(T), this->m_config.userData))) T(p_args...);
+        #endif
     }
 
     template <class T>
     void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {
-        this->allocatedObjects[(u8)tag]--;
+        this->m_allocatedObjects[(u8)tag]--;
         p_class->~T();
+        #if DEBUG_TRACE_MEMORY
+        this->write(std::format("Destroy {} ({}, {})\n", MemoryTagNames[(u8)tag], sizeof(T), (size_t)p_class));
+        memset((void*)p_class, 0, sizeof(T));
+        #endif
         this->m_reallocateFn(p_class, 0, this->m_config.userData);
     }
 
@@ -1018,10 +1044,9 @@ public:
     // Returns nullptr if a compile error occurred.
     ObjClosure* compileInModule(Value name, std::string& source, bool isExpression, bool printErrors);
     ObjFiber* createFunctionCall(const char* signature);
-    void collectGarbage();
+    double collectGarbage();
     Obj* getFirstObject();
     ObjClass* setClass(ObjClass* cls, ObjType type);
-    inline bool isInitialised() { return this->m_initialised; }
 
     inline ObjClass* getBaseClass(ObjType type) {
         switch (type) {
@@ -1060,7 +1085,11 @@ public:
     void* getUserData() { return this->m_config.userData; }
     ErrorFn getErrorFn() { return this->m_config.errorFn; }
     ReallocateFn getReallocateFn() { return this->m_config.reallocateFn; }
-    WriteFn getWriteFn() { return this->m_config.writeFn; }
+    void write(std::string str) { 
+        if (!this->m_config.writeFn) return;
+        this->m_config.writeFn(str);
+    }
+    WriteFn getWriter() { return this->m_config.writeFn; }
     bool isBuiltin(ObjClass* cls) {
         return cls == this->m_boolClass || cls == this->m_classClass || cls == this->m_fiberClass ||
                cls == this->m_fnClass || cls == this->m_listClass || cls == this->m_mapClass ||
@@ -1078,6 +1107,8 @@ public:
     int valueIteratorValue_Symbol = -1;
     int keyIteratorValue_Symbol = -1;
 private:
+    void checkCollect(u32 size);
+
     ObjModule* makeModule(Value name);
     // Memory management data:
     GarbageCollector* m_gc;
@@ -1086,7 +1117,6 @@ private:
     // Config of the Virtual Machine
     Configuration m_config;
     bool m_allocModuleLoader = false;
-    bool m_initialised = false;
     // Pointer to the first node in the linked list of active handles or nullptr if
     // there are none.
     Handle* m_handles = nullptr;
@@ -1112,18 +1142,9 @@ private:
     ObjClass* m_objectClass;
     ObjClass* m_rangeClass;
     ObjClass* m_stringClass;
-    // The maximum number of temporary objects that can be made visible to the GC
-    // at one time.
-    static const int s_MAX_TEMP_ROOTS = 8;
-    // The list of temporary roots. This is for temporary or new objects that are
-    // not otherwise reachable but should not be collected.
-    // They are organized as a stack of pointers stored in this array. This
-    // implies that temporary roots need to have stack semantics: only the most
-    // recently pushed object can be released.
-    Obj* m_tempRoots[Environment::s_MAX_TEMP_ROOTS];
-    int m_numTempRoots = 0;
 
-    u32 allocatedObjects[(u8) MemoryTag::MAX_TAGS] = {0};
+    std::vector<Value> m_tmpRoots;
+    u32 m_allocatedObjects[(u8) MemoryTag::MAX_TAGS] = {0};
 };
 
 class PrimitiveInterface {

@@ -36,9 +36,7 @@ else()
     set(BUILD_TYPE_PLACEHOLDER ${CMAKE_BUILD_TYPE})
 endif()
 
-set(OBJDIR ${MAINDIR}/bin/build/${BUILD_TYPE_PLACEHOLDER}-${CMAKE_SYSTEM_NAME}-${ARCH_LABEL})
 message(STATUS "Binary output: ${BINDIR}")
-message(STATUS "Object output: ${OBJDIR}")
 
 # Use folders in IDEs
 set_property(GLOBAL PROPERTY USE_FOLDERS ON)

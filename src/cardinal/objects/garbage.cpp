@@ -1,9 +1,10 @@
 #include "garbage.h"
 
-#include "compiler/compiler.h"
+#include "default.h"
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
     #include "utils/debug.h"
+    #include <format>
 #endif
 
 namespace Cardinal {
@@ -13,6 +14,7 @@ CRD_CODE void GarbageCollector::configure(ReallocateFn reallocate, u64 minHeapSi
     this->m_minHeapSize = minHeapSize;
     this->m_heapGrowthPercent = heapGrowthPercent;
     this->m_nextGC = initialHeapSize;
+    this->m_bytesAllocated = 0;
 }
 
 CRD_CODE void GarbageCollector::add(Obj* obj) {
@@ -25,7 +27,11 @@ CRD_CODE void GarbageCollector::addBytes(u64 bytes) {
 }
 
 CRD_CODE void GarbageCollector::checkCollect(Environment& env) {
+    #if DEBUG_GC_STRESS
+    this->collectGarbage(env);
+    #else
     if (this->m_bytesAllocated > this->m_nextGC) this->collectGarbage(env);
+    #endif
 }
 
 CRD_CODE void GarbageCollector::freeAll(Environment& env) {
@@ -38,12 +44,12 @@ CRD_CODE void GarbageCollector::freeAll(Environment& env) {
     env.m_config.reallocateFn(this->m_gray, 0, env.m_config.userData);
 }
 
-CRD_CODE void GarbageCollector::collectGarbage(Environment& env) {
+CRD_CODE double GarbageCollector::collectGarbage(Environment& env) {
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
-    std::cout << "-- gc --" << std::endl;
+    env.write("Starting garbage collection...\n");
     size_t before = this->m_bytesAllocated;
-    double startTime = (double)clock() / CLOCKS_PER_SEC;
 #endif
+    double startTime = (double)clock() / CLOCKS_PER_SEC;
     // Mark all reachable objects.
     // Reset this. As we mark objects, their size will be counted again so that
     // we can track how much memory is in use without needing to know the size
@@ -53,6 +59,7 @@ CRD_CODE void GarbageCollector::collectGarbage(Environment& env) {
     // we need to know its class to know how big it is, but its class may have
     // already been freed.
     this->m_bytesAllocated = 0;
+    if (env.m_allocModuleLoader) this->m_bytesAllocated += sizeof(DefaultModuleLoader);
     this->grayRootObjects(env);
     // Now that we have grayed the roots, do a depth-first search over all of the
     // reachable objects.
@@ -63,40 +70,29 @@ CRD_CODE void GarbageCollector::collectGarbage(Environment& env) {
     // a configured percentage of the current allocation.
     this->m_nextGC = this->m_bytesAllocated + ((this->m_bytesAllocated * this->m_heapGrowthPercent) / 100);
     if (this->m_nextGC < this->m_minHeapSize) this->m_nextGC = this->m_minHeapSize;
-
-#if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
     double elapsed = ((double)clock() / CLOCKS_PER_SEC) - startTime;
+#if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
     // Explicit cast because size_t has different sizes on 32-bit and 64-bit and
     // we need a consistent type for the format string.
-    std::cout << std::format(
-        "GC {} before, {} after ({} collected), next at {}. Took {:.3f}ms.\n",
+    env.write(std::format("Finished garbage collection with {} bytes allocated before and {} after ({} collected), next at {}. Took {:.3f}ms.\n",
         (unsigned long)before,
         (unsigned long)this->m_bytesAllocated,
         (unsigned long)(before - this->m_bytesAllocated),
-        (unsigned long)this->m_bytesAllocated,
-        elapsed * 1000.0
-    );
+        (unsigned long)this->m_nextGC,
+        elapsed * 1000.0));
 #endif
+    return elapsed * 1000.0;
 }
 
 CRD_CODE void GarbageCollector::grayRootObjects(Environment& env) {
     this->grayObj(env, (Obj*)env.m_modules);
-    // Temporary roots.
-    for (int i = 0; i < env.m_numTempRoots; i++) {
-        this->grayObj(env, env.m_tempRoots[i]);
-    }
+    for(Value& val : env.m_tmpRoots) this->grayValue(env, val);
     // The current fiber.
-    for(auto& fiber : env.m_fibers) {
-        this->grayObj(env, (Obj*)fiber);
-    }
+    for(auto& fiber : env.m_fibers) this->grayObj(env, (Obj*)fiber);
     // The handles.
-    for (Handle* handle = env.m_handles;
-        handle != nullptr;
-        handle = handle->next) {
+    for (Handle* handle = env.m_handles; handle != nullptr; handle = handle->next) {
         this->grayValue(env, handle->value);
     }
-    // Any object the compiler is using (if there is one).
-    if (env.m_compiler != nullptr) this->markCompiler(env);
 }
 
 CRD_CODE void GarbageCollector::whiteOrFreeObjects(Environment& env) {
@@ -256,11 +252,6 @@ CRD_CODE void GarbageCollector::blackenObjects(Environment& env) {
 }
 
 CRD_CODE void GarbageCollector::freeObj(Environment& env, Obj* obj) {
-#if DEBUG_TRACE_MEMORY
-    std::cout << "free ";
-    Debug::dumpValue(OBJ_VAL(obj));
-    std::cout << std::format(" @ {}\n", static_cast<void*>(obj));
-#endif
     switch (obj->type) {
         case ObjType::CLASS: env.destroy<ObjClass>((ObjClass*)obj, MemoryTag::OBJ_CLASS); break;
         case ObjType::FIBER: env.destroy<ObjFiber>((ObjFiber*)obj, MemoryTag::OBJ_FIBER); break;
@@ -283,15 +274,6 @@ CRD_CODE void GarbageCollector::freeObj(Environment& env, Obj* obj) {
             UNREACHABLE();
             break;
     }
-}
-
-CRD_CODE void GarbageCollector::markCompiler(Environment& env) {
-    CodeGenerator* compiler = env.m_compiler;
-    do {
-        this->grayObj(env, (Obj*)compiler->m_fn);
-        this->grayObj(env, (Obj*)compiler->m_constants);
-        compiler = compiler->m_parent;
-    } while (compiler != nullptr);
 }
 
 } // namespace Cardinal

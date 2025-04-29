@@ -14,7 +14,7 @@ public:
     void checkCollect(Environment& env);
     Obj* getFirst() { return this->m_first; }
 
-    void collectGarbage(Environment& env);
+    double collectGarbage(Environment& env);
     // Mark [obj] as reachable and still in use. This should only be called
     // during the sweep phase of a garbage collection.
     void grayObj(Environment& env, Obj* obj);
@@ -23,7 +23,7 @@ public:
 private:
     // Reaches all of the heap-allocated objects in use by [compiler] (and all of
     // its parents) so that they are not collected by the GC.
-    void markCompiler(Environment& env);
+    // void markCompiler(Environment& env);
     // Mark [value] as reachable and still in use. This should only be called
     // during the sweep phase of a garbage collection.
     void grayValue(Environment& env, Value value);

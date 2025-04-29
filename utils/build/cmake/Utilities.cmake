@@ -17,11 +17,6 @@ function(set_target_output_properties target base_name)
             RUNTIME_OUTPUT_DIRECTORY_${UPPERCONFIG} ${BINDIR}
         )
     endforeach()
-
-    # Set global object output dir
-    set_target_properties(${target} PROPERTIES
-        OBJECT_OUTPUT_DIRECTORY ${OBJDIR}/${base_name}
-    )
 endfunction()
 
 

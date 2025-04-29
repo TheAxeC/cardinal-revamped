@@ -232,12 +232,8 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
     #if DEBUG_TRACE_INSTRUCTIONS
         // Prints the stack and instruction before each instruction is executed.
         auto debugTraceInstructions = [&fiber, this, &ip, &fn]() {
-            if (!this->m_env->getWriteFn()) return;
-            if (!this->m_env->isInitialised()) return;
-            std::string stack = Debug::dumpStack(fiber);
-            std::string instruction = Debug::dumpInstruction(this->m_env, fn, (int)(ip - fn->getCode().data()));
-            this->m_env->getWriteFn()(stack);
-            this->m_env->getWriteFn()(instruction);
+            this->m_env->write(Debug::dumpStack(fiber));
+            this->m_env->write(Debug::dumpInstruction(this->m_env, fn, (int)(ip - fn->getCode().data())));
         };
         #define DEBUG_TRACE_INSTRUCTIONS_CODE() debugTraceInstructions();
     #else
@@ -476,7 +472,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                 switch (method->type) {
                     case MethodType::PRIMITIVE: {
                         PrimitiveInterface res(this->m_env, this->m_fiber);
-                        res.writeFn = this->m_env->getWriteFn();
+                        res.writeFn = this->m_env->getWriter();
                         storeFrame();
                         returnValue = method->as.primitive(&res, args);
                         if (res.status) {
@@ -511,7 +507,7 @@ CRD_CODE LangResult Interpreter::runInterpreter(ObjFiber* fiber) {
                         }
                         storeFrame();
                         PrimitiveInterface res(this->m_env, this->m_fiber);
-                        res.writeFn = this->m_env->getWriteFn();
+                        res.writeFn = this->m_env->getWriter();
                         method->as.primitive(&res, args);
                         loadFrame();
                         break;

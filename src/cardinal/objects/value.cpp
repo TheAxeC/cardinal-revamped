@@ -620,8 +620,7 @@ CRD_CODE ObjClass* ObjClass::create(Environment& env, ObjClass* superclass, int 
     env.pushRoot((Obj*)classObj);
     classObj->classObj = metaclass;
     classObj->bindSuperclass(env, superclass);
-    env.popRoot();
-    env.popRoot();
+    env.popRoot(2);
     return classObj;
 }
 
@@ -863,7 +862,7 @@ CRD_CODE ObjRange::ObjRange(Environment& env, double from, double to, bool isInc
 
 CRD_CODE Environment::Environment(Configuration& config): m_config(config) {
     this->m_reallocateFn = config.reallocateFn;
-    this->m_gc = this->create<GarbageCollector>(MemoryTag::UNKNOWN);
+    this->m_gc = new (static_cast<GarbageCollector*>(this->m_reallocateFn(nullptr, sizeof(GarbageCollector), this->m_config.userData))) GarbageCollector();
     this->m_gc->configure(config.reallocateFn, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, config.userData);
     this->m_config.writeFn = config.writeFn ? config.writeFn : defaultWriter;
     this->m_config.errorFn = config.errorFn ? config.errorFn : defaultErrorFn;
@@ -877,8 +876,11 @@ CRD_CODE Environment::Environment(Configuration& config): m_config(config) {
 
 CRD_CODE Environment::~Environment() {
     ASSERT(this->m_methodNames.size() > 0, "VM appears to have already been freed.");
+    ASSERT(this->m_tmpRoots.size() == 0, "There are still temporary roots in the VM.");
     // Free all of the GC objects.
     this->m_gc->freeAll(*this);
+    this->m_gc->~GarbageCollector();
+    this->m_reallocateFn(this->m_gc, 0, this->m_config.userData);
     // Tell the user if they didn't free any handles. We don't want to just free
     // them here because the host app may still have pointers to them that they
     // may try to use. Better to tell them about the bug early.
@@ -887,7 +889,6 @@ CRD_CODE Environment::~Environment() {
     this->m_methodNames.clear();
     this->m_fibers.clear();
     this->m_modules->clear();
-    this->m_initialised = false;
     this->m_allocModuleLoader = false;
     this->m_compiler = nullptr;
     this->m_boolClass = nullptr;
@@ -901,8 +902,9 @@ CRD_CODE Environment::~Environment() {
     this->m_objectClass = nullptr;
     this->m_rangeClass = nullptr;
     this->m_stringClass = nullptr;
-    this->m_numTempRoots = 0;
+    // this->m_numTempRoots = 0;
     this->m_modules = nullptr;
+    this->m_tmpRoots.clear();
 }
 
 CRD_CODE void Environment::addObject(Obj* obj) {
@@ -1012,7 +1014,7 @@ CRD_CODE Value Environment::runMethod(ObjFiber*& fiber, int symbol, bool& status
     switch (method->type) {
         case MethodType::PRIMITIVE: {
             PrimitiveInterface res(this, fiber);
-            res.writeFn = this->getWriteFn();
+            res.writeFn = this->getWriter();
             returnValue = method->as.primitive(&res, args);
             if (res.status) {
                 fiber->dropStack(numArgs);
@@ -1034,7 +1036,7 @@ CRD_CODE Value Environment::runMethod(ObjFiber*& fiber, int symbol, bool& status
                 return Value::Nil();
             }
             PrimitiveInterface res(this, fiber);
-            res.writeFn = this->getWriteFn();
+            res.writeFn = this->getWriter();
             method->as.primitive(&res, args);
             return runFiberReentrant(fiber, status, numArgs);
         }
@@ -1128,8 +1130,7 @@ CRD_CODE ObjFiber* Environment::createFunctionCall(const char* signature) {
     fn->pushInstruction((u8)Opcode::END, 0);
     fn->setName(std::string(signature, signatureLength));
     ObjFiber* fiber = this->create<ObjFiber>(MemoryTag::OBJ_FIBER, *this, closure);
-    this->popRoot();
-    this->popRoot();
+    this->popRoot(2);
     return fiber;
 }
 
@@ -1156,33 +1157,20 @@ CRD_CODE ObjClass* Environment::setClass(ObjClass* classObj, ObjType type) {
     return classObj;
 }
 
-CRD_CODE void Environment::collectGarbage() {
-    this->m_gc->collectGarbage(*this);
+CRD_CODE double Environment::collectGarbage() {
+    return this->m_gc->collectGarbage(*this);
+}
+
+CRD_CODE void Environment::checkCollect(u32 size) {
+    this->m_gc->checkCollect(*this);
+    this->m_gc->addBytes(size);
 }
 
 CRD_CODE void Environment::checkMemoryUsage() {
-    std::string_view names[] = {
-        "Unknown",
-        "PMR",
-        "Class",
-        "Closure",
-        "Fiber",
-        "Fn",
-        "Foreign",
-        "Instance",
-        "List",
-        "Map",
-        "Module",
-        "Range",
-        "String",
-        "Upvalue",
-        "Handle",
-        "ModuleLoader"
-    };
     this->m_config.writeFn(std::format("Memory usage:\n"));
     for (int i = 0; i < (int) MemoryTag::MAX_TAGS; i++) {
-        if (this->allocatedObjects[i] > 0) {
-            this->m_config.writeFn(std::format("{} objects of type {} allocated.\n", this->allocatedObjects[i], names[i]));
+        if (this->m_allocatedObjects[i] > 0) {
+            this->m_config.writeFn(std::format("{} objects of type {} allocated.\n", this->m_allocatedObjects[i], MemoryTagNames[i]));
         }
     }
 }

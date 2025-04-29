@@ -43,7 +43,8 @@ while (!adjectives.isDone) System.print(adjectives.call())
     compile times. Additionally, there is a performance (about 15% slower)
     decrease in the Foreign Method calling (calling C++ code from Cardinal).
 
-## Refactoring
+## Future Additions
 
-* optimize method_call, for, fibers, fib, delta_blue, binary_trees, api_call
-* algebraic effect handler with multishot continuations (register, Ocaml or lisp like with type)
+* memory
+* code organisation
+* optimize + algebraic effect handler with multishot continuations (register, Ocaml or lisp like with type)

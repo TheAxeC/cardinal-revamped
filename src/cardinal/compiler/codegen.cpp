@@ -19,8 +19,10 @@ CRD_CODE CodeGenerator::CodeGenerator(Environment& obj, Parser& parser, bool isM
         this->m_obj.setCompiler(this);
         this->m_module = parent->m_module;
         this->m_fn = this->m_obj.create<ObjFn>(MemoryTag::OBJ_FN, this->m_obj, this->m_module, this->m_numLocals);
+        this->m_obj.pushRoot(this->m_fn);
     }
     this->m_constants = this->m_obj.create<ObjMap>(MemoryTag::OBJ_MAP, this->m_obj);
+    this->m_obj.pushRoot(this->m_constants);
     if (isMethod) this->m_locals[0] = Local{"this", 4, -1, false};
     else this->m_locals[0] = Local{nullptr, 0, -1, false};
     if (parent == nullptr) this->m_scopeDepth = -1;
@@ -28,7 +30,9 @@ CRD_CODE CodeGenerator::CodeGenerator(Environment& obj, Parser& parser, bool isM
 }
 
 CRD_CODE void CodeGenerator::setFunction(ObjFn* fn) {
+    ASSERT(this->m_fn == nullptr, "Function must be null.");
     this->m_fn = fn;
+    this->m_obj.pushRoot(this->m_fn);
 }
 
 CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int length) {
@@ -58,11 +62,9 @@ CRD_CODE ObjFn* CodeGenerator::finalizeCompilation(const char* debugName, int le
         }
     }
     this->m_obj.setCompiler(this->m_parent);
+    this->m_obj.popRoot(2);
     #if DEBUG_DUMP_COMPILED_CODE
-        if (this->m_obj.isInitialised()) {
-            std::string code = Debug::dumpCode(&this->m_obj, this->m_fn);
-            this->m_obj.getWriteFn()(code);
-        }
+        this->m_obj.write(Debug::dumpCode(&this->m_obj, this->m_fn));
     #endif
     return this->m_fn;
 }
