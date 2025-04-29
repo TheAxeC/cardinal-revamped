@@ -1160,5 +1160,32 @@ CRD_CODE void Environment::collectGarbage() {
     this->m_gc->collectGarbage(*this);
 }
 
+CRD_CODE void Environment::checkMemoryUsage() {
+    std::string_view names[] = {
+        "Unknown",
+        "PMR",
+        "Class",
+        "Closure",
+        "Fiber",
+        "Fn",
+        "Foreign",
+        "Instance",
+        "List",
+        "Map",
+        "Module",
+        "Range",
+        "String",
+        "Upvalue",
+        "Handle",
+        "ModuleLoader"
+    };
+    this->m_config.writeFn(std::format("Memory usage:\n"));
+    for (int i = 0; i < (int) MemoryTag::MAX_TAGS; i++) {
+        if (this->allocatedObjects[i] > 0) {
+            this->m_config.writeFn(std::format("{} objects of type {} allocated.\n", this->allocatedObjects[i], names[i]));
+        }
+    }
+}
+
 } // namespace cardinal
 

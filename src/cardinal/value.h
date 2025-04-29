@@ -980,11 +980,13 @@ public:
 
     template <class T, class... Args>
     T* create(MemoryTag tag, Args&&...p_args) {
+        this->allocatedObjects[(u8)tag]++;
         return new (static_cast<T*>(this->m_reallocateFn(nullptr, sizeof(T), this->m_config.userData))) T(p_args...);
     }
 
     template <class T>
     void destroy(T *p_class, MemoryTag tag = MemoryTag::UNKNOWN) {
+        this->allocatedObjects[(u8)tag]--;
         p_class->~T();
         this->m_reallocateFn(p_class, 0, this->m_config.userData);
     }
@@ -1066,6 +1068,8 @@ public:
                cls == this->m_rangeClass;
     }
 
+    void checkMemoryUsage();
+
     int iterSymbol = -1;
     int iterValueSymbol = -1;
     int toStringSymbol = -1;
@@ -1118,6 +1122,8 @@ private:
     // recently pushed object can be released.
     Obj* m_tempRoots[Environment::s_MAX_TEMP_ROOTS];
     int m_numTempRoots = 0;
+
+    u32 allocatedObjects[(u8) MemoryTag::MAX_TAGS] = {0};
 };
 
 class PrimitiveInterface {

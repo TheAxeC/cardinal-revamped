@@ -1538,6 +1538,10 @@ CRD_CODE static std::vector<PrimitiveMap> systemMethods = {
         meth->env->collectGarbage();
         return Value::Nil();
     }},
+    {"memInfo()", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value {
+        meth->env->checkMemoryUsage();
+        return Value::Nil();
+    }},
     {"print()", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value {
         if (meth->writeFn != nullptr) meth->writeFn("\n");
         return Value::Nil();
