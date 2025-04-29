@@ -860,7 +860,7 @@ CRD_CODE ObjRange::ObjRange(Environment& env, double from, double to, bool isInc
  **********************************************************
 */
 
-CRD_CODE Environment::Environment(Configuration& config): m_config(config) {
+CRD_CODE Environment::Environment(Configuration& config): m_allocator(config.reallocateFn, config.userData), m_config(config) {
     this->m_reallocateFn = config.reallocateFn;
     this->m_gc = new (static_cast<GarbageCollector*>(this->m_reallocateFn(nullptr, sizeof(GarbageCollector), this->m_config.userData))) GarbageCollector();
     this->m_gc->configure(config.reallocateFn, config.minHeapSize, config.heapGrowthPercent, config.initialHeapSize, config.userData);

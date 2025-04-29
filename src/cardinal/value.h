@@ -924,6 +924,26 @@ struct Arguments {
 class CodeGenerator;
 class GarbageCollector;
 
+class CardinalAllocator : public std::pmr::memory_resource {
+public:
+    CardinalAllocator(ReallocateFn reallocateFn, void* userData) : m_reallocateFn(reallocateFn), m_userData(userData) {};
+
+    void* do_allocate(std::size_t bytes, std::size_t alignment) override {
+        return this->m_reallocateFn(nullptr, bytes, this->m_userData);
+    }
+    
+    void do_deallocate(void* p, std::size_t bytes, std::size_t alignment) override {
+        this->m_reallocateFn(p, 0, this->m_userData);
+    }
+    
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+        return this->m_userData == ((CardinalAllocator&)other).m_userData;
+    }
+private:
+    ReallocateFn m_reallocateFn;
+    void* m_userData;
+};
+
 class Environment {
     friend class GarbageCollector;
 public:
@@ -1090,6 +1110,7 @@ public:
         this->m_config.writeFn(str);
     }
     WriteFn getWriter() { return this->m_config.writeFn; }
+    CardinalAllocator* getAllocator() { return &this->m_allocator; }
     bool isBuiltin(ObjClass* cls) {
         return cls == this->m_boolClass || cls == this->m_classClass || cls == this->m_fiberClass ||
                cls == this->m_fnClass || cls == this->m_listClass || cls == this->m_mapClass ||
@@ -1113,6 +1134,8 @@ private:
     // Memory management data:
     GarbageCollector* m_gc;
     ReallocateFn m_reallocateFn;
+    CardinalAllocator m_allocator;
+
     std::vector<ObjFiber*> m_fibers;
     // Config of the Virtual Machine
     Configuration m_config;

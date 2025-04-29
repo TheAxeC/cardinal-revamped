@@ -14,4 +14,5 @@ public:
     std::string loadModule(const char* name, bool& error);
 };
 
+
 } // namespace Cardinal
