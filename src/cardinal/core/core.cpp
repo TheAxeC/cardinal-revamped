@@ -18,10 +18,7 @@ CRD_CODE static std::vector<PrimitiveMap> classMethods = {
      }},
     {"supertype", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
          ObjClass* classObj = args[0].as<ObjClass>();
-
-         // Object has no superclass.
          if (classObj->getSuperclass() == nullptr) return Value::Nil();
-
          return Value(classObj->getSuperclass());
      }},
     {"toString", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
@@ -46,23 +43,18 @@ CRD_CODE static std::vector<PrimitiveMap> objectMethods = {
          return Value(args[0] != args[1]);
      }},
     {"is(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-         if (!args[1].is<ObjType::CLASS>()) {
-             return meth->setError("Right operand must be a class.");
-         }
+         if (!args[1].is<ObjType::CLASS>()) return meth->setError("Right operand must be a class.");
          ObjClass* classObj = meth->env->getClass(args[0]);
          ObjClass* baseClassObj = args[1].as<ObjClass>();
          // Walk the superclass chain looking for the class.
          do {
              if (baseClassObj == classObj) return Value(true);
-
              classObj = classObj->getSuperclass();
          } while (classObj != nullptr);
-
          return Value(false);
      }},
     {"toString", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-         Obj* obj = args[0].asObj();
-         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, std::string("instance of ") + obj->classObj->getName()));
+         return Value(meth->env->create<ObjString>(MemoryTag::OBJ_STRING, *meth->env, std::string("instance of ") + args[0].asObj()->classObj->getName()));
      }},
     {"type", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
          return Value(meth->env->getClass(args[0]));
@@ -77,7 +69,6 @@ CRD_CODE ObjClass* CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
     #endif
     this->m_env->setClass(cls, ObjType::VAL_OBJ);
     for(PrimitiveMap& method : objectMethods) this->registerPrimitiveFunc(cls, method.name, method.prim, "");
-
     // Now we can define Class, which is a subclass of Object.
     ObjClass* clscls = this->defineClass("Class");
     this->m_env->setClass(clscls, ObjType::CLASS);
@@ -86,7 +77,6 @@ CRD_CODE ObjClass* CoreFunctionality::setupClassDiagram(ObjModule* coreModule) {
         this->m_env->write(std::format("Defining class: Class (superclass: Object, metaClass: Class) with 0 fields\n"));
     #endif
     for(PrimitiveMap& method : classMethods) this->registerPrimitiveFunc(clscls, method.name, method.prim, "");
-
     // Finally, we can define Object's metaclass which is a subclass of Class.
     ObjClass* objectMetaclass = this->defineClass("Object metaclass");
     // Wire up the metaclass relationships now that all three classes are built.
@@ -1339,33 +1329,23 @@ CRD_CODE static std::vector<PrimitiveMap> mapEntryMethods = {
  **********************************************************
 */
 
-CRD_CODE static std::vector<PrimitiveMap> mapValueSequenceMethods = {
-    {"new(_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjInstance* instance = meth->env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *meth->env, args[0].as<ObjClass>());
-        instance->setField(0, args[1]);
-        return Value(instance);
-    }},
-    {"iterate(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]});
-    }},
-    {"iteratorValue(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return meth->env->runMethodArgs(meth->fiber, meth->env->valueIteratorValue_Symbol, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]});
-    }}
+#define DEFINE_MAP_SEQUENCE_METHODS(NAME, SYMBOL) \
+CRD_CODE static std::vector<PrimitiveMap> NAME##Methods = { \
+    {"new(_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value { \
+        ObjInstance* instance = meth->env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *meth->env, args[0].as<ObjClass>()); \
+        instance->setField(0, args[1]); \
+        return Value(instance); \
+    }}, \
+    {"iterate(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value { \
+        return meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]}); \
+    }}, \
+    {"iteratorValue(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value { \
+        return meth->env->runMethodArgs(meth->fiber, meth->env->SYMBOL, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]}); \
+    }} \
 };
 
-CRD_CODE static std::vector<PrimitiveMap> mapKeySequenceMethods = {
-    {"new(_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value {
-        ObjInstance* instance = meth->env->create<ObjInstance>(MemoryTag::OBJ_INSTANCE, *meth->env, args[0].as<ObjClass>());
-        instance->setField(0, args[1]);
-        return Value(instance);
-    }},
-    {"iterate(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return meth->env->runMethodArgs(meth->fiber, meth->env->iterSymbol, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]});
-    }},
-    {"iteratorValue(_)", PrimitiveType::DEFAULT, [](PrimitiveInterface* meth, Value* args) -> Value {
-        return meth->env->runMethodArgs(meth->fiber, meth->env->keyIteratorValue_Symbol, meth->status, args[0].as<ObjInstance>()->getField(0), {args[1]});
-    }}
-};
+DEFINE_MAP_SEQUENCE_METHODS(mapValueSequence, valueIteratorValue_Symbol)
+DEFINE_MAP_SEQUENCE_METHODS(mapKeySequence, keyIteratorValue_Symbol)
 
 CRD_CODE static std::vector<PrimitiveMap> stringByteSequenceMethods = {
     {"new(_)", PrimitiveType::STATIC, [](PrimitiveInterface* meth, Value* args) -> Value {

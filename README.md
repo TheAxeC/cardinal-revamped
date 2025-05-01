@@ -45,6 +45,5 @@ while (!adjectives.isDone) System.print(adjectives.call())
 
 ## Future Additions
 
-* memory
 * code organisation
 * optimize + algebraic effect handler with multishot continuations (register, Ocaml or lisp like with type)
