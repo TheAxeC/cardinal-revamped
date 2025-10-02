@@ -10,6 +10,7 @@
 #include "runtime/vm.h"
 
 #include <format>
+#include <cstring>
 
 namespace Cardinal {
 
@@ -681,7 +682,7 @@ CRD_CODE void ObjList::insert(Value value, u32 index) {
 }
 
 CRD_CODE int ObjList::indexOf(Value value) {
-    auto it = std::find(this->m_elements.begin(), this->m_elements.end(), value);
+    auto it = std::ranges::find(this->m_elements.begin(), this->m_elements.end(), value);
     if (it != this->m_elements.end()) return std::distance(this->m_elements.begin(), it);
     return -1;
 }

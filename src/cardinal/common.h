@@ -1,5 +1,7 @@
 #pragma once
 
+#include <variant>
+
 // This header contains macros and defines used across the entire
 // implementation. In particular, it contains "configuration" defines that
 // control how everything works. Some of these are only used while hacking.

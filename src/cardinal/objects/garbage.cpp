@@ -1,6 +1,7 @@
 #include "garbage.h"
 
 #include "default.h"
+#include <ctime>
 
 #if DEBUG_TRACE_MEMORY || DEBUG_TRACE_GC
     #include "utils/debug.h"
