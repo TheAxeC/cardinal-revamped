@@ -6,6 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
+
 #if DEBUG_TRACE_MEMORY
 #include <format>
 #endif
@@ -995,14 +996,14 @@ public:
     }
 
     inline u32 ensureMethodName(std::string_view name) {
-        auto it = std::find(m_methodNames.begin(), m_methodNames.end(), name);
+        auto it = std::ranges::find(m_methodNames.begin(), m_methodNames.end(), name);
         if (it != m_methodNames.end()) return it - m_methodNames.begin();
         m_methodNames.push_back(std::string(name));
         return m_methodNames.size() - 1;
     }
 
     inline int findMethodName(std::string_view name) {
-        auto it = std::find(m_methodNames.begin(), m_methodNames.end(), name);
+        auto it = std::ranges::find(m_methodNames.begin(), m_methodNames.end(), name);
         if (it != m_methodNames.end()) return it - m_methodNames.begin();
         return -1;
     }

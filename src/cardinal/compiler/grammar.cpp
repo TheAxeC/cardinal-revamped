@@ -360,7 +360,7 @@ CRD_CODE void prefix_field(Analyser& comp, Parser& parse, CodeGenerator& emit, G
     else if (enclosingClass->inStatic) parse.parseError("Cannot use an instance field in a static method.");
     else {
         // Look up the field, or implicitly define it.
-        auto it = std::find(enclosingClass->fields.begin(), enclosingClass->fields.end(), std::string_view(parse.seePrevious().start, parse.seePrevious().length));
+        auto it = std::ranges::find(enclosingClass->fields.begin(), enclosingClass->fields.end(), std::string_view(parse.seePrevious().start, parse.seePrevious().length));
         if (it != enclosingClass->fields.end()) field = it - enclosingClass->fields.begin();
         else {
             enclosingClass->fields.emplace_back(std::string_view(parse.seePrevious().start, parse.seePrevious().length));

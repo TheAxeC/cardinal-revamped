@@ -1,5 +1,7 @@
 #include "validation.h"
 
+#include <cmath>
+
 namespace Cardinal {
 
 CRD_CODE u32 Validation::validateIndexValue(PrimitiveInterface* vm, u32 count, double value, const char* argName) {

@@ -2,6 +2,7 @@
 
 #include "parser.h"
 #include <format>
+#include <cstring>
 
 #if DEBUG_DUMP_COMPILED_CODE
     #include "utils/debug.h"

@@ -4,6 +4,7 @@
 
 #include <cfloat>
 #include <format>
+#include <cmath>
 
 namespace Cardinal {
 

@@ -2,6 +2,7 @@
 
 #include "value.h"
 #include <format>
+#include <cstring>
 
 namespace Cardinal {
 
